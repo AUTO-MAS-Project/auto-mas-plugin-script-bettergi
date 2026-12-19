@@ -154,6 +154,7 @@ def build_execution_segments(
     general_party_name: str = "",
     *,
     owner: str | None = None,
+    combat_batches: list[tuple[str, list[dict[str, Any]]]] | None = None,
 ) -> list[dict[str, Any]]:
     """按左栏队列顺序把执行层切成「段」，每段对应一个配置组文件。
 
@@ -170,6 +171,9 @@ def build_execution_segments(
         ``config`` 为 ``None`` 表示合成段（用模板默认 config）。
         ``general_party_name`` 是顶部通用战斗队伍，只供明确选择「跟随通用」的
         自定义组物化选队；旧组保持原生配置不动（见 autofight.materialize_group_team）。
+        ``combat_batches`` 可把内置战斗 Plan 按「队伍高级策略 + 任务作用域」拆成多个
+        合成段；每段启动独立的 BGI 进程，避免共享的全局 AutoFight 配置串到别的队伍。
+        缺省仍为单个合成段，保持既有调用与测试语义。
     """
     if not plan_steps and not any(
         str((e or {}).get("kind") or "") in custom_kinds
@@ -200,13 +204,31 @@ def build_execution_segments(
         if base in BUILTIN_COMBAT_STEPS:
             # 战斗 4 项整体一项，只在第一个被接管的战斗项处插入一次
             if plan_steps and not combat_placed:
-                _append_synthetic(
-                    [
-                        build_combat_project(
-                            plan_steps, default_strategy_path=default_strategy_path
+                if combat_batches is not None:
+                    for stage_key, batch_steps in combat_batches:
+                        if not batch_steps:
+                            continue
+                        segments.append(
+                            {
+                                "config": None,
+                                "projects": [
+                                    build_combat_project(
+                                        batch_steps,
+                                        default_strategy_path=default_strategy_path,
+                                    )
+                                ],
+                                "scope": "builtin",
+                                "advancedStrategy": stage_key,
+                            }
                         )
-                    ]
-                )
+                else:
+                    _append_synthetic(
+                        [
+                            build_combat_project(
+                                plan_steps, default_strategy_path=default_strategy_path
+                            )
+                        ]
+                    )
                 combat_placed = True
             continue
         kind = str(entry.get("kind") or "")
@@ -232,18 +254,35 @@ def build_execution_segments(
     # 兜底：队列里没有战斗项（如空队列 / 战斗项全被禁用）但仍有 Plan 时，
     # 仍要跑战斗段——与旧行为（战斗先跑）一致，插到最前面。
     if plan_steps and not combat_placed:
-        segments.insert(
-            0,
-            {
-                "config": None,
-                "projects": [
-                    build_combat_project(
-                        plan_steps, default_strategy_path=default_strategy_path
-                    )
-                ],
-                "scope": "builtin",
-            },
-        )
+        if combat_batches is not None:
+            front = [
+                {
+                    "config": None,
+                    "projects": [
+                        build_combat_project(
+                            batch_steps, default_strategy_path=default_strategy_path
+                        )
+                    ],
+                    "scope": "builtin",
+                    "advancedStrategy": stage_key,
+                }
+                for stage_key, batch_steps in combat_batches
+                if batch_steps
+            ]
+            segments[0:0] = front
+        else:
+            segments.insert(
+                0,
+                {
+                    "config": None,
+                    "projects": [
+                        build_combat_project(
+                            plan_steps, default_strategy_path=default_strategy_path
+                        )
+                    ],
+                    "scope": "builtin",
+                },
+            )
     return segments
 
 

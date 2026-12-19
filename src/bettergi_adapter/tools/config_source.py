@@ -57,6 +57,7 @@ SHARED_SUB_DIRS = ("OneDragon", "ScriptGroup", "GlobalDomain", "GlobalStygian")
 """会被共享的副本子目录（与 ``backup_archive._PER_USER_SUB_DIRS`` 同源）。"""
 
 SHARED_TASK_FIELDS = (
+    "AdvancedStrategies",
     "AutoBossStrategyName",
     "AutoFightDefaults",
     "CustomGroups",

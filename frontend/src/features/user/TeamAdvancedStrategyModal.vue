@@ -1,0 +1,518 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  LockOutlined,
+  PlusOutlined,
+} from '@ant-design/icons-vue'
+import type { Value } from '../../shared/operations'
+import {
+  ADVANCED_STRATEGY_TABS,
+  DEFAULT_ADVANCED_STRATEGY_NAME,
+  effectiveAdvancedStrategyName,
+  nextAdvancedStrategyCopyName,
+  normalizeAdvancedStrategies,
+  validateAdvancedStrategyName,
+  type AdvancedStrategy,
+  type AdvancedStrategyNameError,
+  type AdvancedStrategySavePayload,
+  type AdvancedStrategyScope,
+  type AdvancedStrategySettings,
+} from '../../shared/advancedStrategies'
+import { usePopupContainer } from '../../shared/popup'
+import AdvancedStrategyField from './AdvancedStrategyField.vue'
+
+/**
+ * 队伍配置的高级策略弹窗：左栏管理命名策略，右栏编辑真实 AutoFight 战斗高级字段。
+ * 所有改动先进入本地草稿，点击「保存」后由父组件一次落库；取消不会污染原配置。
+ */
+const props = defineProps<{
+  open: boolean
+  t: (key: string) => string
+  strategies: AdvancedStrategy[]
+  teams: readonly { advancedStrategy?: string }[]
+  /** 从表格打开时的队伍下标；默认通用队伍为 -1。 */
+  targetIndex: number
+  saving?: boolean
+}>()
+
+const emit = defineEmits<{
+  'update:open': [value: boolean]
+  save: [payload: AdvancedStrategySavePayload]
+}>()
+
+const pluginPopupContainer = usePopupContainer()
+const draftStrategies = ref<AdvancedStrategy[]>([])
+const draftTeamAssignments = ref<string[]>([])
+const selectedName = ref(DEFAULT_ADVANCED_STRATEGY_NAME)
+const activeTab = ref<AdvancedStrategyScope>('general')
+const nameMode = ref<'create' | 'rename' | null>(null)
+const renameSource = ref('')
+const nameDraft = ref('')
+const nameError = ref<AdvancedStrategyNameError>('')
+const nameInput = ref<{ focus?: () => void } | null>(null)
+const deleteTarget = ref('')
+
+const SCOPE_NOTES: Record<AdvancedStrategyScope, string> = {
+  general:
+    '五项战斗高级设置的共用项统一在这里维护；保存后同时用于秘境、地脉花、首领、危战与自定义配置组的对应 AutoFight 字段。',
+  domain:
+    '自动秘境专属的战斗高级项：覆盖该任务对应 AutoFight 字段；未设置的项继续沿用原任务设置。',
+  leyline:
+    '自动地脉花专属：战斗字段写入地脉花自己的 fightConfig；战斗超时写入本次地脉花步骤。',
+  boss:
+    '自动首领讨伐专属：AutoFight 调优写入首领战斗底稿；角色重试、每轮回神像与战斗超时写入本次首领步骤。',
+  stygian:
+    '自动幽境危战专属：覆盖该任务对应的 AutoFight 字段；原生固定的超时、结束判定与拾取限制仍然生效。',
+  custom:
+    '自定义配置组专属：写入该组运行时的 pathingConfig.autoFightConfig；仅组内实际走组级 AutoFight 的路径或 JS 战斗会消费。',
+}
+
+const targetIsDefault = computed(() => props.targetIndex < 0)
+const selectedStrategy = computed(() =>
+  draftStrategies.value.find(item => item.name === selectedName.value)
+)
+const currentTab = computed(
+  () => ADVANCED_STRATEGY_TABS.find(tab => tab.key === activeTab.value)!
+)
+const deleteUsageCount = computed(() =>
+  deleteTarget.value
+    ? draftTeamAssignments.value.filter(name => name === deleteTarget.value).length
+    : 0
+)
+
+function resetDraft() {
+  draftStrategies.value = normalizeAdvancedStrategies(props.strategies)
+  draftTeamAssignments.value = props.teams.map(team =>
+    effectiveAdvancedStrategyName(team.advancedStrategy, draftStrategies.value)
+  )
+  const target = props.targetIndex >= 0 ? draftTeamAssignments.value[props.targetIndex] : ''
+  selectedName.value =
+    target && draftStrategies.value.some(item => item.name === target)
+      ? target
+      : DEFAULT_ADVANCED_STRATEGY_NAME
+  activeTab.value = 'general'
+  nameMode.value = null
+  renameSource.value = ''
+  nameDraft.value = ''
+  nameError.value = ''
+  deleteTarget.value = ''
+}
+
+watch(
+  () => props.open,
+  open => {
+    if (open) resetDraft()
+  },
+  { immediate: true }
+)
+
+function chooseStrategy(name: string) {
+  if (props.saving || selectedName.value === name) return
+  selectedName.value = name
+}
+
+function rowSelectKeydown(event: KeyboardEvent, name: string) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    chooseStrategy(name)
+  }
+}
+
+function setSetting(scope: AdvancedStrategyScope, key: string, value: Value) {
+  if (props.saving || !selectedStrategy.value) return
+  selectedStrategy.value.settings[scope] = {
+    ...(selectedStrategy.value.settings[scope] ?? {}),
+    [key]: value,
+  }
+}
+
+function clearSetting(scope: AdvancedStrategyScope, key: string) {
+  if (props.saving || !selectedStrategy.value) return
+  const values = selectedStrategy.value.settings[scope]
+  if (!values) return
+  delete values[key]
+  if (!Object.keys(values).length) delete selectedStrategy.value.settings[scope]
+}
+
+function openCreateNameDialog() {
+  if (props.saving) return
+  nameMode.value = 'create'
+  renameSource.value = ''
+  nameDraft.value = ''
+  nameError.value = ''
+  void nextTick(() => nameInput.value?.focus?.())
+}
+
+function openRenameNameDialog(name: string) {
+  if (props.saving || name === DEFAULT_ADVANCED_STRATEGY_NAME) return
+  nameMode.value = 'rename'
+  renameSource.value = name
+  nameDraft.value = name
+  nameError.value = ''
+  void nextTick(() => nameInput.value?.focus?.())
+}
+
+function closeNameDialog() {
+  if (props.saving) return
+  nameMode.value = null
+  renameSource.value = ''
+  nameDraft.value = ''
+  nameError.value = ''
+}
+
+function onRowDoubleClick(name: string) {
+  if (name === DEFAULT_ADVANCED_STRATEGY_NAME) return
+  chooseStrategy(name)
+  openRenameNameDialog(name)
+}
+
+const nameDialogTitle = computed(() =>
+  nameMode.value === 'create'
+    ? props.t('bettergiAdvancedStrategyNew')
+    : props.t('bettergiAdvancedStrategyRename')
+)
+const nameErrorText = computed(() => {
+  const key: Record<Exclude<AdvancedStrategyNameError, ''>, string> = {
+    empty: 'bettergiAdvancedNameRequired',
+    too_long: 'bettergiAdvancedNameTooLong',
+    reserved: 'bettergiAdvancedNameReserved',
+    duplicate: 'bettergiAdvancedNameExists',
+  }
+  return nameError.value ? props.t(key[nameError.value]) : ''
+})
+
+function submitName() {
+  if (props.saving || !nameMode.value) return
+  const oldName = nameMode.value === 'rename' ? renameSource.value : undefined
+  if (oldName === DEFAULT_ADVANCED_STRATEGY_NAME) return
+  const nextName = nameDraft.value.trim()
+  const error = validateAdvancedStrategyName(nextName, draftStrategies.value, oldName)
+  if (error) {
+    nameError.value = error
+    return
+  }
+  if (nameMode.value === 'create') {
+    draftStrategies.value.push({ name: nextName, settings: {} })
+    selectedName.value = nextName
+    activeTab.value = 'general'
+  } else {
+    const strategy = draftStrategies.value.find(item => item.name === oldName)
+    if (!strategy) return
+    if (nextName !== oldName) {
+      strategy.name = nextName
+      draftTeamAssignments.value = draftTeamAssignments.value.map(name =>
+        name === oldName ? nextName : name
+      )
+      if (selectedName.value === oldName) selectedName.value = nextName
+    }
+  }
+  nameMode.value = null
+  renameSource.value = ''
+  nameDraft.value = ''
+  nameError.value = ''
+}
+
+function duplicateStrategy(sourceName: string) {
+  if (props.saving) return
+  const sourceIndex = draftStrategies.value.findIndex(item => item.name === sourceName)
+  if (sourceIndex < 0) return
+  const source = draftStrategies.value[sourceIndex]
+  const name = nextAdvancedStrategyCopyName(source.name, draftStrategies.value)
+  const copy: AdvancedStrategy = {
+    name,
+    settings: JSON.parse(JSON.stringify(source.settings)) as AdvancedStrategySettings,
+  }
+  draftStrategies.value.splice(sourceIndex + 1, 0, copy)
+  selectedName.value = name
+}
+
+function askDelete(name: string) {
+  if (props.saving || name === DEFAULT_ADVANCED_STRATEGY_NAME) return
+  deleteTarget.value = name
+}
+
+function cancelDelete() {
+  if (props.saving) return
+  deleteTarget.value = ''
+}
+
+function confirmDelete() {
+  if (props.saving) return
+  const name = deleteTarget.value
+  if (!name || name === DEFAULT_ADVANCED_STRATEGY_NAME) return
+  draftStrategies.value = draftStrategies.value.filter(item => item.name !== name)
+  draftTeamAssignments.value = draftTeamAssignments.value.map(assigned =>
+    assigned === name ? DEFAULT_ADVANCED_STRATEGY_NAME : assigned
+  )
+  if (selectedName.value === name) selectedName.value = DEFAULT_ADVANCED_STRATEGY_NAME
+  deleteTarget.value = ''
+}
+
+function submit() {
+  if (props.saving) return
+  const strategies = normalizeAdvancedStrategies(draftStrategies.value)
+  const assignments = draftTeamAssignments.value.map(name =>
+    effectiveAdvancedStrategyName(name, strategies)
+  )
+  if (props.targetIndex >= 0 && assignments[props.targetIndex] !== undefined) {
+    assignments[props.targetIndex] = effectiveAdvancedStrategyName(
+      selectedName.value,
+      strategies
+    )
+  }
+  emit('save', { strategies, assignments })
+}
+
+function requestClose() {
+  if (props.saving) return
+  emit('update:open', false)
+}
+</script>
+
+<template>
+  <a-modal
+    :get-container="pluginPopupContainer"
+    :open="props.open"
+    :title="t('bettergiAdvancedStrategyTitle')"
+    :width="1160"
+    :ok-text="t('save')"
+    :cancel-text="t('cancel')"
+    :confirm-loading="!!props.saving"
+    :mask-closable="!props.saving"
+    :keyboard="!props.saving"
+    @ok="submit"
+    @cancel="requestClose"
+  >
+    <div class="bgi-adv-modal">
+      <aside class="bgi-adv-sidebar" :aria-label="t('bettergiAdvancedStrategyList')">
+        <a-button
+          type="primary"
+          block
+          class="bgi-adv-create"
+          :disabled="!!props.saving"
+          @click="openCreateNameDialog"
+        >
+          <template #icon><PlusOutlined /></template>
+          {{ t('bettergiAdvancedStrategyNew') }}
+        </a-button>
+
+        <div class="bgi-adv-list" role="listbox" :aria-label="t('bettergiAdvancedStrategyList')">
+          <div
+            v-for="item in draftStrategies"
+            :key="item.name"
+            class="bgi-adv-item"
+            :class="{ 'is-active': item.name === selectedName }"
+            role="option"
+            :aria-selected="item.name === selectedName"
+            tabindex="0"
+            :title="
+              item.name === DEFAULT_ADVANCED_STRATEGY_NAME
+                ? t('bettergiAdvancedDefaultLocked')
+                : t('bettergiAdvancedStrategyDblclickTip')
+            "
+            @click="chooseStrategy(item.name)"
+            @keydown="rowSelectKeydown($event, item.name)"
+            @dblclick="onRowDoubleClick(item.name)"
+            @contextmenu.prevent="askDelete(item.name)"
+          >
+            <span class="bgi-adv-item-name">{{ item.name }}</span>
+            <LockOutlined
+              v-if="item.name === DEFAULT_ADVANCED_STRATEGY_NAME"
+              class="bgi-adv-item-lock"
+              :aria-label="t('bettergiAdvancedDefaultBadge')"
+            />
+            <span class="bgi-adv-item-actions" @click.stop @dblclick.stop @contextmenu.stop>
+              <a-tooltip :title="t('bettergiAdvancedStrategyCopy')">
+                <a-button
+                  type="text"
+                  size="small"
+                  class="bgi-adv-icon-button"
+                  :aria-label="t('bettergiAdvancedStrategyCopy')"
+                  :disabled="!!props.saving"
+                  @click="duplicateStrategy(item.name)"
+                >
+                  <template #icon><CopyOutlined /></template>
+                </a-button>
+              </a-tooltip>
+              <a-tooltip
+                :title="
+                  item.name === DEFAULT_ADVANCED_STRATEGY_NAME
+                    ? t('bettergiAdvancedDefaultLocked')
+                    : t('bettergiAdvancedStrategyRename')
+                "
+              >
+                <a-button
+                  type="text"
+                  size="small"
+                  class="bgi-adv-icon-button"
+                  :aria-label="t('bettergiAdvancedStrategyRename')"
+                  :disabled="
+                    !!props.saving || item.name === DEFAULT_ADVANCED_STRATEGY_NAME
+                  "
+                  @click="openRenameNameDialog(item.name)"
+                >
+                  <template #icon><EditOutlined /></template>
+                </a-button>
+              </a-tooltip>
+              <a-tooltip
+                :title="
+                  item.name === DEFAULT_ADVANCED_STRATEGY_NAME
+                    ? t('bettergiAdvancedDefaultLocked')
+                    : t('bettergiAdvancedStrategyDelete')
+                "
+              >
+                <a-button
+                  type="text"
+                  danger
+                  size="small"
+                  class="bgi-adv-icon-button"
+                  :aria-label="t('bettergiAdvancedStrategyDelete')"
+                  :disabled="
+                    !!props.saving || item.name === DEFAULT_ADVANCED_STRATEGY_NAME
+                  "
+                  @click="askDelete(item.name)"
+                >
+                  <template #icon><DeleteOutlined /></template>
+                </a-button>
+              </a-tooltip>
+            </span>
+          </div>
+        </div>
+
+        <div class="bgi-adv-sidebar-tip">
+          <LockOutlined />
+          <span>{{ t('bettergiAdvancedDefaultLocked') }}</span>
+        </div>
+      </aside>
+
+      <section class="bgi-adv-main">
+        <header class="bgi-adv-main-head">
+          <div class="bgi-adv-main-title-wrap">
+            <div class="bgi-adv-main-kicker">{{ t('bettergiAdvancedStrategyEditing') }}</div>
+            <div class="bgi-adv-main-title">{{ selectedName }}</div>
+            <div class="bgi-adv-assign-hint">
+              <template v-if="targetIsDefault">
+                {{ t('bettergiAdvancedAssignDefault') }}
+              </template>
+              <template v-else>
+                {{ t('bettergiAdvancedAssignHint') }}
+              </template>
+            </div>
+          </div>
+        </header>
+
+        <div class="bgi-adv-tabs" role="tablist" :aria-label="t('bettergiAdvancedStrategyTabs')">
+          <button
+            v-for="tab in ADVANCED_STRATEGY_TABS"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            class="bgi-adv-tab"
+            :class="{ 'is-active': activeTab === tab.key }"
+            :aria-selected="activeTab === tab.key"
+            @click="activeTab = tab.key"
+          >
+            {{ t(tab.label) }}
+          </button>
+        </div>
+
+        <div class="bgi-adv-content" role="tabpanel" :aria-label="t(currentTab.label)">
+          <a-alert
+            class="bgi-adv-scope-note"
+            type="info"
+            show-icon
+            :message="SCOPE_NOTES[activeTab]"
+          />
+          <section
+            v-for="section in currentTab.sections"
+            :key="section.key"
+            class="bgi-adv-section"
+          >
+            <h4 class="bgi-adv-section-title">{{ t(section.title) }}</h4>
+            <div class="bgi-adv-field-grid">
+              <AdvancedStrategyField
+                v-for="setting in section.fields"
+                :key="setting.scopeId"
+                :field="setting"
+                :value="selectedStrategy?.settings[activeTab]?.[setting.key]"
+                :disabled="!!props.saving"
+                :t="t"
+                @update="setSetting(activeTab, setting.key, $event)"
+                @clear="clearSetting(activeTab, setting.key)"
+              />
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+  </a-modal>
+
+  <a-modal
+    :get-container="pluginPopupContainer"
+    :open="nameMode !== null"
+    :title="nameDialogTitle"
+    :width="460"
+    :z-index="1200"
+    :ok-text="t('confirm')"
+    :cancel-text="t('cancel')"
+    :mask-closable="!props.saving"
+    :keyboard="!props.saving"
+    @ok="submitName"
+    @cancel="closeNameDialog"
+  >
+    <div class="bgi-adv-dialog">
+      <label class="bgi-adv-dialog-label" for="bgi-adv-strategy-name">
+        {{ t('bettergiAdvancedNameLabel') }}
+      </label>
+      <a-input
+        id="bgi-adv-strategy-name"
+        ref="nameInput"
+        :value="nameDraft"
+        size="large"
+        :disabled="!!props.saving"
+        :placeholder="t('bettergiAdvancedNamePlaceholder')"
+        @update:value="(value: string) => { nameDraft = value; nameError = '' }"
+        @press-enter="submitName"
+      />
+      <a-alert
+        v-if="nameError"
+        class="bgi-adv-dialog-alert"
+        type="error"
+        show-icon
+        :message="nameErrorText"
+      />
+    </div>
+  </a-modal>
+
+  <a-modal
+    :get-container="pluginPopupContainer"
+    :open="Boolean(deleteTarget)"
+    :title="t('bettergiAdvancedDeleteTitle')"
+    :width="460"
+    :z-index="1200"
+    :ok-text="t('bettergiTeamDelete')"
+    :cancel-text="t('cancel')"
+    :ok-button-props="{ danger: true }"
+    :mask-closable="!props.saving"
+    :keyboard="!props.saving"
+    @ok="confirmDelete"
+    @cancel="cancelDelete"
+  >
+    <div class="bgi-adv-dialog">
+      <p class="bgi-adv-delete-text">
+        {{ t('bettergiAdvancedDeleteConfirm').replace('{name}', deleteTarget) }}
+      </p>
+      <a-alert
+        v-if="deleteUsageCount > 0"
+        type="warning"
+        show-icon
+        :message="
+          t('bettergiAdvancedDeleteInUse').replace('{count}', String(deleteUsageCount))
+        "
+      />
+    </div>
+  </a-modal>
+</template>

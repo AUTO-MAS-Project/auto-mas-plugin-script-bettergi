@@ -55,11 +55,18 @@ const DOMAINS = [
   { name: '虹灵的净土', region: '纳塔', category: 'BlessDomain', rewards: [] },
 ]
 
+const BOSSES = [
+  { name: '纯水精灵', region: '璃月' },
+  { name: '无相之岩', region: '璃月' },
+  { name: '急冻树', region: '蒙德' },
+  { name: '无相之火', region: '稻妻' },
+]
+
 const TEAMS = JSON.stringify([
   {
     name: '主队',
     strategy: '',
-    advancedStrategy: '预留高级策略',
+    advancedStrategy: '速刷秘境',
     note: '日常都用这队',
     enabled: true,
     scenes: {
@@ -82,6 +89,79 @@ const TEAMS = JSON.stringify([
     note: '',
     enabled: true,
     scenes: { domain: [], leyline: [], boss: [{ region: '璃月', boss: '纯水精灵' }] },
+  },
+])
+
+const ADVANCED_STRATEGIES = JSON.stringify([
+  {
+    name: '默认高级策略',
+    settings: {
+      general: { swimmingEnabled: true },
+      custom: { timeout: 120 },
+    },
+  },
+  {
+    name: '速刷秘境',
+    settings: {
+      general: { actionSchedulerByCd: '钟离,12;白术', swimmingEnabled: true },
+      domain: {
+        enableCombatTargeting: true,
+        lockLostWaitTime: 0.8,
+        targetingDetectionInterval: 40,
+        damageNumberRecognitionMode: 2,
+        drawRecognitionResults: false,
+      },
+      leyline: {
+        guardianAvatar: '4',
+        guardianAvatarHold: true,
+        burstEnabled: true,
+        LeyLineTimeout: 90,
+      },
+      boss: {
+        'finishDetectConfig.fastCheckEnabled': true,
+        'finishDetectConfig.checkEndDelay': '0.6;钟离,1.2;',
+        enableCombatTargeting: true,
+        guardianAvatar: '2',
+        AutoBossReviveRetryCount: 2,
+        AutoBossTimeout: 300,
+      },
+      stygian: {
+        enableCombatTargeting: true,
+        targetingDetectionInterval: 35,
+        drawRecognitionResults: true,
+      },
+      custom: {
+        fightFinishDetectEnabled: true,
+        timeout: 90,
+        enableCombatTargeting: true,
+        lockLostWaitTime: 0.6,
+        guardianAvatar: '4',
+        pickDropsAfterFightEnabled: true,
+        pickDropsAfterFightSeconds: 20,
+        kazuhaPickupEnabled: true,
+        onlyPickEliteDropsMode: 'Closed',
+      },
+    },
+  },
+  {
+    name: '高难首领',
+    settings: {
+      general: { actionSchedulerByCd: '钟离,10' },
+      boss: {
+        enableCombatTargeting: true,
+        lockLostWaitTime: 1,
+        guardianAvatar: '2',
+        guardianCombatSkip: false,
+        burstEnabled: true,
+        'finishDetectConfig.fastCheckEnabled': true,
+        'finishDetectConfig.rotateFindEnemyEnabled': true,
+        'finishDetectConfig.rotaryFactor': 10,
+        AutoBossReviveRetryCount: 5,
+        AutoBossReturnToStatueAfterEachRound: true,
+        AutoBossTimeout: 360,
+      },
+      custom: { timeout: 180, kazuhaPickupEnabled: true },
+    },
   },
 ])
 
@@ -198,6 +278,7 @@ const CONFIG: Record<string, Record<string, unknown>> = {
     PartyName: '主队',
     AutoBossStrategyName: '',
     DefaultAdvancedStrategy: '默认高级策略',
+    AdvancedStrategies: ADVANCED_STRATEGIES,
     DailyRewardPartyName: '好感队',
     UseExecutionLayer: true,
   },
@@ -247,6 +328,7 @@ export function createPanel(): PluginPanelContext {
     if (clean.endsWith('/bettergi/auto-pathing-tree'))
       return body([{ name: '蒙德', dirs: [{ name: '宝箱', dirs: [], files: ['蒙德/宝箱/望风山地.json', '蒙德/宝箱/坠星山谷.json'] }], files: ['蒙德/每日委托.json'] }]) as never as T
     if (clean.endsWith('/bettergi/domain-catalog')) return body(DOMAINS) as never as T
+    if (clean.endsWith('/bettergi/boss-catalog')) return body(BOSSES) as never as T
     if (clean.endsWith('/bettergi/one-dragon/configs')) return body([{ value: '默认配置', label: '默认配置' }]) as never as T
     if (clean.endsWith('/bettergi/one-dragon/custom-groups')) return body([]) as never as T
     if (clean.endsWith('/bettergi/autofight/defaults'))

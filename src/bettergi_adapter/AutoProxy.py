@@ -594,6 +594,16 @@ class AutoProxyTask(AutoProxyWorker):
             if self.use_mas_config
             else []
         )
+        # 队伍配置的命名高级战斗策略：真实 AutoFight 字段按五项战斗高级作用域保存。
+        self.advanced_strategies = (
+            autofight.parse_advanced_strategies(
+                getattr(self.od_fields, "AdvancedStrategies", "[]")
+            )
+            if self.use_mas_config
+            else []
+        )
+        # 战斗步骤 uid → 生效高级策略名；执行层物化时按 (策略, 任务作用域) 分批。
+        self.advanced_step_profiles: dict[str, str] = {}
         # 可视化队列（有序条目，含重复实例）：决定运行时 TaskOrder 重建顺序；
         # 为空/非法时 write_user_one_dragon 回退旧行为（沿用副本 TaskOrder 相对顺序）
         self.one_dragon_queue = (
@@ -706,6 +716,10 @@ class AutoProxyTask(AutoProxyWorker):
                 f"队伍配置：总开关开启，{len(self.one_dragon_teams)} 个队伍参与匹配，"
                 f"{_hit} 个战斗步骤按场景命中队伍"
             )
+        # 命中队伍的高级策略：把对应 scopes 的显式 AutoFight 覆盖登记到步骤。
+        # 首领/地脉花的任务字段直接覆盖本次 Plan 副本；其余原生 AutoFight 字段在执行
+        # 层分批启动前写入对应原生载体，批次结束精确还原。
+        self._apply_advanced_strategies_to_steps()
         # 执行层副本必须在此刻（队伍配置写回之后）生成：它决定 main.js 读到的
         # masTeamOverride/masStrategyOverride，并把策略名解析成绝对路径。
         # 累计领奖上限必须在深拷贝**之前**应用，截断后的 runCount 才会进执行层 Plan。
@@ -732,6 +746,7 @@ class AutoProxyTask(AutoProxyWorker):
         self._native_runs_custom_groups = False
         # 执行层每个段按队列顺序记录 (BGI 组名, 作用域 builtin/custom)。
         self._exec_group_scopes: list[tuple[str, str]] = []
+        self._exec_group_profiles: list[str] = []
         # 执行层「部分失败」的步数：单步失败已跳过继续、不判负，但状态/通知要标出来
         self.partial_failed_steps = 0
         self.warning_steps = 0
@@ -763,6 +778,7 @@ class AutoProxyTask(AutoProxyWorker):
         self._native_runs_builtin_combat = False
         self._native_runs_custom_groups = False
         self._exec_group_scopes = []
+        self._exec_group_profiles = []
         if not self.use_mas_config:
             # 原生来源：覆写常规配置开启才接管写入，且写的是 BGI 那份原生配置（非 MAS 槽位）
             self._write_native_one_dragon(exclude_task_names=exclude_task_names)
@@ -823,6 +839,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 随后由 ``_run_execution_layer`` 用**一次** ``--startGroups <段名...>`` 顺序跑完。
         self._materialized_exec_groups = []
         self.exec_group_names = []
+        self._exec_group_profiles = []
         if self.plan_mode or self.custom_exec_enabled:
             segments = one_dragon_bridge.build_execution_segments(
                 root_path=self.script_root_path,
@@ -834,7 +851,9 @@ class AutoProxyTask(AutoProxyWorker):
                 default_strategy_path=self.default_strategy_path,
                 general_party_name=str(self.od_fields.PartyName or "").strip(),
                 owner=self.config_owner,
+                combat_batches=self._build_advanced_combat_batches(),
             )
+            self._apply_advanced_profiles_to_custom_segments(segments)
             self._exec_runs_builtin_combat = any(
                 segment.get("scope") == "builtin" for segment in segments
             )
@@ -854,6 +873,14 @@ class AutoProxyTask(AutoProxyWorker):
                 for path, segment in zip(
                     self._materialized_exec_groups, segments, strict=True
                 )
+            ]
+            self._exec_group_profiles = [
+                (
+                    str(segment.get("advancedStrategy") or "")
+                    if segment.get("scope") == "builtin"
+                    else ""
+                )
+                for segment in segments
             ]
         runtime_slot = one_dragon.load_one_dragon(
             self.script_root_path, one_dragon.launch_slot_name()
@@ -1065,14 +1092,264 @@ class AutoProxyTask(AutoProxyWorker):
         return any(flags.values())
 
     def _execution_batches(self) -> list[tuple[list[str], str]]:
-        """按原队列顺序合并相邻同作用域的执行层段，返回 ``(组名列表, scope)``。"""
+        """按原队列顺序合并相邻同作用域段。
+
+        内置战斗还按 ``(高级策略, 任务战斗作用域)`` 分批：队伍高级策略最终写的是
+        原生全局 AutoFight/地脉花 fightConfig，而一次 ``--startGroups`` 只启动一个
+        BetterGI 进程，不能让同一进程里的首领/秘境等步骤读到别的队伍配置。
+        自定义组段的策略已经写进各自的组级配置，可继续合并。
+        """
         batches: list[tuple[list[str], str]] = []
-        for group_name, scope in self._exec_group_scopes:
-            if batches and batches[-1][1] == scope:
+        profiles = list(getattr(self, "_exec_group_profiles", []))
+        last_profile = ""
+        for index, (group_name, scope) in enumerate(self._exec_group_scopes):
+            profile = (
+                profiles[index] if scope == "builtin" and index < len(profiles) else ""
+            )
+            if (
+                batches
+                and batches[-1][1] == scope
+                and (scope != "builtin" or profile == last_profile)
+            ):
                 batches[-1][0].append(group_name)
             else:
                 batches.append(([group_name], scope))
+            last_profile = profile
         return batches
+
+    def _advanced_profile_for_team(
+        self, team_name: str, *, matched: bool = False
+    ) -> str:
+        """战斗实际使用的队伍名 → 高级策略名。
+
+        ``matched=True`` 表示由场景表明确选中了某个自定义队伍行；否则空名、通用队伍
+        自身名称都使用默认高级策略。任务面板显式填写的其他已配置队伍名也可解析到
+        该队伍行的高级策略，使危战/自定义组等没有场景表的入口同样生效。
+        """
+
+        name = str(team_name or "").strip()
+        if not name:
+            return autofight.ADVANCED_STRATEGY_DEFAULT_NAME
+        # 队伍配置总开关关闭时，自定义队伍行不参与选队，也不把其高级策略带入战斗；
+        # 默认策略只作为通用队伍的固定退回项保留。
+        if not getattr(self, "use_teams", False):
+            return autofight.ADVANCED_STRATEGY_DEFAULT_NAME
+        general = str(getattr(self, "od_fields", None).PartyName or "").strip()
+        if not matched and name == general:
+            return autofight.ADVANCED_STRATEGY_DEFAULT_NAME
+        for team in getattr(self, "one_dragon_teams", []) or []:
+            if str(team.get("name") or "").strip() != name:
+                continue
+            strategy = autofight.find_advanced_strategy(
+                getattr(self, "advanced_strategies", []),
+                team.get("advancedStrategy"),
+            )
+            return str(strategy.get("name") or autofight.ADVANCED_STRATEGY_DEFAULT_NAME)
+        return autofight.ADVANCED_STRATEGY_DEFAULT_NAME
+
+    def _effective_party_for_step(
+        self, base: str, settings: dict[str, Any]
+    ) -> tuple[str, bool]:
+        """还原本次步骤最终采用的队伍名，并标记是否来自队伍场景命中。"""
+
+        override = str(settings.get(team_resolver.TEAM_OVERRIDE_KEY) or "").strip()
+        if override:
+            return override, True
+        weekday = team_resolver.current_weekday_key()
+        if base == "自动秘境":
+            flag = settings.get("weeklyDomainEnabled")
+            use_weekly = not (flag is False or flag == "false")
+            if not use_weekly:
+                return str(settings.get("partyName") or "").strip(), False
+            weekly = settings.get("weeklyDomain")
+            weekly = weekly if isinstance(weekly, dict) else {}
+            today = weekly.get(weekday)
+            today = today if isinstance(today, dict) else {}
+            default = weekly.get("default")
+            default = default if isinstance(default, dict) else {}
+            return (
+                str(
+                    today.get("partyName")
+                    or default.get("partyName")
+                    or settings.get("partyName")
+                    or ""
+                ).strip(),
+                False,
+            )
+        if base == "自动地脉花":
+            if settings.get("leyLineDailyEnabled") is not False:
+                return str(settings.get("team") or "").strip(), False
+            weekly = settings.get("weeklyLeyLine")
+            weekly = weekly if isinstance(weekly, dict) else {}
+            today = weekly.get(weekday)
+            today = today if isinstance(today, dict) else {}
+            if today.get("run") is not True:
+                return "", False
+            default = weekly.get("default")
+            default = default if isinstance(default, dict) else {}
+            return (
+                str(
+                    today.get("team")
+                    or default.get("team")
+                    or settings.get("team")
+                    or ""
+                ).strip(),
+                False,
+            )
+        if base == "自动首领讨伐":
+            return str(settings.get("teamName") or "").strip(), False
+        if base == "自动幽境危战":
+            return str(settings.get("fightTeamName") or "").strip(), False
+        return "", False
+
+    def _apply_advanced_strategies_to_steps(self) -> None:
+        """为每个启用战斗步骤确定队伍高级策略，并应用任务专属字段。"""
+
+        self.advanced_step_profiles = {}
+        if not getattr(self, "plan_combat_steps", None):
+            return
+        scope_by_base = {
+            "自动秘境": "domain",
+            "自动地脉花": "leyline",
+            "自动首领讨伐": "boss",
+            "自动幽境危战": "stygian",
+        }
+        for step in self.plan_combat_steps:
+            if not isinstance(step, dict):
+                continue
+            base = resolve_base_name(str(step.get("name") or ""))
+            scope = scope_by_base.get(base)
+            if not scope:
+                continue
+            settings = step.get("settings")
+            if not isinstance(settings, dict):
+                settings = {}
+                step["settings"] = settings
+            team_name, matched = self._effective_party_for_step(base, settings)
+            profile_name = self._advanced_profile_for_team(team_name, matched=matched)
+            uid = str(step.get("uid") or "").strip()
+            if uid:
+                self.advanced_step_profiles[uid] = profile_name
+            strategy = autofight.find_advanced_strategy(
+                getattr(self, "advanced_strategies", []), profile_name
+            )
+            task_overrides = autofight.advanced_strategy_task_overrides(strategy, scope)
+            if task_overrides:
+                settings.update(task_overrides)
+                logger.info(
+                    f"队伍高级策略：{base} 步骤 {uid or '?'} 使用「{profile_name}」的任务高级项 "
+                    f"{', '.join(sorted(task_overrides))}"
+                )
+
+    def _build_advanced_combat_batches(
+        self,
+    ) -> list[tuple[str, list[dict[str, Any]]]] | None:
+        """把执行层 Plan 按生效高级策略与任务作用域切成可独立启动的进程批次。"""
+
+        steps = getattr(self, "exec_plan_steps", None) or []
+        if not steps:
+            return None
+        scope_by_base = {
+            "自动秘境": "domain",
+            "自动地脉花": "leyline",
+            "自动首领讨伐": "boss",
+            "自动幽境危战": "stygian",
+        }
+        batches: list[tuple[str, list[dict[str, Any]]]] = []
+        profiles = getattr(self, "advanced_step_profiles", {}) or {}
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            base = resolve_base_name(str(step.get("name") or ""))
+            scope = scope_by_base.get(base, "domain")
+            uid = str(step.get("uid") or "").strip()
+            profile = str(profiles.get(uid, autofight.ADVANCED_STRATEGY_DEFAULT_NAME))
+            strategy = autofight.find_advanced_strategy(
+                getattr(self, "advanced_strategies", []), profile
+            )
+            has_override = bool(
+                autofight.advanced_strategy_raw_values(strategy, scope)
+                or autofight.advanced_strategy_task_overrides(strategy, scope)
+            )
+            # 没有实际覆盖的队伍/任务不拆批，保持原先“四个内置战斗一次跑完”的行为。
+            if not has_override:
+                key = "__none__"
+            # bridge 只负责把该标记带到物化段；\x1f 分隔“策略名 + 作用域”。
+            else:
+                key = f"{profile}\x1f{scope}"
+            if batches and batches[-1][0] == key:
+                batches[-1][1].append(step)
+            else:
+                batches.append((key, [step]))
+        return batches or None
+
+    def _apply_advanced_profiles_to_custom_segments(
+        self, segments: list[dict[str, Any]]
+    ) -> None:
+        """给自定义配置组执行层段应用其实际队伍选中的高级战斗策略。"""
+
+        for segment in segments:
+            if not isinstance(segment, dict) or segment.get("scope") != "custom":
+                continue
+            config = segment.get("config")
+            if not isinstance(config, dict):
+                continue
+            pathing = config.get("pathingConfig")
+            pathing = pathing if isinstance(pathing, dict) else {}
+            party = ""
+            if pathing.get("enabled", True) is not False:
+                party = str(pathing.get("partyName") or "").strip()
+            profile_name = self._advanced_profile_for_team(party, matched=bool(party))
+            strategy = autofight.find_advanced_strategy(
+                getattr(self, "advanced_strategies", []), profile_name
+            )
+            updated = autofight.apply_advanced_strategy_to_group(config, strategy)
+            if updated is not config:
+                segment["config"] = updated
+                segment["advancedStrategy"] = profile_name
+                logger.info(
+                    f"队伍高级策略：自定义配置组（队伍：{party or '未指定'}）"
+                    f"应用「{profile_name}」的组级 AutoFight 覆盖"
+                )
+
+    def _apply_team_advanced_stage(
+        self, stage_key: str
+    ) -> dict[tuple[str, ...], tuple[bool, Any]]:
+        """一个内置战斗批次启动前：先叠加共享默认，再叠加该批次的队伍高级策略。"""
+
+        receipt = self._apply_shared_autofight_defaults()
+        origin = self._reseed_global_config
+        if origin is None:
+            return receipt
+        profile_name, separator, scope = stage_key.rpartition("\x1f")
+        if not separator:
+            return receipt
+        strategy = autofight.find_advanced_strategy(
+            getattr(self, "advanced_strategies", []), profile_name
+        )
+        touched = autofight.apply_advanced_strategy_globals(
+            self.script_root_path, strategy, scope, origin=origin
+        )
+        if touched:
+            for leaf in touched:
+                if leaf in origin:
+                    receipt[leaf] = origin[leaf]
+            logger.info(
+                f"队伍高级策略：为 {profile_name} 的 {scope} 战斗阶段写入 "
+                f"{len(touched)} 个 AutoFight 高级字段"
+            )
+        return receipt
+
+    def _advanced_stage_for_groups(self, groups: list[str]) -> str:
+        names = getattr(self, "exec_group_names", []) or []
+        profiles = getattr(self, "_exec_group_profiles", []) or []
+        if not groups or not names:
+            return ""
+        try:
+            index = names.index(groups[0])
+        except ValueError:
+            return ""
+        return str(profiles[index]) if index < len(profiles) else ""
 
     def _shared_autofight_settings_enabled(self) -> bool:
         if not self.use_mas_config:
@@ -1214,11 +1491,11 @@ class AutoProxyTask(AutoProxyWorker):
         exec_batches = self._execution_batches()
         if exec_batches:
             for batch_groups, scope in exec_batches:
-                receipt = (
-                    self._apply_shared_autofight_defaults()
-                    if scope == "builtin"
-                    else {}
-                )
+                if scope == "builtin":
+                    stage_key = self._advanced_stage_for_groups(batch_groups)
+                    receipt = self._apply_team_advanced_stage(stage_key)
+                else:
+                    receipt = {}
                 try:
                     batch_ok = await self._run_execution_layer(batch_groups)
                 finally:

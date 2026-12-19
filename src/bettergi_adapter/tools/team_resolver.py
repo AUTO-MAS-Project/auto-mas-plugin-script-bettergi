@@ -93,6 +93,7 @@ def parse_teams(raw: Any) -> list[dict[str, Any]]:
             {
                 "name": name,
                 "strategy": _clean(item.get("strategy")),
+                "advancedStrategy": _clean(item.get("advancedStrategy")),
                 "scenes": scenes if isinstance(scenes, dict) else {},
                 "note": _clean(item.get("note")),
                 "enabled": bool(item.get("enabled", True)),

@@ -797,7 +797,9 @@ def test_shareable_model_contains_hidden_defaults_field(tmp_path):
     assert "AutoFightDefaults" in fields
     assert fields["AutoFightDefaults"].default_factory() == "{}"
     assert fields["DefaultAdvancedStrategy"].default_factory() == "默认高级策略"
+    assert fields["AdvancedStrategies"].default_factory() == "[]"
     assert "DefaultAdvancedStrategy" in config_source.SHARED_TASK_FIELDS
+    assert "AdvancedStrategies" in config_source.SHARED_TASK_FIELDS
 
 
 def test_plugin_styles_not_double_scoped():

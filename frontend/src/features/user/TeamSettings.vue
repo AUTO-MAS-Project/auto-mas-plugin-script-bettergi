@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import draggable from 'vuedraggable'
 import {
   CopyOutlined,
@@ -17,11 +17,17 @@ import type { Boss, Domain, Option } from '../../shared/api'
 import { type Value } from '../../shared/operations'
 import { saveTaskFields } from '../../shared/taskFields'
 import {
-  defaultTeamAdvanced,
   defaultTeamFieldPatch,
   defaultTeamName,
   defaultTeamStrategy,
 } from '../../shared/teamDefaults'
+import {
+  DEFAULT_ADVANCED_STRATEGY_NAME,
+  effectiveAdvancedStrategyName,
+  normalizeAdvancedStrategies,
+  type AdvancedStrategy,
+  type AdvancedStrategySavePayload,
+} from '../../shared/advancedStrategies'
 import { teamSceneTone, type TeamSceneTone } from '../../shared/teamScenes'
 import {
   type DragonSettingField,
@@ -34,6 +40,7 @@ import SettingInput from './SettingInput.vue'
 import { usePopupContainer } from '../../shared/popup'
 import SettingsPicker from './SettingsPicker.vue'
 import StrategyPickerModal from './StrategyPickerModal.vue'
+import TeamAdvancedStrategyModal from './TeamAdvancedStrategyModal.vue'
 
 const pluginPopupContainer = usePopupContainer()
 
@@ -80,9 +87,28 @@ const generalTeamName = computed(() => defaultTeamName(oneDragon.value.PartyName
 const generalStrategyValue = computed(() =>
   defaultTeamStrategy(oneDragon.value.AutoBossStrategyName, props.strategies)
 )
-const defaultAdvancedStrategy = computed(() =>
-  defaultTeamAdvanced(oneDragon.value.DefaultAdvancedStrategy)
+/**
+ * 当前账号的全部高级策略。旧版自由文本引用会补成空策略；
+ * 第一项始终是受保护的「默认高级策略」。
+ */
+const advancedStrategies = computed<AdvancedStrategy[]>(() =>
+  normalizeAdvancedStrategies(
+    oneDragon.value.AdvancedStrategies,
+    rows.value.map(row => row.advancedStrategy)
+  )
 )
+const advancedStrategyOptions = computed(() =>
+  advancedStrategies.value.map(item => ({
+    value: item.name,
+    label:
+      item.name === DEFAULT_ADVANCED_STRATEGY_NAME
+        ? `${item.name}（${t('bettergiAdvancedDefaultBadge')}）`
+        : item.name,
+  }))
+)
+const advancedModalOpen = ref(false)
+const advancedSaving = ref(false)
+const advancedTargetIndex = ref(DEFAULT_ROW)
 const draft = ref<Team>()
 const index = ref<number>()
 const modalOpen = ref(false)
@@ -110,7 +136,7 @@ const domainRegions = computed(() => options(props.domains.map(item => item.regi
 const empty = (): Team => ({
   name: '',
   strategy: '',
-  advancedStrategy: '',
+  advancedStrategy: DEFAULT_ADVANCED_STRATEGY_NAME,
   note: '',
   enabled: true,
   scenes: { domain: [], leyline: [], boss: [] },
@@ -194,17 +220,11 @@ function selectTeamStrategy(value: string) {
   }
 }
 
-// ---- 表格内联编辑：单击队伍名称/备注直接出输入框，高级策略始终保留文本框 ----
+// ---- 表格内联编辑：单击队伍名称/备注直接出输入框；高级策略改为弹窗管理 ----
 type InlineField = 'name' | 'note'
 const inlineEdit = ref<{ index: number; field: InlineField; value: string } | null>(null)
 const inlineInput = ref<{ focus: () => void; select?: () => void } | null>(null)
 const inlineError = ref('')
-const advancedDrafts = ref<Record<number, string>>({})
-
-// 后端回读后丢弃旧索引的本地草稿，避免重排/删除后串行到其他队伍。
-watch(rows, () => {
-  advancedDrafts.value = {}
-})
 
 function editingInline(at: number, field: InlineField): boolean {
   return inlineEdit.value?.index === at && inlineEdit.value.field === field
@@ -261,47 +281,6 @@ function commitInlineEdit() {
   )
 }
 
-function advancedValue(at: number, row?: Team): string {
-  if (Object.prototype.hasOwnProperty.call(advancedDrafts.value, at)) {
-    return advancedDrafts.value[at]
-  }
-  if (at === DEFAULT_ROW) return defaultAdvancedStrategy.value
-  return String(row?.advancedStrategy ?? '')
-}
-
-function setAdvancedDraft(at: number, value: string) {
-  if (disabled.value || modalOpen.value) return
-  advancedDrafts.value = { ...advancedDrafts.value, [at]: value }
-}
-
-function commitAdvanced(at: number) {
-  if (!Object.prototype.hasOwnProperty.call(advancedDrafts.value, at)) return
-  const value = advancedDrafts.value[at]
-  if (at === DEFAULT_ROW) {
-    if (value === defaultAdvancedStrategy.value) {
-      const next = { ...advancedDrafts.value }
-      delete next[at]
-      advancedDrafts.value = next
-      return
-    }
-    update(defaultTeamFieldPatch('advancedStrategy', value))
-    return
-  }
-  const row = rows.value[at]
-  if (!row) return
-  if (value === String(row.advancedStrategy ?? '')) {
-    const next = { ...advancedDrafts.value }
-    delete next[at]
-    advancedDrafts.value = next
-    return
-  }
-  persist(
-    rows.value.map((item, index) =>
-      index === at ? { ...item, advancedStrategy: value } : item
-    )
-  )
-}
-
 function update(fields: Record<string, Value>) {
   void runOperation(async () => {
     await saveTaskFields(editor, fields)
@@ -312,6 +291,46 @@ function persist(next: Team[]) {
   update({ Teams: JSON.stringify(next) })
 }
 
+/** 队伍当前生效的高级策略名：默认行固定为内置默认，其余空值/失效引用回落默认。 */
+function advancedName(raw: unknown): string {
+  return effectiveAdvancedStrategyName(raw, advancedStrategies.value)
+}
+
+function openAdvancedStrategy(at: number) {
+  if (disabled.value || modalOpen.value) return
+  inlineEdit.value = null
+  advancedTargetIndex.value = at
+  advancedModalOpen.value = true
+}
+
+/**
+ * 高级策略弹窗的唯一落库入口：策略定义、队伍引用与默认策略规范化字段一起保存。
+ * 保存失败时父组件保留弹窗和草稿，不关闭、不重置输入。
+ */
+async function saveAdvancedStrategies(payload: AdvancedStrategySavePayload) {
+  if (advancedSaving.value) return
+  advancedSaving.value = true
+  try {
+    await runOperation(async () => {
+      const nextTeams = rows.value.map((row, at) => ({
+        ...row,
+        advancedStrategy: effectiveAdvancedStrategyName(
+          payload.assignments[at],
+          payload.strategies
+        ),
+      }))
+      await saveTaskFields(editor, {
+        AdvancedStrategies: JSON.stringify(payload.strategies),
+        Teams: JSON.stringify(nextTeams),
+        DefaultAdvancedStrategy: DEFAULT_ADVANCED_STRATEGY_NAME,
+      })
+      advancedModalOpen.value = false
+    })
+  } finally {
+    advancedSaving.value = false
+  }
+}
+
 function edit(at?: number) {
   index.value = at
   validation.value = ''
@@ -319,10 +338,7 @@ function edit(at?: number) {
   inlineEdit.value = null
   activeScene.value = 'domain'
   const row = at === undefined ? empty() : (JSON.parse(JSON.stringify(rows.value[at])) as Team)
-  row.advancedStrategy = String(row.advancedStrategy ?? '')
-  if (at !== undefined && advancedDrafts.value[at] !== undefined) {
-    row.advancedStrategy = advancedDrafts.value[at]
-  }
+  row.advancedStrategy = advancedName(row.advancedStrategy)
   row.scenes = { ...empty().scenes, ...row.scenes }
   draft.value = row
   modalOpen.value = true
@@ -521,16 +537,18 @@ const bossesInRegion = (region?: string): Option[] =>
               </button>
             </div>
             <div class="bgi-team-advanced" role="cell">
-              <a-input
-                size="small"
-                class="bgi-team-advanced-input"
-                :value="advancedValue(DEFAULT_ROW)"
-                :placeholder="t('bettergiTeamDefaultAdvancedStrategy')"
+              <button
+                type="button"
+                class="bgi-team-advanced-button"
+                :title="t('bettergiAdvancedEditTip')"
                 :disabled="disabled || modalOpen"
-                @update:value="(value: string) => setAdvancedDraft(DEFAULT_ROW, value)"
-                @blur="commitAdvanced(DEFAULT_ROW)"
-                @press-enter="commitAdvanced(DEFAULT_ROW)"
-              />
+                @click="openAdvancedStrategy(DEFAULT_ROW)"
+              >
+                <LockOutlined class="bgi-team-advanced-lock" />
+                <span class="bgi-team-advanced-name">
+                  {{ DEFAULT_ADVANCED_STRATEGY_NAME }}
+                </span>
+              </button>
             </div>
             <div class="bgi-team-note" role="cell">
               <span class="bgi-team-muted">—</span>
@@ -617,15 +635,17 @@ const bossesInRegion = (region?: string): Option[] =>
                   </button>
                 </div>
                 <div class="bgi-team-advanced" role="cell">
-                  <a-input
-                    size="small"
-                    class="bgi-team-advanced-input"
-                    :value="advancedValue(at, element)"
+                  <button
+                    type="button"
+                    class="bgi-team-advanced-button"
+                    :title="t('bettergiAdvancedEditTip')"
                     :disabled="disabled || modalOpen"
-                    @update:value="(value: string) => setAdvancedDraft(at, value)"
-                    @blur="commitAdvanced(at)"
-                    @press-enter="commitAdvanced(at)"
-                  />
+                    @click="openAdvancedStrategy(at)"
+                  >
+                    <span class="bgi-team-advanced-name">
+                      {{ advancedName(element.advancedStrategy) }}
+                    </span>
+                  </button>
                 </div>
                 <div class="bgi-team-note" role="cell">
                   <a-input
@@ -731,9 +751,12 @@ const bossesInRegion = (region?: string): Option[] =>
                 </a-col>
                 <a-col :xs="24" :md="6">
                   <a-form-item :label="t('bettergiTeamAdvancedStrategyColumn')">
-                    <a-input
+                    <a-select
                       v-model:value="form.advancedStrategy"
                       size="large"
+                      :options="advancedStrategyOptions"
+                      :show-search="true"
+                      option-filter-prop="label"
                       :disabled="disabled"
                     />
                   </a-form-item>
@@ -853,6 +876,15 @@ const bossesInRegion = (region?: string): Option[] =>
           :options="pickedStrategyOptions"
           :current="pickedStrategyCurrent"
           @select="selectTeamStrategy"
+        />
+        <TeamAdvancedStrategyModal
+          v-model:open="advancedModalOpen"
+          :t="t"
+          :strategies="advancedStrategies"
+          :teams="rows"
+          :target-index="advancedTargetIndex"
+          :saving="advancedSaving"
+          @save="saveAdvancedStrategies"
         />
       </div>
     </div>
@@ -1047,36 +1079,62 @@ const bossesInRegion = (region?: string): Option[] =>
   cursor: not-allowed;
 }
 
-.bgi-team-inline-input,
-.bgi-team-advanced-input {
+.bgi-team-inline-input {
   width: 100%;
 }
 
-.bgi-team-advanced-input {
-  padding-inline: 0 !important;
-  border: none !important;
-  border-radius: 0;
-  outline: none !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.bgi-team-advanced-input:hover,
-.bgi-team-advanced-input:focus,
-.bgi-team-advanced-input:focus-visible {
-  border: none !important;
-  outline: none !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.bgi-team-inline-input :deep(input),
-.bgi-team-advanced-input {
+.bgi-team-inline-input :deep(input) {
   color: #000;
 }
 
 .bgi-team-advanced {
   min-width: 0;
+}
+
+.bgi-team-advanced-button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #000;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.bgi-team-advanced-button:hover:not(:disabled),
+.bgi-team-advanced-button:focus-visible:not(:disabled) {
+  color: var(--ant-color-primary, #1677ff);
+}
+
+.bgi-team-advanced-button:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: 1px;
+}
+
+.bgi-team-advanced-button:disabled {
+  cursor: not-allowed;
+}
+
+.bgi-team-advanced-lock {
+  flex: none;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+}
+
+.bgi-team-advanced-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bgi-team-actions {

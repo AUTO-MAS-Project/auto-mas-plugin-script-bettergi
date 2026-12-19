@@ -1,6 +1,8 @@
 /** 表格固定首行「通用队伍」使用的直绑字段与纯映射。 */
 
-export const DEFAULT_TEAM_ADVANCED_STRATEGY = '默认高级策略'
+import { DEFAULT_ADVANCED_STRATEGY_NAME } from './advancedStrategies.ts'
+
+export const DEFAULT_TEAM_ADVANCED_STRATEGY = DEFAULT_ADVANCED_STRATEGY_NAME
 export type DefaultTeamField = 'name' | 'strategy' | 'advancedStrategy'
 
 export function defaultTeamName(raw: unknown): string {
