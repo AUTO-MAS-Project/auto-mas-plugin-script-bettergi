@@ -575,5 +575,6 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabDomain": "Domänstrategi",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabGeneral": "Allmän strategi",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley Line-blomstrategi",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian Onslaught-strategi"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian Onslaught-strategi",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gäller för"
 }

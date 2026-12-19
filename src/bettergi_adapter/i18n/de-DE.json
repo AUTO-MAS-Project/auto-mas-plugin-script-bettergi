@@ -575,5 +575,6 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabDomain": "Domänen-Strategie",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabGeneral": "Allgemeine Strategie",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley-Linien-Blüten-Strategie",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian-Onslaught-Strategie"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian-Onslaught-Strategie",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gilt für"
 }

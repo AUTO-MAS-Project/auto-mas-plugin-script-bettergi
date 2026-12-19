@@ -103,7 +103,15 @@ const ADVANCED_STRATEGIES = JSON.stringify([
   {
     name: '速刷秘境',
     settings: {
-      general: { actionSchedulerByCd: '钟离,12;白术', swimmingEnabled: true },
+      general: {
+        actionSchedulerByCd: '钟离,12;白术',
+        swimmingEnabled: true,
+        enableCombatTargeting: true,
+        lockLostWaitTime: 0.5,
+        guardianAvatar: '3',
+        'finishDetectConfig.fastCheckEnabled': true,
+        'finishDetectConfig.checkEndDelay': '0.5',
+      },
       domain: {
         enableCombatTargeting: true,
         lockLostWaitTime: 0.8,

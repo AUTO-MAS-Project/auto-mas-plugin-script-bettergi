@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import {
+  ADVANCED_GENERAL_APPLICABILITY,
   ADVANCED_GENERAL_KEYS,
   ADVANCED_STRATEGY_NAME_MAX_LENGTH,
   ADVANCED_STRATEGY_SCOPES,
   ADVANCED_STRATEGY_TABS,
+  ADVANCED_UNIVERSAL_KEYS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
   effectiveAdvancedStrategyName,
   nextAdvancedStrategyCopyName,
@@ -43,9 +45,48 @@ test('高级策略固定提供五个战斗高级标签与通用归并标签', ()
 })
 
 test('字段来自真实 AutoFight 战斗高级项，不再混入任务养成/树脂/日常设置', () => {
-  // 五项都有且语义一致的字段只在通用保存一份。
-  assert.deepEqual(ADVANCED_GENERAL_KEYS, ['actionSchedulerByCd', 'swimmingEnabled'])
-  assert.deepEqual(keysOf('general'), ['actionSchedulerByCd', 'swimmingEnabled'])
+  // 五项都有且语义一致的字段只在通用保存一份；多项共用的字段也归并到通用，
+  // 但继续保留在各自任务高级页中作为该任务的专属覆盖。
+  assert.deepEqual(ADVANCED_UNIVERSAL_KEYS, ['actionSchedulerByCd', 'swimmingEnabled'])
+  const generalKeys = keysOf('general')
+  assert.equal(generalKeys.length, 24)
+  assert.deepEqual(generalKeys, ADVANCED_GENERAL_KEYS)
+  assert.equal(new Set(generalKeys).size, generalKeys.length)
+  const generalFields = tabByKey('general').sections.flatMap(section => section.fields)
+  for (const item of generalFields) assert.ok(item.appliesTo?.length, `${item.key} 缺少适用任务标注`)
+  for (const scope of ADVANCED_STRATEGY_SCOPES.filter(item => item !== 'general')) {
+    assert.ok(generalKeys.includes('actionSchedulerByCd') && keysOf(scope).includes('actionSchedulerByCd') === false)
+    assert.ok(generalKeys.includes('swimmingEnabled') && keysOf(scope).includes('swimmingEnabled') === false)
+  }
+  const allTasks = ['domain', 'leyline', 'boss', 'stygian', 'custom']
+  for (const key of ADVANCED_UNIVERSAL_KEYS) {
+    assert.deepEqual(ADVANCED_GENERAL_APPLICABILITY[key], allTasks)
+  }
+  for (const key of [
+    'enableCombatTargeting',
+    'lockLostWaitTime',
+    'damageNumberRecognitionMode',
+    'targetingDetectionInterval',
+    'drawRecognitionResults',
+  ]) {
+    assert.ok(generalKeys.includes(key), `通用缺少索敌字段 ${key}`)
+    assert.deepEqual(ADVANCED_GENERAL_APPLICABILITY[key], ['domain', 'boss', 'stygian', 'custom'])
+  }
+  for (const key of ['guardianAvatar', 'guardianCombatSkip', 'burstEnabled', 'guardianAvatarHold']) {
+    assert.ok(generalKeys.includes(key), `通用缺少盾奶字段 ${key}`)
+    assert.deepEqual(ADVANCED_GENERAL_APPLICABILITY[key], ['boss', 'leyline', 'custom'])
+  }
+  for (const key of generalKeys.filter(key => key.startsWith('finishDetectConfig.'))) {
+    assert.deepEqual(ADVANCED_GENERAL_APPLICABILITY[key], ['boss', 'custom'])
+  }
+  assert.equal(generalKeys.filter(key => key.startsWith('finishDetectConfig.')).length, 13)
+  assert.equal(generalKeys.includes('timeout'), false)
+  assert.equal(generalKeys.includes('fightFinishDetectEnabled'), false)
+  assert.equal(generalKeys.includes('LeyLineTimeout'), false)
+  // 专属页保持完整，通用同名字段只是该任务的基线，专属值可以覆盖它。
+  assert.ok(keysOf('domain').includes('enableCombatTargeting'))
+  assert.ok(keysOf('boss').includes('guardianAvatar'))
+  assert.ok(keysOf('custom').includes('finishDetectConfig.fastCheckEnabled'))
   for (const scope of ADVANCED_STRATEGY_SCOPES.filter(item => item !== 'general')) {
     const keys = keysOf(scope)
     assert.equal(keys.includes('actionSchedulerByCd'), false, `${scope} 不应重复 CD 调度`)
@@ -158,6 +199,10 @@ test('按作用域保存真实 AutoFight 覆盖值，兼容旧自由文本引用
         general: {
           actionSchedulerByCd: '钟离,12;白术',
           swimmingEnabled: false,
+          enableCombatTargeting: true,
+          guardianAvatar: '4',
+          'finishDetectConfig.checkEndDelay': '0.5',
+          timeout: 999,
           illegitimate: true,
         },
         domain: {
@@ -201,7 +246,13 @@ test('按作用域保存真实 AutoFight 覆盖值，兼容旧自由文本引用
     custom: { timeout: 120 },
   })
   assert.deepEqual(normalized[1].settings, {
-    general: { actionSchedulerByCd: '钟离,12;白术', swimmingEnabled: false },
+    general: {
+      actionSchedulerByCd: '钟离,12;白术',
+      swimmingEnabled: false,
+      enableCombatTargeting: true,
+      guardianAvatar: '4',
+      'finishDetectConfig.checkEndDelay': '0.5',
+    },
     domain: { enableCombatTargeting: true, drawRecognitionResults: false },
     boss: { 'finishDetectConfig.fastCheckEnabled': true, AutoBossTimeout: 300 },
     custom: { timeout: 90, pickDropsAfterFightEnabled: false },

@@ -57,7 +57,7 @@ const deleteTarget = ref('')
 
 const SCOPE_NOTES: Record<AdvancedStrategyScope, string> = {
   general:
-    '五项战斗高级设置的共用项统一在这里维护；保存后同时用于秘境、地脉花、首领、危战与自定义配置组的对应 AutoFight 字段。',
+    '这里汇集五项战斗高级设置中共用或多项共用的字段，每项下方标注适用任务；保存后只写入其适用任务。任务专属页里的同名项只作用于该任务，并优先于这里的通用值。',
   domain:
     '自动秘境专属的战斗高级项：覆盖该任务对应 AutoFight 字段；未设置的项继续沿用原任务设置。',
   leyline:

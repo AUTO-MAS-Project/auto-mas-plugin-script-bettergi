@@ -506,7 +506,7 @@ ADVANCED_STRATEGY_SCOPES = (
     "stygian",
     "custom",
 )
-ADVANCED_STRATEGY_GENERAL_KEYS = ("actionSchedulerByCd", "swimmingEnabled")
+ADVANCED_STRATEGY_UNIVERSAL_KEYS = ("actionSchedulerByCd", "swimmingEnabled")
 
 _ADVANCED_TARGETING_KEYS = (
     "enableCombatTargeting",
@@ -532,6 +532,17 @@ _ADVANCED_PICKUP_KEYS = (
     "kazuhaPartyName",
 )
 _ADVANCED_FINISH_KEYS = tuple(f"finishDetectConfig.{key}" for key in _FINISH_CONVERTERS)
+_ADVANCED_ALL_TASK_SCOPES = ("domain", "leyline", "boss", "stygian", "custom")
+_ADVANCED_TARGETING_SCOPES = ("domain", "boss", "stygian", "custom")
+_ADVANCED_GUARDIAN_SCOPES = ("boss", "leyline", "custom")
+_ADVANCED_FINISH_SCOPES = ("boss", "custom")
+ADVANCED_STRATEGY_GENERAL_APPLICABILITY: dict[str, tuple[str, ...]] = {
+    **{key: _ADVANCED_ALL_TASK_SCOPES for key in ADVANCED_STRATEGY_UNIVERSAL_KEYS},
+    **{key: _ADVANCED_TARGETING_SCOPES for key in _ADVANCED_TARGETING_KEYS},
+    **{key: _ADVANCED_GUARDIAN_SCOPES for key in _ADVANCED_GUARDIAN_KEYS},
+    **{key: _ADVANCED_FINISH_SCOPES for key in _ADVANCED_FINISH_KEYS},
+}
+ADVANCED_STRATEGY_GENERAL_KEYS = tuple(ADVANCED_STRATEGY_GENERAL_APPLICABILITY)
 _ADVANCED_SCOPE_RAW_KEYS: dict[str, frozenset[str]] = {
     "domain": frozenset(_ADVANCED_TARGETING_KEYS),
     "leyline": frozenset(_ADVANCED_GUARDIAN_KEYS),
@@ -669,7 +680,10 @@ def find_advanced_strategy(
 def advanced_strategy_raw_values(
     strategy: dict[str, Any], scope: str
 ) -> dict[str, Any]:
-    """得到某作用域的有效 AutoFight 覆盖：通用归并项 + 该作用域专属项。"""
+    """得到某作用域的有效 AutoFight 覆盖：适用的通用项 + 该作用域专属项。
+
+    通用项只向自己标注适用的任务投影；专属页同名键随后覆盖为仅该任务使用的值。
+    """
 
     if scope not in ("domain", "leyline", "boss", "stygian", "custom"):
         return {}
@@ -679,9 +693,10 @@ def advanced_strategy_raw_values(
     result: dict[str, Any] = {}
     general = settings.get("general")
     if isinstance(general, dict):
-        for key in ADVANCED_STRATEGY_GENERAL_KEYS:
-            if key in general:
-                result[key] = copy.deepcopy(general[key])
+        for key, value in general.items():
+            applicable = ADVANCED_STRATEGY_GENERAL_APPLICABILITY.get(key)
+            if applicable and scope in applicable:
+                result[key] = copy.deepcopy(value)
     specific = settings.get(scope)
     allowed = _ADVANCED_SCOPE_RAW_KEYS.get(scope, frozenset())
     if isinstance(specific, dict):

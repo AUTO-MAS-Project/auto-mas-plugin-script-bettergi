@@ -125,7 +125,7 @@ class ShareableTaskFields(ConfigGroup):
 
     AdvancedStrategies: JsonListString = Field(
         default_factory=lambda: "[]",
-        description='队伍配置的高级战斗策略定义：JSON 数组字符串，元素为 {"name": str, "settings": {"general"|"domain"|"leyline"|"boss"|"stygian"|"custom": {AutoFight字段: 显式覆盖值}}}。第一项为受保护的「默认高级策略」；general 是五项共用的 AutoFight 字段，其余是各自专属字段；未出现的字段继承原任务/配置组设置。',
+        description='队伍配置的高级战斗策略定义：JSON 数组字符串，元素为 {"name": str, "settings": {"general"|"domain"|"leyline"|"boss"|"stygian"|"custom": {AutoFight字段: 显式覆盖值}}}。第一项为受保护的「默认高级策略」；general 汇集五项共用或多项共用的 AutoFight 字段，仅向各自标注适用的任务投影；其余是各自完整专属字段，同名专属项优先于通用值；未出现的字段继承原任务/配置组设置。',
     )
 
     AutoBossStrategyName: str = Field(

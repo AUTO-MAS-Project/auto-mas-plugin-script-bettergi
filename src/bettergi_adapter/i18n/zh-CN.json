@@ -575,5 +575,6 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabDomain": "秘境策略设置",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabGeneral": "通用策略设置",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "地脉花策略设置",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "危战策略设置"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "危战策略设置",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "适用任务"
 }

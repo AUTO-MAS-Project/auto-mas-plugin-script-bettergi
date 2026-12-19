@@ -12,8 +12,9 @@ import type { DragonSettingField } from './groupSettingsSchema.ts'
  * 这些不是任务养成设置：它们就是五个「战斗策略高级」入口的字段——
  * 四个内置战斗专项（秘境/地脉花/首领/危战）与自定义配置组的组级 AutoFight。
  *
- * - `general`：五项都消费的通用项，只保存一份，运行时合并进对应作用域；
- * - 其余五个作用域：各自专属的战斗高级字段；
+ * - `general`：五项共用或多项共用的字段，只保存一份并标注适用任务，
+ *   运行时仅合并进字段声明适用的作用域；
+ * - 其余五个作用域：各自完整的专属战斗高级字段；同名专属项优先于通用值；
  * - 仅保存用户显式覆盖的字段，未出现的键继续使用原任务/原组设置。
  */
 
@@ -44,6 +45,8 @@ export type AdvancedSettingField = DragonSettingField & {
   scope: AdvancedStrategyScope
   /** 同一字段在不同作用域互不覆盖，Vue 列表用此值去重。 */
   scopeId: string
+  /** 通用字段适用哪些战斗作用域；仅通用页字段携带，用于界面标注。 */
+  appliesTo?: readonly AdvancedStrategyScope[]
 }
 
 export type AdvancedSettingSection = {
@@ -58,8 +61,22 @@ export type AdvancedSettingTab = {
   sections: AdvancedSettingSection[]
 }
 
-/** 五项战斗高级页都有、且语义完全相同的字段，统一归并到「通用策略设置」。 */
-export const ADVANCED_GENERAL_KEYS = ['actionSchedulerByCd', 'swimmingEnabled'] as const
+/** 五项战斗高级页都有、且语义完全相同的字段。 */
+export const ADVANCED_UNIVERSAL_KEYS = ['actionSchedulerByCd', 'swimmingEnabled'] as const
+
+const ALL_TASK_SCOPES = ['domain', 'leyline', 'boss', 'stygian', 'custom'] as const
+const TARGETING_SCOPES = ['domain', 'boss', 'stygian', 'custom'] as const
+const GUARDIAN_SCOPES = ['boss', 'leyline', 'custom'] as const
+const FINISH_SCOPES = ['boss', 'custom'] as const
+
+export const ADVANCED_SCOPE_SHORT_LABELS: Record<AdvancedStrategyScope, string> = {
+  general: '通用',
+  domain: '秘境',
+  leyline: '地脉花',
+  boss: '首领',
+  stygian: '危战',
+  custom: '自定义配置组',
+}
 
 const BUILTIN_NATIVE_NAMES: Record<
   Exclude<AdvancedStrategyScope, 'general' | 'custom'>,
@@ -120,7 +137,52 @@ function pickGeneralField(key: string): AdvancedSettingField {
   return scopedField('general', original)
 }
 
-const generalFields = ADVANCED_GENERAL_KEYS.map(pickGeneralField)
+function uniqueFieldsByKey(fields: DragonSettingField[]): DragonSettingField[] {
+  const seen = new Set<string>()
+  return fields.filter(field => {
+    if (seen.has(field.key)) return false
+    seen.add(field.key)
+    return true
+  })
+}
+
+const TARGETING_KEYS = uniqueFieldsByKey(
+  builtinAdvancedFields.filter(field => field.autoFightGroup === 'combatVision')
+).map(field => field.key)
+const GUARDIAN_KEYS = uniqueFieldsByKey(
+  builtinAdvancedFields.filter(field => field.autoFightGroup === 'guardian')
+).map(field => field.key)
+const FINISH_KEYS = uniqueFieldsByKey(
+  builtinAdvancedFields.filter(field => field.key.startsWith('finishDetectConfig.'))
+).map(field => field.key)
+
+/**
+ * 通用页的归并规则：字段在哪些战斗作用域的高级页中存在，就标注哪些适用范围。
+ * 运算时只向这些作用域提供通用值，绝不会因为“放进了通用”就写入不消费它的任务。
+ */
+export const ADVANCED_GENERAL_APPLICABILITY: Record<
+  string,
+  readonly AdvancedStrategyScope[]
+> = {
+  ...Object.fromEntries(ADVANCED_UNIVERSAL_KEYS.map(key => [key, ALL_TASK_SCOPES])),
+  ...Object.fromEntries(FINISH_KEYS.map(key => [key, FINISH_SCOPES])),
+  ...Object.fromEntries(TARGETING_KEYS.map(key => [key, TARGETING_SCOPES])),
+  ...Object.fromEntries(GUARDIAN_KEYS.map(key => [key, GUARDIAN_SCOPES])),
+}
+
+export const ADVANCED_GENERAL_KEYS = Object.keys(ADVANCED_GENERAL_APPLICABILITY)
+
+function pickGeneralFields(keys: readonly string[]): AdvancedSettingField[] {
+  return keys.map(key => ({
+    ...pickGeneralField(key),
+    appliesTo: ADVANCED_GENERAL_APPLICABILITY[key],
+  }))
+}
+
+const generalUniversalFields = pickGeneralFields(ADVANCED_UNIVERSAL_KEYS)
+const generalFinishFields = pickGeneralFields(FINISH_KEYS)
+const generalTargetingFields = pickGeneralFields(TARGETING_KEYS)
+const generalGuardianFields = pickGeneralFields(GUARDIAN_KEYS)
 
 function scopedNativeFields(
   scope: Exclude<AdvancedStrategyScope, 'general' | 'custom'>
@@ -131,7 +193,7 @@ function scopedNativeFields(
     .filter(
       field =>
         field.key !== 'enabled' &&
-        !(ADVANCED_GENERAL_KEYS as readonly string[]).includes(field.key)
+        !(ADVANCED_UNIVERSAL_KEYS as readonly string[]).includes(field.key)
     )
     .map(field => scopedField(scope, field))
 }
@@ -140,7 +202,7 @@ const customFields = AUTOFIGHT_GROUP_FIELDS.filter(
   field =>
     field.key !== 'autoFightEnabled' &&
     field.key !== 'strategyName' &&
-    !(ADVANCED_GENERAL_KEYS as readonly string[]).includes(field.key)
+    !(ADVANCED_UNIVERSAL_KEYS as readonly string[]).includes(field.key)
 ).map(field => scopedField('custom', field))
 
 function sectionsForScope(
@@ -170,9 +232,24 @@ export const ADVANCED_STRATEGY_TABS: AdvancedSettingTab[] = [
     label: 'bettergiAdvancedTabGeneral',
     sections: [
       {
-        key: 'general:shared',
+        key: 'general:universal',
         title: '五项共用战斗选项',
-        fields: generalFields,
+        fields: generalUniversalFields,
+      },
+      {
+        key: 'general:finish',
+        title: '自动检测战斗结束',
+        fields: generalFinishFields,
+      },
+      {
+        key: 'general:targeting',
+        title: '战斗中视觉识别配置',
+        fields: generalTargetingFields,
+      },
+      {
+        key: 'general:guardian',
+        title: '盾奶位角色优先释放技能',
+        fields: generalGuardianFields,
       },
     ],
   },

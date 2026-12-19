@@ -162,7 +162,11 @@ def test_advanced_strategy_parser_only_keeps_real_scoped_autofight_fields():
         "boss": {"AutoBossTimeout": 360},
     }
     parsed = strategies[1]["settings"]
-    assert parsed["general"] == {"actionSchedulerByCd": "钟离;白术"}
+    # drawRecognitionResults 也是多项共用的通用字段，允许保存在 general。
+    assert parsed["general"] == {
+        "actionSchedulerByCd": "钟离;白术",
+        "drawRecognitionResults": False,
+    }
     assert parsed["domain"] == {
         "enableCombatTargeting": True,
         "lockLostWaitTime": 0.8,
@@ -225,6 +229,202 @@ def test_general_merges_into_every_scope_without_leaking_exclusive_fields():
     }
     assert autofight.advanced_strategy_task_overrides(strategy, "domain") == {}
     assert autofight.advanced_strategy_task_overrides(strategy, "custom") == {}
+
+
+def test_general_shared_fields_follow_applicability_and_specific_values_override():
+    raw = json.dumps(
+        [
+            {
+                "name": "多项共用方案",
+                "settings": {
+                    "general": {
+                        "actionSchedulerByCd": "通用CD",
+                        "swimmingEnabled": True,
+                        "enableCombatTargeting": True,
+                        "lockLostWaitTime": 0.4,
+                        "guardianAvatar": "3",
+                        "finishDetectConfig.fastCheckEnabled": True,
+                        # 以下字段不适用于通用页：只有个别任务消费，应留在专属页。
+                        "timeout": 999,
+                        "AutoBossTimeout": 111,
+                        "kazuhaPickupEnabled": True,
+                        "originalResinUseCount": 5,
+                    },
+                    "domain": {"lockLostWaitTime": 0.7},
+                    "boss": {"guardianAvatar": "2"},
+                    "custom": {"guardianAvatar": "4"},
+                },
+            }
+        ],
+        ensure_ascii=False,
+    )
+    strategy = autofight.parse_advanced_strategies(raw)[1]
+    parsed = strategy["settings"]
+    assert set(parsed["general"]) == {
+        "actionSchedulerByCd",
+        "swimmingEnabled",
+        "enableCombatTargeting",
+        "lockLostWaitTime",
+        "guardianAvatar",
+        "finishDetectConfig.fastCheckEnabled",
+    }
+    applicability = autofight.ADVANCED_STRATEGY_GENERAL_APPLICABILITY
+    assert applicability["actionSchedulerByCd"] == (
+        "domain",
+        "leyline",
+        "boss",
+        "stygian",
+        "custom",
+    )
+    assert applicability["enableCombatTargeting"] == (
+        "domain",
+        "boss",
+        "stygian",
+        "custom",
+    )
+    assert applicability["guardianAvatar"] == ("boss", "leyline", "custom")
+    assert applicability["finishDetectConfig.fastCheckEnabled"] == ("boss", "custom")
+
+    domain = autofight.advanced_strategy_raw_values(strategy, "domain")
+    assert domain["actionSchedulerByCd"] == "通用CD"
+    assert domain["swimmingEnabled"] is True
+    assert domain["enableCombatTargeting"] is True
+    # 专属页同名值覆盖通用基线。
+    assert domain["lockLostWaitTime"] == 0.7
+    assert "guardianAvatar" not in domain
+    assert "finishDetectConfig.fastCheckEnabled" not in domain
+    assert "timeout" not in domain
+
+    leyline = autofight.advanced_strategy_raw_values(strategy, "leyline")
+    assert leyline == {
+        "actionSchedulerByCd": "通用CD",
+        "swimmingEnabled": True,
+        "guardianAvatar": "3",
+    }
+    assert "enableCombatTargeting" not in leyline
+    assert "finishDetectConfig.fastCheckEnabled" not in leyline
+
+    boss = autofight.advanced_strategy_raw_values(strategy, "boss")
+    assert boss["actionSchedulerByCd"] == "通用CD"
+    assert boss["enableCombatTargeting"] is True
+    assert boss["lockLostWaitTime"] == 0.4
+    assert boss["finishDetectConfig.fastCheckEnabled"] is True
+    assert boss["guardianAvatar"] == "2"  # 首领专属覆盖通用 3
+    assert "timeout" not in boss
+    assert "AutoBossTimeout" not in boss
+
+    stygian = autofight.advanced_strategy_raw_values(strategy, "stygian")
+    assert stygian["actionSchedulerByCd"] == "通用CD"
+    assert stygian["enableCombatTargeting"] is True
+    assert stygian["lockLostWaitTime"] == 0.4
+    assert "guardianAvatar" not in stygian
+    assert "finishDetectConfig.fastCheckEnabled" not in stygian
+
+    custom = autofight.advanced_strategy_raw_values(strategy, "custom")
+    assert custom["actionSchedulerByCd"] == "通用CD"
+    assert custom["enableCombatTargeting"] is True
+    assert custom["finishDetectConfig.fastCheckEnabled"] is True
+    assert custom["guardianAvatar"] == "4"  # 自定义组专属覆盖通用 3
+    assert "timeout" not in custom  # 通用里误填的 timeout 不得泄漏
+    assert "kazuhaPickupEnabled" not in custom
+
+
+def test_expanded_general_fields_are_projected_to_builtin_and_custom_carriers(tmp_path):
+    strategy = autofight.parse_advanced_strategies(
+        json.dumps(
+            [
+                {
+                    "name": "多项共用方案",
+                    "settings": {
+                        "general": {
+                            "actionSchedulerByCd": "通用CD",
+                            "enableCombatTargeting": True,
+                            "lockLostWaitTime": 0.4,
+                            "guardianAvatar": "3",
+                            "finishDetectConfig.fastCheckEnabled": True,
+                        },
+                        "domain": {"lockLostWaitTime": 0.7},
+                        "boss": {"guardianAvatar": "2"},
+                        "custom": {
+                            "guardianAvatar": "4",
+                            "timeout": 100,
+                            "kazuhaPickupEnabled": True,
+                        },
+                    },
+                }
+            ],
+            ensure_ascii=False,
+        )
+    )[1]
+    config_path = tmp_path / "User" / "config.json"
+    original = {
+        "autoFightConfig": {
+            "strategyName": "原生策略",
+            "enableCombatTargeting": False,
+            "lockLostWaitTime": 2.0,
+            "guardianAvatar": "",
+            "finishDetectConfig": {"fastCheckEnabled": False, "legacy": "keep"},
+        }
+    }
+    _write_json(config_path, original)
+
+    # 秘境：得到通用索敌/视觉字段，但不会写入不适用于秘境的盾奶或结束检测。
+    origin = one_dragon.snapshot_global_battle_config(tmp_path)
+    touched = autofight.apply_advanced_strategy_globals(
+        tmp_path, strategy, "domain", origin=origin
+    )
+    fight = _read_json(config_path)["autoFightConfig"]
+    assert fight["actionSchedulerByCd"] == "通用CD"
+    assert fight["enableCombatTargeting"] is True
+    assert fight["lockLostWaitTime"] == 0.7
+    assert fight["guardianAvatar"] == ""
+    assert fight["finishDetectConfig"]["fastCheckEnabled"] is False
+    assert "timeout" not in fight
+    autofight.restore_shared_defaults(
+        tmp_path, {leaf: origin[leaf] for leaf in touched}
+    )
+    assert _read_json(config_path) == original
+
+    # 首领：通用结束调优/盾奶生效，但同名盾奶被首领专属值覆盖。
+    origin = one_dragon.snapshot_global_battle_config(tmp_path)
+    touched = autofight.apply_advanced_strategy_globals(
+        tmp_path, strategy, "boss", origin=origin
+    )
+    fight = _read_json(config_path)["autoFightConfig"]
+    assert fight["enableCombatTargeting"] is True
+    assert fight["lockLostWaitTime"] == 0.4
+    assert fight["guardianAvatar"] == "2"
+    assert fight["finishDetectConfig"]["fastCheckEnabled"] is True
+    assert fight["finishDetectConfig"]["legacy"] == "keep"
+    assert "timeout" not in fight
+    autofight.restore_shared_defaults(
+        tmp_path, {leaf: origin[leaf] for leaf in touched}
+    )
+
+    # 自定义组：通用多项共用字段同样归并进来，组级专属盾奶/拾取覆盖通用值。
+    group = {
+        "pathingConfig": {
+            "enabled": True,
+            "autoFightEnabled": False,
+            "autoFightConfig": {
+                "strategyName": "原生策略",
+                "guardianAvatar": "原生",
+                "finishDetectConfig": {"fastCheckEnabled": False, "legacy": "keep"},
+            },
+        }
+    }
+    updated = autofight.apply_advanced_strategy_to_group(group, strategy)
+    auto = updated["pathingConfig"]["autoFightConfig"]
+    assert updated["pathingConfig"]["autoFightEnabled"] is True
+    assert auto["actionSchedulerByCd"] == "通用CD"
+    assert auto["enableCombatTargeting"] is True
+    assert auto["lockLostWaitTime"] == 0.4
+    assert auto["finishDetectConfig"]["fastCheckEnabled"] is True
+    assert auto["finishDetectConfig"]["legacy"] == "keep"
+    assert auto["guardianAvatar"] == "4"
+    assert auto["timeout"] == 100
+    assert auto["kazuhaPickupEnabled"] is True
+    assert auto["strategyName"] == "原生策略"
 
 
 def test_advanced_globals_write_only_explicit_fields_and_restore_exactly(tmp_path):
