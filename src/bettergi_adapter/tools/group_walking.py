@@ -316,7 +316,13 @@ def _load_group_readonly(
     owner: str | None = None,
     source_name: str | None = None,
 ) -> tuple[dict[str, Any], str]:
-    """按 owner → 原生 → 合成模板解析，不产生任何写入。"""
+    """复用执行层解析顺序读取，不产生任何写入。
+
+    不能在这里先读原生 ``User/ScriptGroup``：执行侧
+    :func:`one_dragon.resolve_custom_group` 对同名资源先认 KeyMouse / JS / Pathing，
+    最后才认原生配置组。若编辑页先返回同名原生组，只保存一项行走设置就会把它的
+    项目写进 owner 副本，下一次执行便从 JS 行切到完全不同的项目集合。
+    """
 
     from . import one_dragon
 
@@ -327,34 +333,20 @@ def _load_group_readonly(
     if one_dragon.is_switch_group(cleaned):
         raise ValueError("切号配置组由 MAS 临时管理")
 
-    copy_value = one_dragon._read_per_user_copy(script_id, owner, cleaned)
-    if isinstance(copy_value, dict) and copy_value:
-        return copy_value, "owner"
-
     base = (
         str(source_name or "").strip()
         or one_dragon._instance_base_name(cleaned)
         or cleaned
     )
-    if base != cleaned:
-        inherited = one_dragon._read_per_user_copy(script_id, owner, base)
-        if isinstance(inherited, dict) and inherited:
-            return inherited, "owner"
-
-    native = one_dragon.read_script_group(root, base)
-    if isinstance(native, dict) and native:
-        return native, "native"
-
-    rec = one_dragon._keymouse_file_for(root, base)
-    if rec:
-        return one_dragon._make_keymouse_script_group(base, rec), "synthetic"
-    js = one_dragon._js_script_file_for(root, base)
-    if js:
-        return one_dragon._make_js_script_group(js), "synthetic"
-    pt = one_dragon._pathing_file_for(root, base)
-    if pt:
-        return one_dragon._make_pathing_group(pt), "synthetic"
-    return {}, "missing"
+    return one_dragon.resolve_custom_group_with_source(
+        root,
+        script_id,
+        user_id,
+        cleaned,
+        base,
+        owner=owner,
+        persist=False,
+    )
 
 
 def read_group_walking(

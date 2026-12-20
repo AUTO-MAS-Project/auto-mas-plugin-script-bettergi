@@ -355,10 +355,10 @@ owner 组（唯一持久源）
 | 层 | 落地内容 |
 | --- | --- |
 | 字段与持久化 | 新增 `src/bettergi_adapter/tools/group_walking.py`：22 个原生行走键、`teamMode/teamName` 选队适配、`recoverTiming` 旧布尔迁移/镜像、只读合成、严格校验、原生 `distance` 联动、基于整个组快照的 revision、保留未知字段的 owner 副本合并。 |
-| 并发 | `one_dragon.script_group_write_lock` 提供按 owner 副本规范路径的进程内 RLock；新行走写入、AutoFight 写入与整组保存都在锁内重读后写。行走 API 另带 revision，过期编辑拒绝覆盖。跨进程并发隔离不在本次实现范围。 |
-| API | `api_service.read_script_group_walking` / `save_script_group_walking` 与 `GET/POST /bettergi/script-group/walking`；保存请求可带 `revision`。返回 `source/editable/revision/autoFightEnabled/capabilities/values/invalidFields`，读取不落盘。 |
+| 并发与归属 | `one_dragon.script_group_write_lock` 提供按 owner 副本规范路径的进程内 RLock；新行走写入、AutoFight 写入与整组保存都在锁内重读后写。行走 API 另带 revision，过期编辑拒绝覆盖。读取返回 `owner`，保存必须带回同一 `owner`，来源已切换则拒绝，不能按到达时来源错投。跨进程并发隔离不在本次实现范围。 |
+| API | `api_service.read_script_group_walking` / `save_script_group_walking` 与 `GET/POST /bettergi/script-group/walking`；保存请求带 `revision` 与绑定 `owner`。返回 `source/owner/editable/revision/autoFightEnabled/capabilities/values/invalidFields`，读取不落盘。组级 AutoFight API 同样返回并校验 `owner`。 |
 | 运行时总开关 | `materialize_group_team` 不再在物化阶段把 raw `enabled=false` 改回 true；队伍/高级策略写入或运行时覆盖不再唤醒休眠组。通过选队/旧 AutoFight API 显式启用时，在保存阶段持久化 `enabled=true`。 |
-| 合成路径 | `_make_pathing_group` 的新单路径行默认 `enabled=false`，对齐原生独立运行；已有 owner 副本及 JS/KeyMouse 存量模板行为不变。 |
+| 合成与解析 | `_make_pathing_group` 的新单路径行默认 `enabled=false`，对齐原生独立运行；已有 owner 副本及 JS/KeyMouse 存量模板行为不变。行走只读视图复用 `resolve_custom_group_with_source(... persist=False)`：owner → KeyMouse → JS → Pathing → 原生组，与执行侧一致且读取无写入。 |
 | 前端 | [GroupWalkingSettings.vue](../frontend/src/features/user/GroupWalkingSettings.vue) 接入项目编辑的“地图追踪行走”页签（位于“战斗策略高级”之后）：来源、能力范围、失效字段/休眠提示、分组表单、总开关关闭时仍可预配置、角色条件显示但保留隐藏值、自动保存/切回重读/保存期间的新编辑保留。三个字段分组各自为独立 `<details>` 折叠面板，默认折叠。队伍字段从 AutoFight 页迁移到共享的 [GroupTeamField.vue](../frontend/src/features/user/GroupTeamField.vue)。字段表在 [walkingSchema.ts](../frontend/src/shared/walkingSchema.ts)。 |
 | 前端产物/词条 | 六语种同步补齐 70 个行走词条，重建 `src/bettergi_adapter/ui` 的 user/script 产物。新增样式并入全局面板样式，不增加 scoped id 映射数量。 |
 
@@ -368,13 +368,20 @@ owner 组（唯一持久源）
 - 选队三态（fixed/inherit/keep）现在会在保存时写 `enabled=true`；若同一请求显式带 `enabled=false`，保留队伍元数据但保持休眠。旧数据里只有 `masTeamSelection`、原生 `enabled=false` 的组也按休眠处理，用户重新启用后恢复选队；这是从“运行时强制唤醒”改为“保存时显式启用”的有意行为变化。
 - `apply_advanced_strategy_to_group` 对显式 `enabled=false` 的组直接返回原对象，不再在运行时补写 `autoFightEnabled` 或策略字段。原生规则的 AutoFight 页开启联动仍保留。
 - 前端自动保存在切页/离开时冲刷；服务端以修订号防止静默覆盖。若其他编辑器已更新，旧草稿会被拒绝并报告，不会自动覆盖新值。
+- 自定义组草稿统一走 `useAutosaveDraft` + `draftGuards` 注册表：切页签、切行、切来源、离页都先等待在途请求并冲刷期间新增编辑；来源切换失败不写入 `info.mode`，成功后才按来源重建编辑器并重读。明确放弃时同步 `discard` 自管草稿，卸载不再补交。
 
 ### 8.2 验证结果
 
-- Python：`ruff check src tests` 通过；完整 `pytest` **236 passed**（含 `test_group_walking.py` 的 33 项：默认/合成只读、真实形状、枚举迁移、全字段回填、原子拒绝、关系联动、实例/owner 隔离、路径别名、休眠/唤醒、执行层与原生物化、API 包装、修订冲突）。
-- 前端：`vue-tsc --noEmit` 通过；`test:walking` 覆盖 22 键白名单、角色联动可见性和六语种词条引用；完整 `npm test` 通过（含产物一致性）。
+- Python：`ruff check src tests` 通过；完整 `pytest` **237 passed**（含 `test_group_walking.py` 的 34 项：默认/合成只读、真实形状、枚举迁移、全字段回填、原子拒绝、关系联动、实例/owner 隔离、路径别名、同名 JS 与原生组优先级、休眠/唤醒、执行层与原生物化、API 包装、owner 绑定与修订冲突）。
+- 前端：`vue-tsc --noEmit` 通过；`test:walking` 覆盖 22 键白名单、角色联动可见性和六语种词条引用；`test:autosave` 覆盖切页防抖竞态、在途新增编辑、owner 绑定防错投、放弃草稿、守卫注册表与组件接线；完整 `npm test` 通过（含产物一致性）。
 - 对真实安装做只读核验：能读取本机所有非切号的 13 个原生配置组，`invalidFields` 均为空，启用/关闭状态及 JS 能力识别正确；没有对真实原生配置执行写入。切号组由适配层临时管理，按设计排除。
 - **未执行**真实游戏内手工验收（启动 BetterGI 行走路线观察距离/赶路等行为、核对日志和清理临时组）；因此本文不把“字段到达原生载体、测试通过”夸大为已证明每种角色/动作的实机效果。
+
+### 8.3 审查修复记录
+
+1. **来源切换错投**：新增页面级 `draftGuards`。`UserPanel` 的配置来源切换、切行、离页统一冲刷自管草稿；ProjectEditor 的 key 加入 `config.info.mode`，切换后重建并按新来源重读。行走与组级 AutoFight 请求都携带读取时的 `owner`，后端校验当前 owner，相同内容/修订号也不能跨来源写入。
+2. **同名组项目被替换**：`group_walking` 不再自行“先原生”。执行与只读编辑共用 `resolve_custom_group_with_source` 的同一优先级（owner → KeyMouse → JS → Pathing → 原生组）；只读调用 `persist=False`，不因看图生成副本。回归用例覆盖同名 JS 目录 + 原生组：保存 distance 前后实际执行项目仍是 JS 行的那一条。
+3. **AutoFight 切回丢草稿**：`GroupAutoFightAdvanced` 与 `GroupWalkingSettings` 共用 `useAutosaveDraft`。重读前先等待并完成在途保存以及保存期间的新编辑；离开页签立即冲刷而非等待 500ms 防抖。失败的草稿保留，不被旧快照覆盖；自动保存、切页、来源守卫共用同一串行队列。
 
 ## 9. 一页摘要
 
@@ -382,4 +389,4 @@ owner 组（唯一持久源）
 - **行走页编辑原生字段，不造新执行层。** 首版 22 个行走相关原生持久键，战斗仍归现有 AutoFight 页，调度类字段保留不暴露。
 - **`enabled=false` 是整份回退，不是停走。** 选队覆盖也不能在运行时偷偷把它改回 true。
 - **owner 副本唯一写目标、保存严格且原子、未知字段保留。** 读不落盘，不触碰原生、全局和内置任务。
-- **当前最该先解决的是 `enabled` 多写者与运行时强制启用；其次是直接路径行用固定启用模板冒充原生独立默认。** 这两个语义问题不解决，单加一页输入框不算完成适配。
+- **`enabled` 多写者、运行时强制启用、来源错投与同名解析漂移已收口**：写入按读取时 owner 绑定，草稿可冲刷/可放弃，编辑与执行共用同一解析优先级。

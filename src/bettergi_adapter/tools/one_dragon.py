@@ -1778,6 +1778,67 @@ def write_keymouse_groups(groups: dict[Path, dict[str, Any]]) -> None:
             write_file(path, value)
 
 
+def resolve_custom_group_with_source(
+    root: Path,
+    script_id: str,
+    user_id: str,
+    name: str,
+    base: str,
+    *,
+    owner: str | None = None,
+    persist: bool = True,
+) -> tuple[dict[str, Any], str]:
+    """按执行侧优先级解析自定义项，并返回 ``(组对象, 来源)``。
+
+    解析顺序（与执行层「段」与逐项物化共用，避免两处漂移）：
+    1) 该实例自己的 owner 副本 → 2) 基名副本 → 3) 录制（KeyMouse）自动生成
+    → 4) 脚本（JsScript）→ 5) 路径（AutoPathing）→ 6) BGI 现有配置组。
+
+    解析不到（无副本且 BGI 目录也无同名资产）返回空 ``{}``，由调用方决定回退基名或跳过。
+    ``persist=True`` 时 3)~5) 会顺手把生成的单项目配置组写入 owner 副本（执行侧既有行为）；
+    ``persist=False`` 供只读编辑视图使用，不产生任何写入。来源为 ``owner`` / ``synthetic`` /
+    ``native`` / ``missing``。编辑页与执行层必须共用本函数，不能各自猜同名资源的优先级。
+    """
+    owner = owner or user_id
+    if not _valid_group_reference(name, base):
+        raise ValueError("无效的配置组资源引用")
+    copy = _read_per_user_copy(script_id, owner, name)
+    if not (isinstance(copy, dict) and copy) and base != name:
+        copy = _read_per_user_copy(script_id, owner, base)
+    if isinstance(copy, dict) and copy:
+        return copy, "owner"
+
+    # 录制（KeyMouse）：引用录制文件名但无 MAS 副本 → 自动生成单项目配置组副本
+    rec = _keymouse_file_for(root, base)
+    if rec:
+        copy = _make_keymouse_script_group(name, rec)
+        if persist:
+            _safe_write_per_user_copy(script_id, owner, name, copy)
+        return copy, "synthetic"
+
+    # 脚本（JS）：引用 JsScript 下的脚本文件夹 → 单 Javascript 项目配置组
+    js = _js_script_file_for(root, base)
+    if js:
+        copy = _make_js_script_group(js)
+        if persist:
+            _safe_write_per_user_copy(script_id, owner, name, copy)
+        return copy, "synthetic"
+
+    # 路径（地图追踪）：引用 AutoPathing 下的路径文件 → 单 Pathing 项目配置组
+    pt = _pathing_file_for(root, base)
+    if pt:
+        copy = _make_pathing_group(pt)
+        if persist:
+            _safe_write_per_user_copy(script_id, owner, name, copy)
+        return copy, "synthetic"
+
+    # 引用 BGI 已有配置组：以 BGI 实配为底稿（BGI 只认基名，故按 base 读取）
+    existing = read_script_group(root, base)
+    if isinstance(existing, dict) and existing:
+        return existing, "native"
+    return {}, "missing"
+
+
 def resolve_custom_group(
     root: Path,
     script_id: str,
@@ -1787,48 +1848,12 @@ def resolve_custom_group(
     *,
     owner: str | None = None,
 ) -> dict[str, Any]:
-    """把一个自定义项解析成一份「可执行的完整配置组」dict（含 ``config`` 与 ``projects``）。
+    """解析一份可执行的完整配置组（保持旧调用签名；合成项照旧写入 owner）。"""
 
-    解析顺序（与执行层「段」与逐项物化共用，避免两处漂移）：
-    1) 该实例自己的 owner 副本 → 2) 基名副本 → 3) 录制（KeyMouse）自动生成
-    → 4) 脚本（JsScript）→ 5) 路径（AutoPathing）→ 6) BGI 现有配置组。
-
-    解析不到（无副本且 BGI 目录也无同名资产）返回空 ``{}``，由调用方决定回退基名或跳过。
-    3)~5) 会顺手把生成的单项目配置组写入 owner 副本（与旧物化行为一致：右栏能提前看到内容）。
-    """
-    owner = owner or user_id
-    if not _valid_group_reference(name, base):
-        raise ValueError("无效的配置组资源引用")
-    copy = _read_per_user_copy(script_id, owner, name)
-    if not (isinstance(copy, dict) and copy) and base != name:
-        copy = _read_per_user_copy(script_id, owner, base)
-    if isinstance(copy, dict) and copy:
-        return copy
-
-    # 录制（KeyMouse）：引用录制文件名但无 MAS 副本 → 自动生成单项目配置组副本
-    rec = _keymouse_file_for(root, base)
-    if rec:
-        copy = _make_keymouse_script_group(name, rec)
-        _safe_write_per_user_copy(script_id, owner, name, copy)
-        return copy
-
-    # 脚本（JS）：引用 JsScript 下的脚本文件夹 → 单 Javascript 项目配置组
-    js = _js_script_file_for(root, base)
-    if js:
-        copy = _make_js_script_group(js)
-        _safe_write_per_user_copy(script_id, owner, name, copy)
-        return copy
-
-    # 路径（地图追踪）：引用 AutoPathing 下的路径文件 → 单 Pathing 项目配置组
-    pt = _pathing_file_for(root, base)
-    if pt:
-        copy = _make_pathing_group(pt)
-        _safe_write_per_user_copy(script_id, owner, name, copy)
-        return copy
-
-    # 引用 BGI 已有配置组：以 BGI 实配为底稿（BGI 只认基名，故按 base 读取）
-    existing = read_script_group(root, base)
-    return existing if isinstance(existing, dict) and existing else {}
+    group, _source = resolve_custom_group_with_source(
+        root, script_id, user_id, name, base, owner=owner, persist=True
+    )
+    return group
 
 
 def materialize_user_script_groups(

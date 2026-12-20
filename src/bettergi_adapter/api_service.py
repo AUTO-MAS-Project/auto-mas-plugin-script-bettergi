@@ -507,14 +507,16 @@ def read_script_group_autofight(
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     root = _bettergi_root(script_config)
-    return autofight.read_group_autofight(
+    owner = _config_owner(script_config, user_id)
+    data = autofight.read_group_autofight(
         root,
         script_id,
         user_id,
         name,
-        owner=_config_owner(script_config, user_id),
+        owner=owner,
         source_name=source_name or None,
     )
+    return {**data, "owner": owner}
 
 
 def save_script_group_autofight(
@@ -524,6 +526,7 @@ def save_script_group_autofight(
     name: str,
     settings: dict,
     source_name: str | None = None,
+    expected_owner: str | None = None,
 ) -> dict:
     """把组级 AutoFight 高级字段写回 owner 配置组副本并返回规整结果。"""
 
@@ -534,15 +537,19 @@ def save_script_group_autofight(
     if one_dragon.is_switch_group(name):
         raise ValueError("切号配置组由 MAS 临时管理")
     root = _bettergi_root(script_config)
-    return autofight.write_group_autofight(
+    owner = _config_owner(script_config, user_id)
+    if expected_owner is not None and str(expected_owner) != owner:
+        raise ValueError("配置来源已切换，请重新加载后再保存")
+    data = autofight.write_group_autofight(
         root,
         script_id,
         user_id,
         name,
         settings,
-        owner=_config_owner(script_config, user_id),
+        owner=owner,
         source_name=source_name or None,
     )
+    return {**data, "owner": owner}
 
 
 def read_script_group_walking(
@@ -557,14 +564,16 @@ def read_script_group_walking(
     if one_dragon.is_switch_group(name):
         raise ValueError("切号配置组由 MAS 临时管理")
     root = _bettergi_root(script_config)
-    return group_walking.read_group_walking(
+    owner = _config_owner(script_config, user_id)
+    data = group_walking.read_group_walking(
         root,
         script_id,
         user_id,
         name,
-        owner=_config_owner(script_config, user_id),
+        owner=owner,
         source_name=source_name or None,
     )
+    return {**data, "owner": owner}
 
 
 def save_script_group_walking(
@@ -575,6 +584,7 @@ def save_script_group_walking(
     settings: dict,
     source_name: str | None = None,
     expected_revision: str | None = None,
+    expected_owner: str | None = None,
 ) -> dict:
     """将行走设置严格校验后合并写回 owner 配置组副本。"""
 
@@ -585,16 +595,20 @@ def save_script_group_walking(
     if one_dragon.is_switch_group(name):
         raise ValueError("切号配置组由 MAS 临时管理")
     root = _bettergi_root(script_config)
-    return group_walking.write_group_walking(
+    owner = _config_owner(script_config, user_id)
+    if expected_owner is not None and str(expected_owner) != owner:
+        raise ValueError("配置来源已切换，请重新加载后再保存")
+    data = group_walking.write_group_walking(
         root,
         script_id,
         user_id,
         name,
         settings,
-        owner=_config_owner(script_config, user_id),
+        owner=owner,
         source_name=source_name or None,
         expected_revision=expected_revision,
     )
+    return {**data, "owner": owner}
 
 
 def read_boss_claim_count(

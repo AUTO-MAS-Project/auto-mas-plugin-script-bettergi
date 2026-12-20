@@ -682,6 +682,66 @@ def test_execution_segments_and_native_materialization_keep_walking_fields(tmp_p
     )
 
 
+def test_same_name_js_directory_wins_over_native_group_like_execution(tmp_path):
+    """同名 JS 与原生配置组并存：编辑保存不能让实际执行的项目集合发生变化。"""
+
+    sid, uid = _ids()
+    native_group = _native_group(tmp_path, name="SameName", distance=99)
+    native_path = tmp_path / "User" / "ScriptGroup" / "SameName.json"
+    native_before = native_path.read_bytes()
+    script_dir = tmp_path / "User" / "JsScript" / "SameName"
+    script_dir.mkdir(parents=True)
+    (script_dir / "main.js").write_text("// same-name js", encoding="utf-8")
+    (script_dir / "manifest.json").write_text(
+        '{"name":"SameName","main":"main.js"}', encoding="utf-8"
+    )
+
+    # 执行侧 resolveKind / resolve_custom_group 先认 JS；只读视图必须返回同一个合成组。
+    view = group_walking.read_group_walking(tmp_path, sid, uid, "SameName")
+    assert view["source"] == "synthetic"
+    assert view["capabilities"]["hasJavascript"] is True
+    assert view["capabilities"]["hasPathing"] is False
+    assert view["values"]["distance"] == 45  # 不是同名原生组的 distance=99
+    assert list((tmp_path / "data").rglob("*.json")) == []
+    assert native_path.read_bytes() == native_before
+
+    saved = group_walking.write_group_walking(
+        tmp_path, sid, uid, "SameName", {"distance": 66}
+    )
+    assert saved["values"]["distance"] == 66
+    assert native_path.read_bytes() == native_before
+    owner = _read_json(_owner_path(tmp_path, sid, uid, "SameName"))
+    assert owner["projects"] == [
+        {
+            "name": "SameName",
+            "folderName": "SameName",
+            "index": 1,
+            "type": "Javascript",
+            "status": "Enabled",
+            "schedule": "Daily",
+            "runNum": 1,
+            "allowJsNotification": True,
+            "allowJsHTTPHash": "",
+        }
+    ]
+    assert owner["projects"] != native_group["projects"]
+    # 保存行走值后，实际执行解析仍得到 JS 项目（而不是原生组的两条项目）。
+    built = one_dragon_bridge.build_execution_segments(
+        tmp_path,
+        sid,
+        uid,
+        [{"kind": "js", "name": "SameName", "step": "SameName", "enabled": True}],
+        [],
+        frozenset({"js", "pathing", "scriptgroup", "keymouse"}),
+    )
+    assert len(built) == 1
+    assert built[0]["projects"] == owner["projects"]
+    assert built[0]["config"]["pathingConfig"]["distance"] == 66
+    before_execution = native_path.read_bytes()
+    one_dragon.resolve_custom_group(tmp_path, sid, uid, "SameName", "SameName")
+    assert native_path.read_bytes() == before_execution
+
+
 def test_api_service_wraps_owner_view_save_and_revision(tmp_path, monkeypatch):
     sid, uid = _ids()
     _native_group(tmp_path)
@@ -692,6 +752,7 @@ def test_api_service_wraps_owner_view_save_and_revision(tmp_path, monkeypatch):
 
     view = api_service.read_script_group_walking(sid, uid, name="walk")
     assert view["source"] == "native"
+    assert view["owner"] == "Default"
     saved = api_service.save_script_group_walking(
         sid,
         uid,
@@ -700,8 +761,34 @@ def test_api_service_wraps_owner_view_save_and_revision(tmp_path, monkeypatch):
         expected_revision=view["revision"],
     )
     assert saved["source"] == "owner"
+    assert saved["owner"] == "Default"
     assert _owner_path(tmp_path, sid, "Default", "walk").is_file()
     assert saved["values"]["distance"] == 70
+    owner_file = _owner_path(tmp_path, sid, "Default", "walk")
+    before_rejected = owner_file.read_bytes()
+    # 前端从独立账号（uid）读到草稿，请求晚到时来源已切到共享 Default：即使内容/修订号
+    # 完全相同也必须拒绝，不能用请求到达时的来源重新解释目标。
+    with pytest.raises(ValueError, match="配置来源已切换"):
+        api_service.save_script_group_walking(
+            sid,
+            uid,
+            name="walk",
+            settings={"distance": 71},
+            expected_revision=saved["revision"],
+            expected_owner=uid,
+        )
+    assert owner_file.read_bytes() == before_rejected
+    # 请求绑定读取时的 Default 时正常保存，返回仍绑定同一 owner。
+    saved = api_service.save_script_group_walking(
+        sid,
+        uid,
+        name="walk",
+        settings={"distance": 72},
+        expected_revision=saved["revision"],
+        expected_owner="Default",
+    )
+    assert saved["owner"] == "Default"
+    assert saved["values"]["distance"] == 72
     with pytest.raises(ValueError, match="重新加载"):
         api_service.save_script_group_walking(
             sid,
@@ -712,3 +799,25 @@ def test_api_service_wraps_owner_view_save_and_revision(tmp_path, monkeypatch):
         )
     with pytest.raises(ValueError, match="切号"):
         api_service.read_script_group_walking(sid, uid, name="MAS切换账号")
+
+    autofight_view = api_service.read_script_group_autofight(sid, uid, name="walk")
+    assert autofight_view["owner"] == "Default"
+    af_before = owner_file.read_bytes()
+    with pytest.raises(ValueError, match="配置来源已切换"):
+        api_service.save_script_group_autofight(
+            sid,
+            uid,
+            name="walk",
+            settings={"timeout": 240},
+            expected_owner=uid,
+        )
+    assert owner_file.read_bytes() == af_before
+    af_saved = api_service.save_script_group_autofight(
+        sid,
+        uid,
+        name="walk",
+        settings={"timeout": 240},
+        expected_owner="Default",
+    )
+    assert af_saved["owner"] == "Default"
+    assert af_saved["timeout"] == 240

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Value } from '../../shared/operations'
+import { useAutosaveDraft } from '../../shared/autosaveDraft'
 import {
   WALKING_AVATAR_FIELDS,
   WALKING_GENERAL_FIELDS,
@@ -32,6 +33,8 @@ type Capabilities = {
 }
 type WalkingView = {
   source: 'owner' | 'native' | 'synthetic'
+  /** 服务端读取时绑定的 owner；保存会带回，来源切换后旧请求不能错投。 */
+  owner: string
   editable: boolean
   revision: string
   autoFightEnabled: boolean
@@ -41,19 +44,45 @@ type WalkingView = {
 }
 type Settings = Record<string, Value>
 
-const AUTOSAVE_MS = 500
-const data = ref<Settings>({})
 const view = ref<WalkingView | null>(null)
-const loading = ref(false)
-const saving = ref(false)
-const loadError = ref('')
-const loaded = ref(false)
-let revision = 0
-let savedRevision = 0
-let loadVersion = 0
-let timer: ReturnType<typeof setTimeout> | undefined
-/** 仅暂存自上次成功保存以来真正改过的字段，避免把整表和已修复的旧值重复提交。 */
-let pending: Settings = {}
+const autosave = useAutosaveDraft<WalkingView>({
+  delay: 500,
+  disabled: () => !!props.disabled,
+  active: () => props.active !== false,
+  name: () => props.name,
+  sourceName: () => props.sourceName ?? '',
+  report: cause => props.editor.report(cause),
+  load: async (name, sourceName) => {
+    const result = await props.editor.get<{ data: WalkingView }>(
+      'script-group/walking',
+      { name, sourceName }
+    )
+    const raw = result.data
+    return { values: { ...raw.values }, owner: raw.owner, raw }
+  },
+  save: async request => {
+    const result = await props.editor.post<{ data: WalkingView }>(
+      'script-group/walking',
+      {
+        name: request.name,
+        sourceName: request.sourceName,
+        settings: request.settings,
+        owner: request.owner,
+        revision: view.value?.revision,
+      }
+    )
+    const raw = result.data
+    return { values: { ...raw.values }, owner: raw.owner, raw }
+  },
+  onLoaded: snapshot => {
+    view.value = snapshot.raw
+  },
+  onSaved: snapshot => {
+    view.value = snapshot.raw
+    emit('saved', snapshot.raw)
+  },
+})
+const { data, loading, saving, loaded, loadError, flush, discard } = autosave
 
 const travelFields = computed(() => visibleTravelFields(data.value))
 const effectiveOff = computed(() => data.value.enabled === false)
@@ -87,136 +116,40 @@ const autoFightSummary = computed(() =>
     : props.t('bettergiWalkingAutoFightOff')
 )
 
-function clearTimer() {
-  if (timer) {
-    clearTimeout(timer)
-    timer = undefined
-  }
-}
-
-async function load() {
-  clearTimer()
-  const version = ++loadVersion
-  loading.value = true
-  loadError.value = ''
-  pending = {}
-  revision = 0
-  savedRevision = 0
-  loaded.value = false
-  timer = undefined
-  try {
-    const result = await props.editor.get<{ data: WalkingView }>(
-      'script-group/walking',
-      { name: props.name, sourceName: props.sourceName ?? '' }
-    )
-    if (version !== loadVersion) return
-    view.value = result.data
-    data.value = { ...result.data.values }
-    loaded.value = true
-  } catch (cause) {
-    if (version === loadVersion) {
-      loadError.value = String(cause)
-      props.editor.report(cause)
-    }
-  } finally {
-    if (version === loadVersion) loading.value = false
+function updateTeam(mode: string, teamName: string) {
+  if (mode === 'fixed') {
+    autosave.update('teamMode', 'fixed')
+    autosave.update('teamName', teamName)
+  } else {
+    autosave.update('teamMode', mode)
   }
 }
 
 function update(key: string, value: Value) {
-  if (props.disabled || !loaded.value) return
-  data.value = { ...data.value, [key]: value }
-  pending[key] = value
-  revision++
-  schedule()
+  if (!loaded.value) return
+  autosave.update(key, value)
 }
 
-function updateTeam(mode: string, teamName: string) {
-  if (mode === 'fixed') {
-    update('teamMode', 'fixed')
-    update('teamName', teamName)
-  } else {
-    update('teamMode', mode)
-  }
-}
-
-function schedule() {
-  clearTimer()
-  if (props.disabled) return
-  const name = props.name
-  timer = setTimeout(() => void saveNow(name), AUTOSAVE_MS)
-}
-
-async function saveNow(name = props.name): Promise<boolean> {
-  clearTimer()
-  if (props.disabled || !loaded.value || revision <= savedRevision) return true
-  // 已有请求在途：交给它的 finally 继续冲刷更新的 revision，调用方不得当成已落盘。
-  if (saving.value) return false
-  const sending = revision
-  const snapshot = { ...pending }
-  saving.value = true
-  let ok = false
-  try {
-    const result = await props.editor.post<{ data: WalkingView }>(
-      'script-group/walking',
-      {
-        name,
-        sourceName: props.sourceName ?? '',
-        settings: snapshot,
-        revision: view.value?.revision,
-      }
-    )
-    savedRevision = Math.max(savedRevision, sending)
-    const updated = result.data
-    view.value = updated
-    if (revision === sending) {
-      pending = {}
-      data.value = { ...updated.values }
-    } else {
-      // 保存期间的新编辑仍留在 pending，不能被本次响应覆盖或丢失。
-      for (const key of Object.keys(snapshot)) {
-        if (key in pending && Object.is(pending[key], snapshot[key])) {
-          delete pending[key]
-        }
-      }
-      data.value = { ...updated.values, ...pending }
-    }
-    if (name === props.name) emit('saved', updated)
-    ok = true
-  } catch (cause) {
-    if (name === props.name) props.editor.report(cause)
-  } finally {
-    saving.value = false
-    if (ok && revision > savedRevision && name === props.name) schedule()
-  }
-  return ok
-}
-
-async function activate() {
-  // 上次保存失败时保留草稿并重试，不用服务端旧值抹掉未落盘编辑。
-  if (loaded.value && revision > savedRevision) {
-    const saved = await saveNow()
-    if (!saved) return
-  }
-  await load()
-}
+const unregisterDraftGuard = props.editor.registerDraftGuard?.({
+  flush,
+  discard,
+})
 
 watch(
   () => props.active !== false,
   active => {
     if (active) {
-      void activate()
+      void autosave.activate()
     } else {
-      clearTimer()
-      if (loaded.value && revision > savedRevision) void saveNow()
+      void autosave.deactivate()
     }
   },
   { immediate: true }
 )
 
 onBeforeUnmount(() => {
-  clearTimer()
-  if (loaded.value && revision > savedRevision) void saveNow()
+  unregisterDraftGuard?.()
+  void flush()
 })
 </script>
 

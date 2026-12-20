@@ -86,6 +86,10 @@ class BetterGIScriptGroupAutoFightIn(BaseModel):
         default_factory=dict,
         description="组级 autoFightEnabled 与 pathingConfig.autoFightConfig 字段",
     )
+    owner: str | None = Field(
+        default=None,
+        description="读取时绑定的 owner（Default 或账号 UUID）；来源已切换则拒绝保存",
+    )
 
 
 class BetterGIScriptGroupWalkingIn(BaseModel):
@@ -105,6 +109,10 @@ class BetterGIScriptGroupWalkingIn(BaseModel):
     revision: str | None = Field(
         default=None,
         description="读取时的 owner 副本修订号；不匹配则拒绝保存以防覆盖其他页面编辑",
+    )
+    owner: str | None = Field(
+        default=None,
+        description="读取时绑定的 owner（Default 或账号 UUID）；来源已切换则拒绝保存",
     )
 
 
@@ -1151,6 +1159,7 @@ async def save_bettergi_script_group_autofight_api(
             name=req.name,
             settings=req.settings,
             source_name=req.sourceName,
+            expected_owner=req.owner,
         )
         return BetterGIOneDragonSettingsOut(
             code=200,
@@ -1234,6 +1243,7 @@ async def save_bettergi_script_group_walking_api(
             settings=req.settings,
             source_name=req.sourceName,
             expected_revision=req.revision,
+            expected_owner=req.owner,
         )
         return BetterGIOneDragonSettingsOut(
             code=200,

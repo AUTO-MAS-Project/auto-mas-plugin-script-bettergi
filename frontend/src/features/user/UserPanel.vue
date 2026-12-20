@@ -19,6 +19,7 @@ import {
   type Value,
 } from '../../shared/operations'
 import type { UserActions } from './userActions'
+import { createDraftGuardRegistry } from '../../shared/draftGuards'
 import type { Entry } from '../../shared/queue'
 import { saveTaskFields } from '../../shared/taskFields'
 import { useCatalogs } from './useCatalogs'
@@ -61,7 +62,17 @@ const { disabled, error, report, runOperation } = useOperationStatus(panel)
 const account = useBetterGiAccount(panel, report)
 const { context, get, reloadContext } = account
 const t = (key: string, params?: Record<string, string | number>) => translate(panel, key, params)
-const editor: UserActions = { panel, ...account, disabled, report, runOperation, t }
+/** 自定义组里自管防抖草稿的页面级刷新协议（行走、组级 AutoFight 等）。 */
+const draftGuards = createDraftGuardRegistry()
+const editor: UserActions = {
+  panel,
+  ...account,
+  disabled,
+  report,
+  runOperation,
+  t,
+  registerDraftGuard: guard => draftGuards.register(guard),
+}
 
 function saveFields(group: string, fields: Record<string, Value>) {
   return runOperation(async () => {
@@ -203,13 +214,16 @@ const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
     // 落库必须整批结算完（含并发来源全部 allSettled）才允许进入确认：
     // 只有到那时「放弃」才真的意味着没有写入还会随后落库。
     const flushBudget = LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS - (Date.now() - startedAt)
-    const flushed = await settleWithin(settings.flushPending(true), flushBudget)
+    const flushed = await settleWithin(
+      Promise.all([settings.flushPending(true), draftGuards.flush()]),
+      flushBudget
+    )
     if (!flushed.done) {
       props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
       return false
     }
-    const outcome = flushed.value
-    if (outcome.ok) return true
+    const [outcome, customDraftsOk] = flushed.value
+    if (outcome.ok && customDraftsOk) return true
     const remaining = LEAVE_GUARD_BUDGET_MS - (Date.now() - startedAt)
     const asked = await settleWithin(
       confirm({
@@ -233,6 +247,7 @@ const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
     }
     if (!asked.value.confirmed) return false
     settings.discardPending()
+    draftGuards.discard()
     return true
   } finally {
     // 无论留在原页还是放行离开（随后卸载）都恢复编辑；离开成功时组件马上销毁。
@@ -296,8 +311,11 @@ async function applySelection(next: string, version: number): Promise<void> {
   try {
     // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
     // 只有 flush 成功才允许 reset/换绑，绝不把未落库的修改带进下一组。
-    const flushed = await settings.flushPending(true)
-    if (!flushed.ok) {
+    const [flushed, customDraftsOk] = await Promise.all([
+      settings.flushPending(true),
+      draftGuards.flush(),
+    ])
+    if (!flushed.ok || !customDraftsOk) {
       // 保存失败：草稿与脏标记必须留在原组。用户已经点回原组时不必再回退，
       // 但仍要提示保存失败（否则会被当成“切组没反应”）。
       if (version === selectionVersion) {
@@ -357,8 +375,13 @@ const sourceGuardedPanel = new Proxy(panel, {
         change => change.group === 'info' && change.field === 'mode'
       )
       if (!switchesSource) return target.saveConfig(changes, phase)
-      const outcome = await settings.flushPending(true)
-      if (!outcome.ok) {
+      // 内置组和自定义组（行走 / 组级 AutoFight）的草稿都按旧来源结算；
+      // 任一失败就取消来源写入。成功才切换，ProjectEditor 随 mode 重建并按新来源重读。
+      const [outcome, customDraftsOk] = await Promise.all([
+        settings.flushPending(true),
+        draftGuards.flush(),
+      ])
+      if (!outcome.ok || !customDraftsOk) {
         panel.notify('error', t('bettergiSettingsSwitchBlocked'))
         return { ok: false, code: 'unsaved', message: 'settings unsaved' }
       }
@@ -1002,7 +1025,7 @@ function removeRows(rows: Entry[]) {
                     />
                     <GroupProjects
                       v-else-if="bound.kind !== 'builtin'"
-                      :key="`project:${bound.uid}`"
+                      :key="`project:${bound.uid}:${config.info?.mode ?? ''}`"
                       :editor="editor"
                       :row="bound"
                       :name="projectGroupName"

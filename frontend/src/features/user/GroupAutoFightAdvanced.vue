@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
+import { useAutosaveDraft } from '../../shared/autosaveDraft'
 import {
   AUTOFIGHT_GROUP_FIELDS,
   autoFightOptionBlocks,
@@ -64,65 +65,42 @@ function chooseStrategy(value: string) {
   strategyOpen.value = false
 }
 
-const data = ref<Settings>({})
-const loading = ref(false)
-const saving = ref(false)
-const loadError = ref('')
-let revision = 0
-let savedRevision = 0
-let timer: ReturnType<typeof setTimeout> | undefined
-/** 仅暂存自上次读取/保存以来用户真正改过的字段，避免把整表再提交成显式操作。 */
-let pending: Settings = {}
-
-function clearTimer() {
-  if (timer) {
-    clearTimeout(timer)
-    timer = undefined
-  }
-}
-
-async function load() {
-  clearTimer()
-  loading.value = true
-  loadError.value = ''
-  revision = 0
-  savedRevision = 0
-  pending = {}
-  try {
+const autosave = useAutosaveDraft<Settings>({
+  delay: AUTOSAVE_MS,
+  disabled: () => !!props.disabled,
+  active: () => props.active !== false,
+  name: () => props.name,
+  sourceName: () => props.sourceName ?? '',
+  report: cause => props.editor.report(cause),
+  load: async (name, sourceName) => {
     const result = await props.editor.get<{ data: Settings }>(
       'script-group/autofight',
-      { name: props.name, sourceName: props.sourceName ?? '' }
+      { name, sourceName }
     )
-    data.value = result.data ?? {}
-  } catch (cause) {
-    loadError.value = String(cause)
-    props.editor.report(cause)
-  } finally {
-    loading.value = false
-  }
-}
-
-watch(() => props.name, () => void load(), { immediate: true })
-watch(
-  () => props.active,
-  (active, wasActive) => {
-    if (active && wasActive === false) void load()
-  }
-)
-
-function schedule() {
-  clearTimer()
-  if (props.disabled) return
-  const name = props.name
-  timer = setTimeout(() => void saveNow(name), AUTOSAVE_MS)
-}
+    const raw = result.data ?? {}
+    const { owner, ...values } = raw
+    return { values, owner: String(owner ?? ''), raw }
+  },
+  save: async request => {
+    const result = await props.editor.post<{ data: Settings }>(
+      'script-group/autofight',
+      {
+        name: request.name,
+        sourceName: request.sourceName,
+        settings: request.settings,
+        owner: request.owner,
+      }
+    )
+    const raw = result.data ?? {}
+    const { owner, ...values } = raw
+    return { values, owner: String(owner ?? ''), raw }
+  },
+  onSaved: () => emit('saved'),
+})
+const { data, loading, saving, loadError, loaded, flush, discard } = autosave
 
 function update(key: string, value: Value) {
-  if (props.disabled) return
-  data.value = { ...data.value, [key]: value }
-  pending[key] = value
-  revision++
-  schedule()
+  autosave.update(key, value)
 }
 
 /** 把命名策略中适用于自定义配置组的字段写入组级 AutoFight；总开关一并开启。 */
@@ -130,43 +108,26 @@ function copyNamedStrategyToAdvanced(values: Record<string, Value>) {
   for (const [key, value] of Object.entries(values)) update(key, value)
 }
 
-async function saveNow(name = props.name) {
-  clearTimer()
-  if (props.disabled || revision <= savedRevision || saving.value) return
-  const sending = revision
-  const snapshot = { ...pending }
-  saving.value = true
-  let ok = false
-  try {
-    const result = await props.editor.post<{ data: Settings }>(
-      'script-group/autofight',
-      { name, sourceName: props.sourceName ?? '', settings: snapshot }
-    )
-    savedRevision = Math.max(savedRevision, sending)
-    const nextData = result.data ?? { ...data.value }
-    if (revision === sending) {
-      pending = {}
-      data.value = nextData
+const unregisterDraftGuard = props.editor.registerDraftGuard?.({
+  flush,
+  discard,
+})
+
+watch(
+  () => props.active !== false,
+  active => {
+    if (active) {
+      void autosave.activate()
     } else {
-      // 保存期间的新编辑继续留在 pending，不能被这次响应覆盖或丢弃。
-      for (const key of Object.keys(snapshot)) {
-        if (key in pending && Object.is(pending[key], snapshot[key])) delete pending[key]
-      }
-      data.value = { ...nextData, ...pending }
+      void autosave.deactivate()
     }
-    emit('saved')
-    ok = true
-  } catch (cause) {
-    props.editor.report(cause)
-  } finally {
-    saving.value = false
-    if (ok && revision > savedRevision) schedule()
-  }
-}
+  },
+  { immediate: true }
+)
 
 onBeforeUnmount(() => {
-  clearTimer()
-  if (revision > savedRevision) void saveNow()
+  unregisterDraftGuard?.()
+  void flush()
 })
 </script>
 
@@ -180,7 +141,7 @@ onBeforeUnmount(() => {
     />
     <a-spin :spinning="loading || saving" size="small">
       <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
-      <div v-else-if="!loading" class="bettergi-settings-fields">
+      <div v-else-if="loaded" class="bettergi-settings-fields">
         <TaskAdvancedStrategyCopy
           :editor="editor"
           :t="t"
