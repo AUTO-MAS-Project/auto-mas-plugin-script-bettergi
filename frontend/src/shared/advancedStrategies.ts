@@ -400,6 +400,33 @@ export function normalizeAdvancedStrategies(
   ]
 }
 
+/**
+ * 提取一个命名高级策略中「适用于某个任务且已显式设置」的字段。
+ * 通用字段只按适用标注投影，专属字段原样带出；未设置的字段不会出现在结果中。
+ */
+export function advancedStrategyTaskSettings(
+  strategy: AdvancedStrategy,
+  scope: Exclude<AdvancedStrategyScope, 'general'>
+): Record<string, Value> {
+  const result: Record<string, Value> = {}
+  const general = strategy.settings.general
+  if (isRecord(general)) {
+    for (const [key, value] of Object.entries(general)) {
+      if (!ADVANCED_GENERAL_APPLICABILITY[key]?.includes(scope)) continue
+      const cloned = cloneJsonValue(value)
+      if (cloned.ok) result[key] = cloned.value as Value
+    }
+  }
+  const specific = strategy.settings[scope]
+  if (isRecord(specific)) {
+    for (const [key, value] of Object.entries(specific)) {
+      const cloned = cloneJsonValue(value)
+      if (cloned.ok) result[key] = cloned.value as Value
+    }
+  }
+  return result
+}
+
 /** 队伍引用 → 实际策略名。空值、已不存在或非法引用都回落到固定默认策略。 */
 export function effectiveAdvancedStrategyName(
   raw: unknown,

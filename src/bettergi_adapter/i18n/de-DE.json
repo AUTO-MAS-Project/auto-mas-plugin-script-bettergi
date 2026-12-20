@@ -577,5 +577,11 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley-Linien-Blüten-Strategie",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian-Onslaught-Strategie",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gilt für",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Erweiterte Strategieeinstellungen"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Erweiterte Strategieeinstellungen",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyTitle": "Aus benannter erweiterter Strategie kopieren",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyPlaceholder": "Benannte erweiterte Strategie auswählen",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "In diese Aufgabe kopieren",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "Nur ausdrücklich für diese Aufgabe gesetzte Felder werden kopiert; nicht gesetzte Felder behalten ihren aktuellen Wert. Beim Kopieren wird der passende Konfigurationsschalter dieser Aufgabe aktiviert.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "Diese Strategie enthält keine konfigurierten Felder für diese Aufgabe.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "{count} Einstellungen aus „{name}“ kopiert und diese Konfiguration aktiviert."
 }

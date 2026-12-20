@@ -577,5 +577,11 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley Line-blomstrategi",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian Onslaught-strategi",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gäller för",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Avancerade strategiinställningar"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Avancerade strategiinställningar",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyTitle": "Kopiera från en namngiven avancerad strategi",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyPlaceholder": "Välj en namngiven avancerad strategi",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "Kopiera till den här uppgiften",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "Endast fält som uttryckligen angetts för den här uppgiften i strategin kopieras; ej angivna fält behåller sina nuvarande värden. Kopieringen aktiverar motsvarande konfigurationsväxel för uppgiften.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "Strategin har inga konfigurerade fält som gäller för den här uppgiften.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "Kopierade {count} inställningar från ”{name}” och aktiverade den här konfigurationen."
 }

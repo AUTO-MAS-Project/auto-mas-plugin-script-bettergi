@@ -577,5 +577,11 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "地脈花策略設定",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "危戰策略設定",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "適用任務",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "高級策略設定"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "高級策略設定",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyTitle": "從命名高級策略複製",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyPlaceholder": "選擇要複製的命名高級策略",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "複製到目前任務",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "僅複製該策略中適用於目前任務且已明確設定的欄位；未設定的欄位保持目前值。複製後會啟用目前任務的對應設定開關。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "此策略沒有適用於目前任務的已設定欄位。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "已複製「{name}」的 {count} 項設定，並啟用目前設定。"
 }

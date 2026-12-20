@@ -11,6 +11,7 @@ import type { UserActions } from './userActions'
 import SettingInput from './SettingInput.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import StrategyPickerModal from './StrategyPickerModal.vue'
+import TaskAdvancedStrategyCopy from './TaskAdvancedStrategyCopy.vue'
 
 /**
  * 自定义 ScriptGroup 的「战斗策略高级」页。
@@ -184,6 +185,11 @@ function update(key: string, value: Value) {
   schedule()
 }
 
+/** 把命名策略中适用于自定义配置组的字段写入组级 AutoFight；总开关一并开启。 */
+function copyNamedStrategyToAdvanced(values: Record<string, Value>) {
+  for (const [key, value] of Object.entries(values)) update(key, value)
+}
+
 async function saveNow(name = props.name) {
   clearTimer()
   if (props.disabled || revision <= savedRevision || saving.value) return
@@ -235,6 +241,14 @@ onBeforeUnmount(() => {
     <a-spin :spinning="loading || saving" size="small">
       <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
       <div v-else-if="!loading" class="bettergi-settings-fields">
+        <TaskAdvancedStrategyCopy
+          :editor="editor"
+          :t="t"
+          scope="custom"
+          target-enable-key="autoFightEnabled"
+          :disabled="disabled"
+          @copy="copyNamedStrategyToAdvanced"
+        />
         <template
           v-for="(block, index) in optionBlocks"
           :key="block.key || `general-${index}`"

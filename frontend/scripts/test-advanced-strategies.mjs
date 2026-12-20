@@ -10,6 +10,7 @@ import {
   ADVANCED_STRATEGY_TABS,
   ADVANCED_UNIVERSAL_KEYS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
+  advancedStrategyTaskSettings,
   effectiveAdvancedStrategyName,
   nextAdvancedStrategyCopyName,
   normalizeAdvancedStrategies,
@@ -355,4 +356,90 @@ test('复制自动生成不重名且不超长的候选名称', () => {
   ])
   assert.notEqual(second, first)
   assert.ok(Array.from(second).length <= ADVANCED_STRATEGY_NAME_MAX_LENGTH)
+})
+
+test('从命名策略提取当前任务设置时仅带出适用且显式设置的字段', () => {
+  const [emptyDefault, strategy] = normalizeAdvancedStrategies(
+    JSON.stringify([
+      { name: '默认高级策略', settings: {} },
+      {
+        name: '综合方案',
+        settings: {
+          general: {
+            actionSchedulerByCd: '钟离,10',
+            swimmingEnabled: false,
+            enableCombatTargeting: true,
+            lockLostWaitTime: 0.8,
+            guardianAvatar: '3',
+            burstEnabled: false,
+            'finishDetectConfig.fastCheckEnabled': true,
+            'finishDetectConfig.rotaryFactor': 10,
+          },
+          leyline: { LeyLineTimeout: 75 },
+          boss: {
+            AutoBossReviveRetryCount: 5,
+            AutoBossReturnToStatueAfterEachRound: false,
+            AutoBossTimeout: 360,
+          },
+          custom: {
+            fightFinishDetectEnabled: true,
+            timeout: 90,
+            pickDropsAfterFightEnabled: true,
+            kazuhaPickupEnabled: false,
+          },
+        },
+      },
+    ])
+  )
+  assert.deepEqual(advancedStrategyTaskSettings(emptyDefault, 'domain'), {})
+  assert.deepEqual(advancedStrategyTaskSettings(strategy, 'domain'), {
+    actionSchedulerByCd: '钟离,10',
+    swimmingEnabled: false,
+    enableCombatTargeting: true,
+    lockLostWaitTime: 0.8,
+  })
+  assert.deepEqual(advancedStrategyTaskSettings(strategy, 'stygian'), {
+    actionSchedulerByCd: '钟离,10',
+    swimmingEnabled: false,
+    enableCombatTargeting: true,
+    lockLostWaitTime: 0.8,
+  })
+  assert.deepEqual(advancedStrategyTaskSettings(strategy, 'leyline'), {
+    actionSchedulerByCd: '钟离,10',
+    swimmingEnabled: false,
+    guardianAvatar: '3',
+    burstEnabled: false,
+    LeyLineTimeout: 75,
+  })
+  const boss = advancedStrategyTaskSettings(strategy, 'boss')
+  assert.deepEqual(boss, {
+    actionSchedulerByCd: '钟离,10',
+    swimmingEnabled: false,
+    enableCombatTargeting: true,
+    lockLostWaitTime: 0.8,
+    guardianAvatar: '3',
+    burstEnabled: false,
+    'finishDetectConfig.fastCheckEnabled': true,
+    'finishDetectConfig.rotaryFactor': 10,
+    AutoBossReviveRetryCount: 5,
+    AutoBossReturnToStatueAfterEachRound: false,
+    AutoBossTimeout: 360,
+  })
+  assert.equal('guardianAvatar' in advancedStrategyTaskSettings(strategy, 'domain'), false)
+  assert.equal('AutoBossTimeout' in advancedStrategyTaskSettings(strategy, 'custom'), false)
+  assert.equal('LeyLineTimeout' in advancedStrategyTaskSettings(strategy, 'custom'), false)
+  assert.deepEqual(advancedStrategyTaskSettings(strategy, 'custom'), {
+    actionSchedulerByCd: '钟离,10',
+    swimmingEnabled: false,
+    enableCombatTargeting: true,
+    lockLostWaitTime: 0.8,
+    guardianAvatar: '3',
+    burstEnabled: false,
+    'finishDetectConfig.fastCheckEnabled': true,
+    'finishDetectConfig.rotaryFactor': 10,
+    fightFinishDetectEnabled: true,
+    timeout: 90,
+    pickDropsAfterFightEnabled: true,
+    kazuhaPickupEnabled: false,
+  })
 })

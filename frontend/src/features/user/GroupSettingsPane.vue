@@ -19,6 +19,7 @@ import SettingInput from './SettingInput.vue'
 import SettingsField from './SettingsField.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import SereniteaPotPurchase from './SereniteaPotPurchase.vue'
+import TaskAdvancedStrategyCopy from './TaskAdvancedStrategyCopy.vue'
 import { useGroupSettings, type GroupSettingsApi } from './useGroupSettings'
 import { usePopupContainer } from '../../shared/popup'
 
@@ -61,6 +62,13 @@ const GUIDE = '根据提升指南选择秘境'
 const sections = computed<DragonSettingSection[]>(
   () => builtinGroupSettingSections(props.group)
 )
+const ADVANCED_COPY_SCOPES: Record<string, 'domain' | 'leyline' | 'boss' | 'stygian'> = {
+  自动秘境: 'domain',
+  自动地脉花: 'leyline',
+  自动首领讨伐: 'boss',
+  自动幽境危战: 'stygian',
+} as const
+const advancedCopyScope = computed(() => ADVANCED_COPY_SCOPES[props.group])
 const activeTab = ref('')
 watch(
   sections,
@@ -445,6 +453,17 @@ function write(field: DragonSettingField, value: Value, related: Settings = {}) 
   settings.update(field, value, related)
 }
 
+/** 命名策略只覆盖当前任务高级页里显式存在的字段，并打开共享默认总开关。 */
+function copyNamedStrategyToAdvanced(values: Record<string, Value>) {
+  const section = sections.value.find(candidate => candidate.title === AUTOFIGHT_ADVANCED_TITLE)
+  if (!section) return
+  for (const field of section.fields) {
+    if (Object.prototype.hasOwnProperty.call(values, field.key)) {
+      settings.update(field, values[field.key])
+    }
+  }
+}
+
 function writeRelated(field: DragonSettingField, value: Value, related: Settings) {
   write(field, value, related)
 }
@@ -689,6 +708,15 @@ async function refresh() {
           <!-- 普通分组：字段列表 -->
           <div v-else class="bettergi-settings-fields">
             <template v-if="section.title === AUTOFIGHT_ADVANCED_TITLE">
+              <TaskAdvancedStrategyCopy
+                v-if="advancedCopyScope"
+                :editor="editor"
+                :t="t"
+                :scope="advancedCopyScope"
+                target-enable-key="enabled"
+                :disabled="disabled"
+                @copy="copyNamedStrategyToAdvanced"
+              />
               <template
                 v-for="(block, index) in autoFightOptionBlocks(section.fields)"
                 :key="block.key || `general-${index}`"

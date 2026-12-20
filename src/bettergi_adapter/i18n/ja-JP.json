@@ -577,5 +577,11 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "地脈の花戦略設定",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "危境戦略設定",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "対象タスク",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "高級戦略設定"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "高級戦略設定",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyTitle": "名前付き高級戦略からコピー",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyPlaceholder": "コピー元の名前付き高級戦略を選択",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "このタスクにコピー",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "このタスクに適用され、明示的に設定されたフィールドのみコピーします。未設定のフィールドは現在の値を保持します。コピー後、このタスクの対応する設定スイッチが有効になります。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "この戦略には、このタスクに適用される設定済みフィールドがありません。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "「{name}」から {count} 件の設定をコピーし、この設定を有効にしました。"
 }

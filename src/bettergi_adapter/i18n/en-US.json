@@ -577,5 +577,11 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley line blossom strategy",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian Onslaught strategy",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Applies to",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Advanced strategy settings"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Advanced strategy settings",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyTitle": "Copy from a named advanced strategy",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyPlaceholder": "Select a named advanced strategy",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "Copy to this task",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "Only fields explicitly set for this task in the strategy are copied; unset fields keep their current values. Copying enables the matching configuration switch for this task.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "This strategy has no configured fields applicable to this task.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "Copied {count} settings from “{name}” and enabled this configuration."
 }
