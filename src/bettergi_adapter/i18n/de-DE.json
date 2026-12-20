@@ -576,5 +576,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabGeneral": "Allgemeine Strategie",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley-Linien-Blüten-Strategie",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian-Onslaught-Strategie",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gilt für"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gilt für",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Erweiterte Strategieeinstellungen",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAssignTaskHint": "Nach dem Speichern wird die links ausgewählte erweiterte Strategie auf die Teamzeile dieser Aufgabe angewendet.",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportFromConfig": "Aus Teamkonfiguration importieren",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportTip": "Wählen Sie ein Team aus der Teamkonfiguration. Nach dem Speichern werden Teamname, Kampfstrategie und erweiterte Strategie automatisch ausgefüllt.",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportConfirm": "Speichern und importieren",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportEmpty": "Keine Teamkonfigurationen verfügbar",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedFollow": "Teamkonfiguration folgen"
 }

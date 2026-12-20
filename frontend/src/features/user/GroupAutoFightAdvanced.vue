@@ -11,6 +11,9 @@ import type { UserActions } from './userActions'
 import SettingInput from './SettingInput.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import StrategyPickerModal from './StrategyPickerModal.vue'
+import BattleTaskTeamRow from './BattleTaskTeamRow.vue'
+import type { ImportedTeamSelection } from '../../shared/taskAdvancedStrategies'
+import { customTaskAdvancedKey } from '../../shared/taskAdvancedStrategies'
 
 /**
  * 自定义 ScriptGroup 的「战斗策略高级」页。
@@ -129,6 +132,12 @@ function chooseTeam(value: string) {
   }
 }
 
+function importTeam(payload: ImportedTeamSelection) {
+  update('teamMode', 'fixed')
+  update('teamName', payload.name)
+  update('strategyName', payload.strategy)
+}
+
 const data = ref<Settings>({})
 const loading = ref(false)
 const saving = ref(false)
@@ -245,22 +254,39 @@ onBeforeUnmount(() => {
               :key="field.key"
             >
               <template v-if="field.key === 'strategyName'">
-                <SettingsPicker
+                <BattleTaskTeamRow
                   :editor="editor"
-                  :field="teamField"
-                  :value="teamLabel"
+                  :t="t"
+                  :strategies="strategies"
+                  :assignment-key="customTaskAdvancedKey(name)"
                   :disabled="disabled"
-                  @pick="openTeamPicker"
-                  @clear="update('teamMode', 'inherit')"
-                />
-                <SettingsPicker
-                  :editor="editor"
-                  :field="field"
-                  :value="strategyLabel"
-                  :disabled="disabled"
-                  @pick="openStrategyPicker"
-                  @clear="update('strategyName', '')"
-                />
+                  :team-help="teamField.help"
+                  :strategy-help="field.help"
+                  @import-team="importTeam"
+                >
+                  <template #team>
+                    <SettingsPicker
+                      hide-label
+                      :editor="editor"
+                      :field="teamField"
+                      :value="teamLabel"
+                      :disabled="disabled"
+                      @pick="openTeamPicker"
+                      @clear="update('teamMode', 'inherit')"
+                    />
+                  </template>
+                  <template #strategy>
+                    <SettingsPicker
+                      hide-label
+                      :editor="editor"
+                      :field="field"
+                      :value="strategyLabel"
+                      :disabled="disabled"
+                      @pick="openStrategyPicker"
+                      @clear="update('strategyName', '')"
+                    />
+                  </template>
+                </BattleTaskTeamRow>
               </template>
               <SettingInput
                 v-else

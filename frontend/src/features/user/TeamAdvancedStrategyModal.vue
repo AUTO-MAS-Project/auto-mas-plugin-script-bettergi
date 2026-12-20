@@ -35,6 +35,9 @@ const props = defineProps<{
   t: (key: string) => string
   strategies: AdvancedStrategy[]
   teams: readonly { advancedStrategy?: string }[]
+  /** 队伍配置弹窗：targetIndex 指定要分配的策略；任务栏传 mode="task" + 当前任务策略。 */
+  mode?: 'team' | 'task' | 'manage'
+  initialSelected?: string
   /** 从表格打开时的队伍下标；默认通用队伍为 -1。 */
   targetIndex: number
   saving?: boolean
@@ -91,7 +94,10 @@ function resetDraft() {
   draftTeamAssignments.value = props.teams.map(team =>
     effectiveAdvancedStrategyName(team.advancedStrategy, draftStrategies.value)
   )
-  const target = props.targetIndex >= 0 ? draftTeamAssignments.value[props.targetIndex] : ''
+  const target =
+    props.targetIndex >= 0
+      ? draftTeamAssignments.value[props.targetIndex]
+      : props.initialSelected
   selectedName.value =
     target && draftStrategies.value.some(item => item.name === target)
       ? target
@@ -276,13 +282,11 @@ function submit() {
   const assignments = draftTeamAssignments.value.map(name =>
     effectiveAdvancedStrategyName(name, strategies)
   )
+  const selected = effectiveAdvancedStrategyName(selectedName.value, strategies)
   if (props.targetIndex >= 0 && assignments[props.targetIndex] !== undefined) {
-    assignments[props.targetIndex] = effectiveAdvancedStrategyName(
-      selectedName.value,
-      strategies
-    )
+    assignments[props.targetIndex] = selected
   }
-  emit('save', { strategies, assignments })
+  emit('save', { strategies, assignments, selected })
 }
 
 function requestClose() {
@@ -413,7 +417,10 @@ function requestClose() {
             <div class="bgi-adv-main-kicker">{{ t('bettergiAdvancedStrategyEditing') }}</div>
             <div class="bgi-adv-main-title">{{ selectedName }}</div>
             <div class="bgi-adv-assign-hint">
-              <template v-if="targetIsDefault">
+              <template v-if="props.mode === 'task'">
+                {{ t('bettergiAdvancedAssignTaskHint') }}
+              </template>
+              <template v-else-if="targetIsDefault">
                 {{ t('bettergiAdvancedAssignDefault') }}
               </template>
               <template v-else>

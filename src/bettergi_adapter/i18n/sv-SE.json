@@ -576,5 +576,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabGeneral": "Allmän strategi",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley Line-blomstrategi",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian Onslaught-strategi",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gäller för"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Gäller för",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Avancerade strategiinställningar",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAssignTaskHint": "När du sparar tillämpas den avancerade strategin som valts till vänster på den här uppgiftens teamrad.",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportFromConfig": "Importera från teamkonfiguration",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportTip": "Välj ett team i Teamkonfiguration. När du sparar fylls teamnamn, stridsstrategi och avancerad strategi i automatiskt.",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportConfirm": "Spara och importera",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportEmpty": "Inga teamkonfigurationer tillgängliga",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedFollow": "Följ teamkonfigurationen"
 }

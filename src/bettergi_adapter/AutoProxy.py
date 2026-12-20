@@ -602,6 +602,14 @@ class AutoProxyTask(AutoProxyWorker):
             if self.use_mas_config
             else []
         )
+        # 任务栏显式选择的高级策略（与按队伍配置解析相互独立）。
+        self.task_advanced_strategies = (
+            autofight.parse_task_advanced_assignments(
+                getattr(self.od_fields, "TaskAdvancedStrategies", "{}")
+            )
+            if self.use_mas_config
+            else {}
+        )
         # 战斗步骤 uid → 生效高级策略名；执行层物化时按 (策略, 任务作用域) 分批。
         self.advanced_step_profiles: dict[str, str] = {}
         # 可视化队列（有序条目，含重复实例）：决定运行时 TaskOrder 重建顺序；
@@ -1226,7 +1234,20 @@ class AutoProxyTask(AutoProxyWorker):
                 settings = {}
                 step["settings"] = settings
             team_name, matched = self._effective_party_for_step(base, settings)
-            profile_name = self._advanced_profile_for_team(team_name, matched=matched)
+            explicit_profile = autofight.task_advanced_strategy_for_step(
+                getattr(self, "task_advanced_strategies", {}),
+                base,
+                settings,
+                team_resolver.current_weekday_key(),
+            )
+            if explicit_profile:
+                profile_name = autofight.find_advanced_strategy(
+                    getattr(self, "advanced_strategies", []), explicit_profile
+                )["name"]
+            else:
+                profile_name = self._advanced_profile_for_team(
+                    team_name, matched=matched
+                )
             uid = str(step.get("uid") or "").strip()
             if uid:
                 self.advanced_step_profiles[uid] = profile_name
@@ -1299,7 +1320,18 @@ class AutoProxyTask(AutoProxyWorker):
             party = ""
             if pathing.get("enabled", True) is not False:
                 party = str(pathing.get("partyName") or "").strip()
-            profile_name = self._advanced_profile_for_team(party, matched=bool(party))
+            explicit_profile = autofight.custom_task_advanced_strategy(
+                getattr(self, "task_advanced_strategies", {}),
+                str(segment.get("name") or ""),
+            )
+            if explicit_profile:
+                profile_name = autofight.find_advanced_strategy(
+                    getattr(self, "advanced_strategies", []), explicit_profile
+                )["name"]
+            else:
+                profile_name = self._advanced_profile_for_team(
+                    party, matched=bool(party)
+                )
             strategy = autofight.find_advanced_strategy(
                 getattr(self, "advanced_strategies", []), profile_name
             )

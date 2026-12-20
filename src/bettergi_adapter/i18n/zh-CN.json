@@ -576,5 +576,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabGeneral": "通用策略设置",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "地脉花策略设置",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "危战策略设置",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "适用任务"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "适用任务",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "高级策略设置",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAssignTaskHint": "保存后，左侧选中的高级策略将应用到当前任务的队伍栏。",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportFromConfig": "从队伍配置导入",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportTip": "在队伍配置中选择一支队伍，保存后自动填写队伍名称、战斗策略与高级策略。",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportConfirm": "保存并导入",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportEmpty": "暂无可用队伍配置",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedFollow": "跟随队伍配置"
 }

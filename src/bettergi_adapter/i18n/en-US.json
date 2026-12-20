@@ -576,5 +576,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabGeneral": "General strategy",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "Ley line blossom strategy",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "Stygian Onslaught strategy",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Applies to"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "Applies to",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "Advanced strategy settings",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAssignTaskHint": "After saving, the advanced strategy selected on the left is applied to this task's team row.",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportFromConfig": "Import from team configuration",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportTip": "Select a team from Team Configuration. Saving fills the team name, battle strategy, and advanced strategy automatically.",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportConfirm": "Save and import",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportEmpty": "No team configurations available",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedFollow": "Follow team configuration"
 }

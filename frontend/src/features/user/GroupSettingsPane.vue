@@ -19,6 +19,16 @@ import SettingInput from './SettingInput.vue'
 import SettingsField from './SettingsField.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import SereniteaPotPurchase from './SereniteaPotPurchase.vue'
+import BattleTaskTeamRow from './BattleTaskTeamRow.vue'
+import TaskAdvancedStrategyControl from './TaskAdvancedStrategyControl.vue'
+import TeamImportButton from './TeamImportButton.vue'
+import type { ImportedTeamSelection } from '../../shared/taskAdvancedStrategies'
+import {
+  domainTaskAdvancedKey,
+  leylineTaskAdvancedKey,
+  withoutTaskAdvancedAssignments,
+} from '../../shared/taskAdvancedStrategies'
+import { saveTaskFields } from '../../shared/taskFields'
 import { useGroupSettings, type GroupSettingsApi } from './useGroupSettings'
 import { usePopupContainer } from '../../shared/popup'
 
@@ -210,6 +220,60 @@ const weeklyField = (
 ) =>
   ({ key, label, type, ...extra }) as DragonSettingField
 
+/** 首领/危战的单组队伍栏：两项原生字段由统一四栏组件一起渲染。 */
+type SimpleBattleTeamRow = {
+  scope: 'boss' | 'stygian'
+  teamKey: string
+  strategyKey: string
+  assignmentKey: string
+}
+const SIMPLE_BATTLE_TEAM_ROWS: Record<string, SimpleBattleTeamRow> = {
+  自动首领讨伐: {
+    scope: 'boss',
+    teamKey: 'AutoBossTeamName',
+    strategyKey: 'AutoBossStrategyName',
+    assignmentKey: 'boss:default',
+  },
+  自动幽境危战: {
+    scope: 'stygian',
+    teamKey: 'fightTeamName',
+    strategyKey: 'strategyName',
+    assignmentKey: 'stygian:default',
+  },
+}
+const simpleBattleRow = computed(() => SIMPLE_BATTLE_TEAM_ROWS[props.group])
+
+function battleStrategyField(section: DragonSettingSection): DragonSettingField {
+  const row = simpleBattleRow.value
+  return (
+    section.fields.find(field => field.key === row?.strategyKey) ??
+    weeklyField('strategyName', 'bettergiTeamStrategyColumn', 'strategy')
+  )
+}
+
+async function clearTaskAdvancedAssignments(keys: readonly string[]) {
+  if (!keys.length) return
+  const current = editor.values.value.OneDragon?.TaskAdvancedStrategies
+  const next = withoutTaskAdvancedAssignments(current, keys)
+  if (next === JSON.stringify(current ?? {})) return
+  await editor.runOperation(() =>
+    saveTaskFields(editor, { TaskAdvancedStrategies: next })
+  )
+}
+
+function importSimpleTeam(payload: ImportedTeamSelection) {
+  const row = simpleBattleRow.value
+  if (!row) return
+  const section = sections.value.find(candidate =>
+    candidate.fields.some(field => field.key === row.teamKey)
+  )
+  if (!section) return
+  const teamField = section.fields.find(field => field.key === row.teamKey)
+  const strategyField = battleStrategyField(section)
+  if (teamField) write(teamField, payload.name)
+  write(strategyField, payload.strategy)
+}
+
 /** 购买日期与商品组合控件整体写回原生位置编码数组。 */
 const purchaseField: DragonSettingField = {
   key: 'SecretTreasureObjects',
@@ -221,8 +285,10 @@ const purchaseField: DragonSettingField = {
 function weeklyColumns(section: DragonSettingSection) {
   const columns = [
     { key: 'label', title: '', width: 76 },
-    { key: 'party', title: t('bettergiColParty'), width: 168 },
-    { key: 'strategy', title: t('bettergiColStrategy'), width: 184 },
+    { key: 'party', title: t('bettergiTeamNameColumn'), width: 168 },
+    { key: 'strategy', title: t('bettergiTeamStrategyColumn'), width: 184 },
+    { key: 'advanced', title: t('bettergiTeamAdvancedStrategyColumn'), width: 170 },
+    { key: 'import', title: t('bettergiTeamImportFromConfig'), width: 152 },
     { key: 'domain', title: t('bettergiColDomain'), width: 220 },
     { key: 'reward', title: t('bettergiColReward'), width: 152 },
   ]
@@ -233,13 +299,27 @@ function weeklyColumns(section: DragonSettingSection) {
 }
 
 /** 清空周表：队伍 / 策略 / 秘境 / 奖励归位（不动每日或每周的启用开关）。 */
-function clearWeeklyTable(section: DragonSettingSection) {
+async function clearWeeklyTable(section: DragonSettingSection) {
   for (const row of section.weeklyRows ?? []) {
     write(weeklyField(row.partyKey, '', 'text'), '')
     write(weeklyField(row.strategyKey, '', 'strategy'), '')
     write(weeklyField(row.domainKey, '', 'select'), '')
     write(weeklyField(row.rewardKey, '', 'select'), '0')
   }
+  await clearTaskAdvancedAssignments(
+    [...new Set((section.weeklyRows ?? []).map(row => domainTaskAdvancedKey(row.uid)))]
+  )
+}
+
+function importDomainRow(
+  record: { partyKey: string; strategyKey: string },
+  payload: ImportedTeamSelection
+) {
+  write(weeklyField(record.partyKey, 'bettergiColParty', 'text'), payload.name)
+  write(
+    weeklyField(record.strategyKey, 'bettergiColStrategy', 'strategy'),
+    payload.strategy
+  )
 }
 
 /**
@@ -271,27 +351,67 @@ function fieldTableColumns(section: DragonSettingSection): FieldTableColumn[] {
       seen.add(field.label)
       columns.push({
         key: field.label,
-        title: t(field.label),
+        title:
+          field.type === 'strategy'
+            ? t('bettergiTeamStrategyColumn')
+            : field.label === '队伍'
+              ? t('bettergiTeamNameColumn')
+              : t(field.label),
         type: field.type,
         width: field.type === 'bool' ? 84 : field.type === 'text' ? 168 : 184,
       })
     }
   }
+  const ordered: FieldTableColumn[] = [labelColumn]
+  for (const column of columns.filter(column => column.type !== 'bool')) {
+    ordered.push(column)
+    if (column.type === 'strategy') {
+      ordered.push(
+        {
+          key: '__advanced',
+          title: t('bettergiTeamAdvancedStrategyColumn'),
+          type: 'text',
+          width: 170,
+        },
+        {
+          key: '__import',
+          title: t('bettergiTeamImportFromConfig'),
+          type: 'text',
+          width: 152,
+        }
+      )
+    }
+  }
   return [
-    labelColumn,
-    ...columns.filter(column => column.type !== 'bool'),
+    ...ordered,
     ...columns.filter(column => column.type === 'bool'),
   ]
 }
 
 /** 清空「每周地脉花」表：清非开关字段，保留执行开关（与 v5.10.0-beta.1 同口径）。 */
-function clearWeeklyFields(section: DragonSettingSection) {
+async function clearWeeklyFields(section: DragonSettingSection) {
   for (const row of section.weeklyFieldRows ?? []) {
     for (const field of row.fields) {
       if (field.type === 'bool') continue
       write(field, '')
     }
   }
+  const rows =
+    section.weeklyFieldRows ?? (section.dailyFieldRow ? [section.dailyFieldRow] : [])
+  await clearTaskAdvancedAssignments(
+    [...new Set(rows.map(row => leylineTaskAdvancedKey(section.kind, row.uid)))]
+  )
+}
+
+function importLeylineRow(
+  record: FieldTableRow,
+  payload: ImportedTeamSelection
+) {
+  const fields = Object.values(record.fields)
+  const teamField = fields.find(field => field.type === 'text')
+  const strategyField = fields.find(field => field.type === 'strategy')
+  if (teamField) write(teamField, payload.name)
+  if (strategyField) write(strategyField, payload.strategy)
 }
 
 // ---- 策略 / 首领：只读字段 + 挑选项弹窗（对齐 v5.10.0-beta.1）----
@@ -519,7 +639,7 @@ async function refresh() {
               :data-source="section.weeklyRows ?? []"
               :pagination="false"
               row-key="uid"
-              :scroll="{ x: 760 }"
+              :scroll="{ x: 1240 }"
             >
               <template #bodyCell="{ column, record }">
                 <span v-if="column.key === 'label'" class="bettergi-weekly-row-label">
@@ -544,6 +664,24 @@ async function refresh() {
                   :disabled="disabled || !sectionEnabled(section)"
                   @change="write(weeklyField(record.strategyKey, '', 'strategy'), $event)"
                   @pick="openPicker(weeklyField(record.strategyKey, '', 'strategy'))"
+                />
+                <TaskAdvancedStrategyControl
+                  v-else-if="column.key === 'advanced'"
+                  :editor="editor"
+                  :t="t"
+                  :assignment-key="domainTaskAdvancedKey(record.uid)"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  size="small"
+                />
+                <TeamImportButton
+                  v-else-if="column.key === 'import'"
+                  :editor="editor"
+                  :t="t"
+                  :strategies="strategies"
+                  :assignment-key="domainTaskAdvancedKey(record.uid)"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  size="small"
+                  @select="importDomainRow(record, $event)"
                 />
                 <SettingsPicker
                   v-else-if="column.key === 'domain'"
@@ -630,7 +768,7 @@ async function refresh() {
               :data-source="fieldTableRows(section)"
               :pagination="false"
               row-key="uid"
-              :scroll="{ x: 720 }"
+              :scroll="{ x: 1240 }"
             >
               <template #bodyCell="{ column, record }">
                 <span
@@ -658,6 +796,24 @@ async function refresh() {
                     @pick="openPicker(record.fields[column.key])"
                   />
                 </template>
+                <TaskAdvancedStrategyControl
+                  v-else-if="column.key === '__advanced'"
+                  :editor="editor"
+                  :t="t"
+                  :assignment-key="leylineTaskAdvancedKey(section.kind, record.uid)"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  size="small"
+                />
+                <TeamImportButton
+                  v-else-if="column.key === '__import'"
+                  :editor="editor"
+                  :t="t"
+                  :strategies="strategies"
+                  :assignment-key="leylineTaskAdvancedKey(section.kind, record.uid)"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  size="small"
+                  @select="importLeylineRow(record, $event)"
+                />
               </template>
             </a-table>
           </div>
@@ -733,17 +889,54 @@ async function refresh() {
               </template>
             </template>
             <template v-else>
-              <SettingsField
-                v-for="field in section.fields"
-                :key="field.id || field.key"
-                :editor="editor"
-                :field="field"
-                :value="fieldValue(field)"
-                :options="options(field)"
-                :disabled="disabled || locked(field)"
-                @change="write(field, $event)"
-                @pick="openPicker(field)"
-              />
+              <template v-for="field in section.fields" :key="field.id || field.key">
+                <BattleTaskTeamRow
+                  v-if="simpleBattleRow && field.key === simpleBattleRow.teamKey"
+                  :editor="editor"
+                  :t="t"
+                  :strategies="strategies"
+                  :assignment-key="simpleBattleRow.assignmentKey"
+                  :disabled="disabled || locked(field)"
+                  :team-help="field.help"
+                  :strategy-help="battleStrategyField(section).help"
+                  @import-team="importSimpleTeam"
+                >
+                  <template #team>
+                    <SettingsField
+                      hide-label
+                      :editor="editor"
+                      :field="field"
+                      :value="fieldValue(field)"
+                      :options="options(field)"
+                      :disabled="disabled || locked(field)"
+                      @change="write(field, $event)"
+                      @pick="openPicker(field)"
+                    />
+                  </template>
+                  <template #strategy>
+                    <SettingsField
+                      hide-label
+                      :editor="editor"
+                      :field="battleStrategyField(section)"
+                      :value="fieldValue(battleStrategyField(section))"
+                      :options="strategies"
+                      :disabled="disabled || locked(battleStrategyField(section))"
+                      @change="write(battleStrategyField(section), $event)"
+                      @pick="openPicker(battleStrategyField(section))"
+                    />
+                  </template>
+                </BattleTaskTeamRow>
+                <SettingsField
+                  v-else-if="!(simpleBattleRow && field.key === simpleBattleRow.strategyKey)"
+                  :editor="editor"
+                  :field="field"
+                  :value="fieldValue(field)"
+                  :options="options(field)"
+                  :disabled="disabled || locked(field)"
+                  @change="write(field, $event)"
+                  @pick="openPicker(field)"
+                />
+              </template>
             </template>
           </div>
           <div

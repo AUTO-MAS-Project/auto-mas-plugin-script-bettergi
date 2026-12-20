@@ -28,6 +28,9 @@ import {
   type AdvancedStrategy,
   type AdvancedStrategySavePayload,
 } from '../../shared/advancedStrategies'
+import {
+  normalizeTaskAdvancedAssignments,
+} from '../../shared/taskAdvancedStrategies'
 import { teamSceneTone, type TeamSceneTone } from '../../shared/teamScenes'
 import {
   type DragonSettingField,
@@ -323,6 +326,10 @@ async function saveAdvancedStrategies(payload: AdvancedStrategySavePayload) {
         AdvancedStrategies: JSON.stringify(payload.strategies),
         Teams: JSON.stringify(nextTeams),
         DefaultAdvancedStrategy: DEFAULT_ADVANCED_STRATEGY_NAME,
+        TaskAdvancedStrategies: normalizeTaskAdvancedAssignments(
+          oneDragon.value.TaskAdvancedStrategies,
+          payload.strategies
+        ),
       })
       advancedModalOpen.value = false
     })

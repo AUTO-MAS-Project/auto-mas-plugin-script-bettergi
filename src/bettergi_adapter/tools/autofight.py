@@ -704,6 +704,86 @@ def find_advanced_strategy(
     return {"name": ADVANCED_STRATEGY_DEFAULT_NAME, "settings": {}}
 
 
+def parse_task_advanced_assignments(raw: Any) -> dict[str, str]:
+    """解析五项任务各自选用的高级策略映射；只保留非空字符串。"""
+
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw) if raw.strip() else {}
+        except json.JSONDecodeError:
+            logger.warning("任务高级策略 TaskAdvancedStrategies 不是合法 JSON，已忽略")
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, str] = {}
+    for key, value in raw.items():
+        clean_key = str(key or "").strip()
+        clean_value = str(value or "").strip() if isinstance(value, str) else ""
+        if clean_key and clean_value:
+            result[clean_key] = clean_value
+    return result
+
+
+def task_advanced_strategy_for_step(
+    assignments: Any,
+    base: str,
+    settings: dict[str, Any],
+    weekday: str = "",
+) -> str:
+    """取内置战斗步骤对应队伍栏显式选择的高级策略；未设置返回空串。
+
+    秘境每日/每周默认行共用 ``domain:default``；地脉花每日用 ``leyline:daily``，
+    每周默认/当天分别用 ``leyline:default`` / ``leyline:<weekday>``。只有当周任务
+    启用时才使用当天选择，保持与队伍栏相同的执行/回落语义。
+    """
+
+    mapping = (
+        assignments
+        if isinstance(assignments, dict)
+        else parse_task_advanced_assignments(assignments)
+    )
+    if not isinstance(mapping, dict) or not mapping:
+        return ""
+    if base == "自动秘境":
+        flag = settings.get("weeklyDomainEnabled")
+        use_weekly = not (flag is False or flag == "false")
+        if not use_weekly:
+            return str(mapping.get("domain:default") or "").strip()
+        return str(
+            mapping.get(f"domain:{weekday}") or mapping.get("domain:default") or ""
+        ).strip()
+    if base == "自动地脉花":
+        if settings.get("leyLineDailyEnabled") is not False:
+            return str(mapping.get("leyline:daily") or "").strip()
+        weekly = settings.get("weeklyLeyLine")
+        weekly = weekly if isinstance(weekly, dict) else {}
+        today = weekly.get(weekday)
+        today = today if isinstance(today, dict) else {}
+        if today.get("run") is not True:
+            return ""
+        return str(
+            mapping.get(f"leyline:{weekday}") or mapping.get("leyline:default") or ""
+        ).strip()
+    if base == "自动首领讨伐":
+        return str(mapping.get("boss:default") or "").strip()
+    if base == "自动幽境危战":
+        return str(mapping.get("stygian:default") or "").strip()
+    return ""
+
+
+def custom_task_advanced_strategy(assignments: Any, group_name: str) -> str:
+    """取自定义配置组实例显式选择的高级策略；未设置返回空串。"""
+
+    mapping = (
+        assignments
+        if isinstance(assignments, dict)
+        else parse_task_advanced_assignments(assignments)
+    )
+    if not isinstance(mapping, dict) or not group_name:
+        return ""
+    return str(mapping.get(f"custom:{group_name}") or "").strip()
+
+
 def advanced_strategy_raw_values(
     strategy: dict[str, Any], scope: str
 ) -> dict[str, Any]:

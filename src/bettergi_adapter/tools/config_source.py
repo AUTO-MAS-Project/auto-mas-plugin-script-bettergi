@@ -69,6 +69,7 @@ SHARED_TASK_FIELDS = (
     "PartyName",
     "Plan",
     "Queue",
+    "TaskAdvancedStrategies",
     "Teams",
     "UseExecutionLayer",
 )
