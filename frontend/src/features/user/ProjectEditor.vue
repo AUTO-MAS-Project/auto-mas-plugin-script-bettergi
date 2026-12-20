@@ -535,6 +535,18 @@ defineExpose({
       </p>
     </a-spin>
       </a-tab-pane>
+      <a-tab-pane key="autofight" :tab="t('bettergiAutoFightAdvancedTab')">
+        <GroupAutoFightAdvanced
+          :key="props.name"
+          :editor="editor"
+          :t="t"
+          :name="props.name"
+          :source-name="props.row.name"
+          :disabled="disabled"
+          :active="editorTab === 'autofight'"
+          @saved="load"
+        />
+      </a-tab-pane>
       <a-tab-pane
         v-if="walkingAvailable"
         key="walking"
@@ -548,18 +560,6 @@ defineExpose({
           :source-name="props.row.name"
           :disabled="disabled"
           :active="editorTab === 'walking'"
-          @saved="load"
-        />
-      </a-tab-pane>
-      <a-tab-pane key="autofight" :tab="t('bettergiAutoFightAdvancedTab')">
-        <GroupAutoFightAdvanced
-          :key="props.name"
-          :editor="editor"
-          :t="t"
-          :name="props.name"
-          :source-name="props.row.name"
-          :disabled="disabled"
-          :active="editorTab === 'autofight'"
           @saved="load"
         />
       </a-tab-pane>

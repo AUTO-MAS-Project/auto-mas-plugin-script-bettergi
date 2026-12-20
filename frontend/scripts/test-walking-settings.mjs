@@ -150,3 +150,49 @@ test('每个界面标签与帮助都有六语种词条', () => {
   }
   assert.ok(referenced.size >= 60)
 })
+
+test('自定义组页签顺序为项目、战斗策略高级、地图追踪行走', () => {
+  const source = readFileSync(
+    resolve(here, '../src/features/user/ProjectEditor.vue'),
+    'utf8'
+  )
+  const editor = source.slice(0, source.indexOf('<a-modal'))
+  const keys = [...editor.matchAll(/<a-tab-pane[\s\S]*?key="([^"]+)"/g)].map(
+    match => match[1]
+  )
+  assert.deepEqual(keys, ['projects', 'autofight', 'walking'])
+})
+
+test('行走页三个分组都是默认折叠的 details，不再使用固定展开的 section', () => {
+  const source = readFileSync(
+    resolve(here, '../src/features/user/GroupWalkingSettings.vue'),
+    'utf8'
+  )
+  const template = source.slice(source.indexOf('<template>'))
+  assert.ok(!template.includes('<section class="bettergi-walking-section"'))
+  const details = [
+    ...template.matchAll(
+      /<details\b([^>]*)>[\s\S]*?<summary\b[^>]*>([\s\S]*?)<\/summary>/g
+    ),
+  ]
+  assert.equal(details.length, 3)
+  for (const [whole, attributes, summary] of details) {
+    assert.ok(whole.includes('bettergi-walking-section'))
+    assert.ok(
+      attributes.includes('bettergi-autofight-option-group'),
+      '折叠样式沿用原生 CardExpander 风格的公共样式'
+    )
+    assert.ok(!/\bopen\b/.test(attributes), '三个分组默认折叠')
+    assert.ok(summary.includes('bettergi-autofight-option-title'))
+  }
+  assert.deepEqual(
+    details.map(([, , summary]) =>
+      summary.match(/t\('(bettergiWalkingSection[A-Za-z]+)'\)/)?.[1]
+    ),
+    [
+      'bettergiWalkingSectionBasics',
+      'bettergiWalkingSectionTeam',
+      'bettergiWalkingSectionTravel',
+    ]
+  )
+})

@@ -259,71 +259,95 @@ onBeforeUnmount(() => {
           "
         />
 
-        <section class="bettergi-walking-section">
-          <h4>{{ t('bettergiWalkingSectionBasics') }}</h4>
-          <div class="bettergi-settings-fields">
-            <SettingInput
-              v-for="field in WALKING_GENERAL_FIELDS"
-              :key="field.key"
-              :editor="editor"
-              :field="field"
-              :value="data[field.key]"
-              :options="field.options"
-              :disabled="disabled"
-              @change="update(field.key, $event)"
-            />
+        <details class="bettergi-autofight-option-group bettergi-walking-section">
+          <summary class="bettergi-autofight-option-summary">
+            <span class="bettergi-autofight-option-heading">
+              <span class="bettergi-autofight-option-title">
+                {{ t('bettergiWalkingSectionBasics') }}
+              </span>
+            </span>
+          </summary>
+          <div class="bettergi-autofight-option-body">
+            <div class="bettergi-settings-fields">
+              <SettingInput
+                v-for="field in WALKING_GENERAL_FIELDS"
+                :key="field.key"
+                :editor="editor"
+                :field="field"
+                :value="data[field.key]"
+                :options="field.options"
+                :disabled="disabled"
+                @change="update(field.key, $event)"
+              />
+            </div>
           </div>
-        </section>
+        </details>
 
-        <section class="bettergi-walking-section">
-          <h4>{{ t('bettergiWalkingSectionTeam') }}</h4>
-          <div class="bettergi-settings-fields">
-            <GroupTeamField
-              :editor="editor"
-              :t="t"
-              :mode="String(data.teamMode ?? 'native')"
-              :team-name="String(data.teamName ?? '')"
-              :disabled="disabled"
-              @update="updateTeam"
-            />
-            <SettingInput
-              v-for="field in WALKING_TEAM_FIELDS"
-              :key="field.key"
-              :editor="editor"
-              :field="field"
-              :value="data[field.key]"
-              :disabled="disabled"
-              @change="update(field.key, $event)"
-            />
-            <SettingInput
-              v-for="field in WALKING_AVATAR_FIELDS"
-              :key="field.key"
-              :editor="editor"
-              :field="field"
-              :value="data[field.key]"
-              :options="field.options"
-              :disabled="disabled"
-              @change="update(field.key, $event)"
-            />
+        <details class="bettergi-autofight-option-group bettergi-walking-section">
+          <summary class="bettergi-autofight-option-summary">
+            <span class="bettergi-autofight-option-heading">
+              <span class="bettergi-autofight-option-title">
+                {{ t('bettergiWalkingSectionTeam') }}
+              </span>
+            </span>
+          </summary>
+          <div class="bettergi-autofight-option-body">
+            <div class="bettergi-settings-fields">
+              <GroupTeamField
+                :editor="editor"
+                :t="t"
+                :mode="String(data.teamMode ?? 'native')"
+                :team-name="String(data.teamName ?? '')"
+                :disabled="disabled"
+                @update="updateTeam"
+              />
+              <SettingInput
+                v-for="field in WALKING_TEAM_FIELDS"
+                :key="field.key"
+                :editor="editor"
+                :field="field"
+                :value="data[field.key]"
+                :disabled="disabled"
+                @change="update(field.key, $event)"
+              />
+              <SettingInput
+                v-for="field in WALKING_AVATAR_FIELDS"
+                :key="field.key"
+                :editor="editor"
+                :field="field"
+                :value="data[field.key]"
+                :options="field.options"
+                :disabled="disabled"
+                @change="update(field.key, $event)"
+              />
+            </div>
           </div>
-        </section>
+        </details>
 
-        <section class="bettergi-walking-section">
-          <h4>{{ t('bettergiWalkingSectionTravel') }}</h4>
-          <p class="bettergi-walking-hint">{{ t('bettergiWalkingTravelHint') }}</p>
-          <div class="bettergi-settings-fields">
-            <SettingInput
-              v-for="field in travelFields"
-              :key="field.key"
-              :editor="editor"
-              :field="field"
-              :value="data[field.key]"
-              :options="field.options"
-              :disabled="disabled"
-              @change="update(field.key, $event)"
-            />
+        <details class="bettergi-autofight-option-group bettergi-walking-section">
+          <summary class="bettergi-autofight-option-summary">
+            <span class="bettergi-autofight-option-heading">
+              <span class="bettergi-autofight-option-title">
+                {{ t('bettergiWalkingSectionTravel') }}
+              </span>
+            </span>
+          </summary>
+          <div class="bettergi-autofight-option-body">
+            <p class="bettergi-walking-hint">{{ t('bettergiWalkingTravelHint') }}</p>
+            <div class="bettergi-settings-fields">
+              <SettingInput
+                v-for="field in travelFields"
+                :key="field.key"
+                :editor="editor"
+                :field="field"
+                :value="data[field.key]"
+                :options="field.options"
+                :disabled="disabled"
+                @change="update(field.key, $event)"
+              />
+            </div>
           </div>
-        </section>
+        </details>
 
         <p class="bettergi-walking-hint">{{ t('bettergiWalkingAutoFightHint') }}</p>
       </template>

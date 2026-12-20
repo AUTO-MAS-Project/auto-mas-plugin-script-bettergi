@@ -106,9 +106,28 @@ User/ScriptGroup/{组名}.json
 | `KeyMouse` / `Shell` 项目 | 键鼠回放或外部命令，不执行 `PathExecutor` | **否**；组级开关中的时段/周期等调度字段是另一层行为 |
 | 适配层内部 `MASOneDragon` / 切号组 | 适配器自有、临时物化，不是用户维护的原生配置组 | 不应把它们当作用户组行走设置的编辑对象 |
 
-### 3.4 全局 `PathingConditionConfig` 是另一份数据
+### 3.4 全局地图追踪条件到底是什么
 
-`User/config.json.PathingConditionConfig` 在原生地图追踪设置页维护，包含地图匹配方式、队伍条件、角色条件和部分回复/小道具/吃药开关。它是**安装级全局**、不是 `ScriptGroup` 的一部分，也不是按账号独立的。适配层“一个账号一份配置”的 owner 副本不能假装承载它。首版行走设置只读地说明“关闭后回退到原生全局条件”，不编辑该全局段。
+它指原生 `User/config.json → PathingConditionConfig`，由原生“地图追踪设置”维护，和配置组里的 `config.pathingConfig` 是两份不同的数据：
+
+| 全局条件内容 | 原生作用 |
+| --- | --- |
+| `PartyConditions`（队伍条件） | 按路线的“采集物”或路径点里的“动作”匹配目标队伍名。比如某采集物/“全部”映射到“采集队”，或某种动作映射到指定队伍。路线没有任何匹配条件时不因此指定队伍 |
+| `AvatarConditions`（角色条件） | 按当前识别到的队伍角色决定功能位。原生默认示例：绮良良/莱依拉等对应循环短 E、钟离对应循环长 E、迪希雅作为主要行走角色；结果会填回生存位/行走位及技能长按、间隔 |
+| `RecoverTiming`、旧 `OnlyInTeleportRecover` | 低血量回复策略的全局初值；旧布尔会在读取时迁移成新枚举 |
+| `UseGadgetIntervalMs`、`AutoEatEnabled` | 小道具间隔、自动吃药开关等全局初值；只有回退配置构造时才复制到临时 `PathingPartyConfig` |
+| `MapMatchingMethod` | 地图图像匹配方式（原生默认 `TemplateMatch`），影响地图识别/导航，不负责选队 |
+
+它之所以叫“条件配置”，是因为最重要的用途是**给原生条件选队/选角色位提供条件表**。例如路线需要采集某材料且全局条件把该材料映射到“采集队”，原生就在行走前切到该队；队伍里识别到钟离，则把他所在的队伍位置填成生存位并按配置长按 E。这不需要路线 JSON 里写角色编号。
+
+当组配置被关闭（或原生独立地图追踪页直接启动单路线）时，`PathExecutor` 调用 `PathingConditionConfig.BuildPartyConfigByCondition`，得到的回退对象具有这些特征：
+
+1. `Enabled=false`、`AutoFightEnabled=false`。所以组级选队、组级 AutoFight 不生效；若路线有 `fight` 点，AutoFight 走全局 `autoFightConfig`。
+2. 队伍、行走位、生存位及长按/CD 由上面的全局条件与当前队伍算出。
+3. 回复策略、小道具间隔、自动吃药初值从全局条件复制。
+4. `distance`、`travelMode`、`hurryOnAvatar`、跳飞/切人步行等**没有一整套全局用户配置**，回到代码默认值（如距离 45、精准靠近、不自动用角色技能赶路）。因此关闭组覆盖以后，不是把本页的选项换一份默认值继续生效，而是本页的赶路调优整体不参与。
+
+它是**安装级全局**，不是 `ScriptGroup` 的一部分，也不是按账号独立的；同机所有原生独立路线、未指定组配置的 JS 追踪和内置首领的全局回退都受它影响。适配层“一个账号一份配置”的 owner 副本不能假装承载它。本机真实 `User/config.json` 当前没有该键，因此原生用内存默认值；首版行走设置只读说明回退来源，不编辑该全局段。
 
 ## 4. 行走字段清点
 
@@ -213,13 +232,14 @@ data/{script_id}/{owner}/ScriptGroup/{实例}.json   ← 新接口唯一写目�
 
 ### 6.2 页面和信息架构
 
-在自定义组右栏增加第三个 tab，建议顺序：**项目 / 地图追踪行走 / 战斗策略高级**。新组件可命名 `GroupWalkingSettings.vue`，集中定义 `walkingSchema.ts`，沿用现有 SettingInput、自动保存/行切换冲刷/错误回显模式，但使用独立接口与字段表。
+在自定义组右栏增加第三个 tab，最终顺序：**配置组项目 / 战斗策略高级 / 地图追踪行走**。新组件为 `GroupWalkingSettings.vue`，集中定义 `walkingSchema.ts`，沿用现有 SettingInput、自动保存/行切换冲刷/错误回显模式，但使用独立接口与字段表。
 
 页面顶部先显示“当前配置怎么生效”，而不是先摆一大片输入框：
 
 - `使用本组行走配置`：对原生 `enabled`。帮助文字明确“关闭后整份改用原生全局地图追踪条件选队/角色位/回复策略，不是停止行走；本页字段不生效”。
-- 关闭时字段仍可查看和修改（预配置），统一灰显/标记“当前未生效”；不要在关闭时擦除它们。
+- 关闭时字段仍可查看和修改（预配置），页顶警告标记“当前未生效”；不要在关闭时擦除它们。
 - 显示只读摘要：项目构成、是否受本组配置影响、组级 AutoFight 当前开/关，并链接到相邻 tab。不要在新页重复编辑 AutoFight。
+- 页内三个分组（启用与行进辅助 / 队伍与角色位 / 自动赶路）各自使用原生 CardExpander 风格的可折叠面板，默认全部折叠；点击标题展开，不折叠整个页签顶部的状态/警告摘要。
 
 按原生逻辑分组，不按 JSON 顺序堆字段：
 
@@ -339,7 +359,7 @@ owner 组（唯一持久源）
 | API | `api_service.read_script_group_walking` / `save_script_group_walking` 与 `GET/POST /bettergi/script-group/walking`；保存请求可带 `revision`。返回 `source/editable/revision/autoFightEnabled/capabilities/values/invalidFields`，读取不落盘。 |
 | 运行时总开关 | `materialize_group_team` 不再在物化阶段把 raw `enabled=false` 改回 true；队伍/高级策略写入或运行时覆盖不再唤醒休眠组。通过选队/旧 AutoFight API 显式启用时，在保存阶段持久化 `enabled=true`。 |
 | 合成路径 | `_make_pathing_group` 的新单路径行默认 `enabled=false`，对齐原生独立运行；已有 owner 副本及 JS/KeyMouse 存量模板行为不变。 |
-| 前端 | [GroupWalkingSettings.vue](../frontend/src/features/user/GroupWalkingSettings.vue) 接入项目编辑第三个 tab：来源、能力范围、失效字段/休眠提示、分组表单、总开关关闭时仍可预配置、角色条件显示但保留隐藏值、自动保存/切回重读/保存期间的新编辑保留。队伍字段从 AutoFight 页迁移到共享的 [GroupTeamField.vue](../frontend/src/features/user/GroupTeamField.vue)。字段表在 [walkingSchema.ts](../frontend/src/shared/walkingSchema.ts)。 |
+| 前端 | [GroupWalkingSettings.vue](../frontend/src/features/user/GroupWalkingSettings.vue) 接入项目编辑的“地图追踪行走”页签（位于“战斗策略高级”之后）：来源、能力范围、失效字段/休眠提示、分组表单、总开关关闭时仍可预配置、角色条件显示但保留隐藏值、自动保存/切回重读/保存期间的新编辑保留。三个字段分组各自为独立 `<details>` 折叠面板，默认折叠。队伍字段从 AutoFight 页迁移到共享的 [GroupTeamField.vue](../frontend/src/features/user/GroupTeamField.vue)。字段表在 [walkingSchema.ts](../frontend/src/shared/walkingSchema.ts)。 |
 | 前端产物/词条 | 六语种同步补齐 70 个行走词条，重建 `src/bettergi_adapter/ui` 的 user/script 产物。新增样式并入全局面板样式，不增加 scoped id 映射数量。 |
 
 相对建议稿的细化：
