@@ -88,6 +88,26 @@ class BetterGIScriptGroupAutoFightIn(BaseModel):
     )
 
 
+class BetterGIScriptGroupWalkingIn(BaseModel):
+    """自定义 ScriptGroup 的地图追踪行走设置写入载荷。"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="账号ID（owner 解析用）")
+    name: str = Field(..., min_length=1, description="配置组实例名")
+    sourceName: str | None = Field(
+        default=None,
+        description="原脚本/配置组基名（多实例首次保存时定位来源；不改落盘实例名）",
+    )
+    settings: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="原生 pathingConfig 行走字段或 teamMode/teamName 选队操作",
+    )
+    revision: str | None = Field(
+        default=None,
+        description="读取时的 owner 副本修订号；不匹配则拒绝保存以防覆盖其他页面编辑",
+    )
+
+
 class BetterGIPlanStepIn(BaseModel):
     """一条龙 Plan 里单个步骤的启用状态（批量写入用）"""
 
@@ -1141,6 +1161,89 @@ async def save_bettergi_script_group_autofight_api(
     except Exception as e:
         logger.opt(exception=True).warning(
             f"save_bettergi_script_group_autofight_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {e}",
+            data={},
+        )
+
+
+@router.get(
+    "/bettergi/script-group/walking",
+    tags=["BetterGI"],
+    summary="获取自定义配置组的地图追踪行走设置",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    operation_id="get_bettergi_script_group_walking_api",
+)
+async def get_bettergi_script_group_walking_api(
+    scriptId: str, userId: str, name: str, sourceName: str | None = None
+) -> BetterGIOneDragonSettingsOut:
+    """读取原生 pathingConfig 行走视图；不因读取合成或写入 owner 副本。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.read_script_group_walking(
+            scriptId, userId, name=name, source_name=sourceName
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="配置组地图追踪行走设置读取成功",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_script_group_walking_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {e}",
+            data={},
+        )
+
+
+@router.post(
+    "/bettergi/script-group/walking",
+    tags=["BetterGI"],
+    summary="保存自定义配置组的地图追踪行走设置",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    operation_id="save_bettergi_script_group_walking_api",
+)
+async def save_bettergi_script_group_walking_api(
+    req: BetterGIScriptGroupWalkingIn = Body(...),
+) -> BetterGIOneDragonSettingsOut:
+    """严格校验并原子合并到 owner ScriptGroup 副本，保留未知原生字段。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.save_script_group_walking(
+            req.scriptId,
+            req.userId,
+            name=req.name,
+            settings=req.settings,
+            source_name=req.sourceName,
+            expected_revision=req.revision,
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="配置组地图追踪行走设置已保存",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"save_bettergi_script_group_walking_api失败: {type(e).__name__}: {e}"
         )
         return BetterGIOneDragonSettingsOut(
             code=400

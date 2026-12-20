@@ -561,16 +561,16 @@ def test_custom_group_team_materialization_priority_and_legacy_native():
         return value
 
     fixed = group(
-        {"enabled": False, "partyName": "主队", "autoPickEnabled": False},
+        {"enabled": True, "partyName": "主队", "autoPickEnabled": False},
         meta={"mode": "fixed"},
     )
     resolved = autofight.materialize_group_team(fixed, "通用队")
     assert resolved["pathingConfig"]["enabled"] is True
     assert resolved["pathingConfig"]["partyName"] == "主队"  # L2 指定队伍 > L3 通用
     assert resolved["pathingConfig"]["autoPickEnabled"] is False  # 其他原生字段不动
-    assert fixed["config"]["pathingConfig"]["enabled"] is False  # owner 原对象未改
+    assert resolved is not fixed["config"]  # 返回运行时副本，不改 owner 原对象
 
-    inherit = group({"enabled": False, "partyName": "旧残留"}, meta={"mode": "inherit"})
+    inherit = group({"enabled": True, "partyName": "旧残留"}, meta={"mode": "inherit"})
     resolved = autofight.materialize_group_team(inherit, " 通用队 ")
     assert resolved["pathingConfig"]["enabled"] is True
     assert resolved["pathingConfig"]["partyName"] == "通用队"
@@ -578,10 +578,23 @@ def test_custom_group_team_materialization_priority_and_legacy_native():
     assert resolved["pathingConfig"]["enabled"] is True
     assert resolved["pathingConfig"]["partyName"] == ""
 
-    keep = group({"enabled": False, "partyName": "旧残留"}, meta={"mode": "keep"})
+    keep = group({"enabled": True, "partyName": "旧残留"}, meta={"mode": "keep"})
     resolved = autofight.materialize_group_team(keep, "通用队")
     assert resolved["pathingConfig"]["enabled"] is True
     assert resolved["pathingConfig"]["partyName"] == ""
+
+    # raw enabled=false 是整份休眠：选队元数据保留，但物化阶段不能反向唤醒。
+    for mode in ("fixed", "inherit", "keep"):
+        dormant = group(
+            {"enabled": False, "partyName": "旧残留", "autoPickEnabled": False},
+            meta={"mode": mode},
+        )
+        resolved = autofight.materialize_group_team(dormant, "通用队")
+        assert resolved is dormant["config"]
+        assert resolved["pathingConfig"]["enabled"] is False
+        assert resolved["pathingConfig"]["partyName"] == "旧残留"
+        assert resolved["pathingConfig"]["autoPickEnabled"] is False
+        assert autofight.group_team_selection(dormant)["mode"] == mode
 
     # 旧组无元数据：即使原生已有 partyName，也原样交由 BGI；不能用通用队覆盖或强行启用。
     legacy = group({"enabled": False, "partyName": "原生队伍", "custom": 1})

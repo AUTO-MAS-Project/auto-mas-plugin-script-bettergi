@@ -530,7 +530,7 @@ def test_advanced_custom_profile_writes_group_runtime_copy_without_mutating_sour
     strategy = _sample_strategies()[1]
     original = {
         "pathingConfig": {
-            "enabled": False,
+            "enabled": True,
             "autoFightEnabled": False,
             "partyName": "原生队",
             "autoFightConfig": {
@@ -570,6 +570,13 @@ def test_advanced_custom_profile_writes_group_runtime_copy_without_mutating_sour
     assert "AutoBossTimeout" not in auto
     assert "LeyLineTimeout" not in auto
     assert auto["unknownNativeKey"] == "keep"
+
+    # raw enabled=false：高级策略不能在运行时反向唤醒休眠的组级配置。
+    disabled = copy.deepcopy(original)
+    disabled["pathingConfig"]["enabled"] = False
+    disabled_before = copy.deepcopy(disabled)
+    assert autofight.apply_advanced_strategy_to_group(disabled, strategy) is disabled
+    assert disabled == disabled_before
 
     empty_profile = {"name": "空", "settings": {}}
     unchanged = {"pathingConfig": {"enabled": False, "autoFightEnabled": False}}
@@ -1016,7 +1023,11 @@ def test_custom_segment_uses_its_selected_team_strategy_and_default_fallback(tmp
     assert "AutoBossTimeout" not in boss_config["autoFightConfig"]
     assert boss_config["autoFightConfig"]["guardianAvatar"] == "3"
 
-    # 默认高级策略（无匹配队伍名时回落）有 custom.timeout=120，覆盖未指定队伍组的空值。
+    # 未启用组级配置的组即使命中默认高级策略，也在运行时保持休眠，不写入组级字段。
     fallback = segments[2]["config"]["pathingConfig"]
-    assert fallback["autoFightEnabled"] is True
-    assert fallback["autoFightConfig"]["timeout"] == 120
+    assert fallback == {
+        "enabled": False,
+        "autoFightEnabled": False,
+        "partyName": "",
+    }
+    assert "advancedStrategy" not in segments[2]

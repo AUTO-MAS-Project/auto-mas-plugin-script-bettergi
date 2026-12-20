@@ -1,6 +1,6 @@
 # BetterGI 地图追踪行走配置：原生边界与 BGI 专项适配方案
 
-> 状态：调研结论与建议方案，本文不表示功能已实现。
+> 状态：首版已落地。原生调研仍按安装包事实记录；实现范围、与建议稿的差异和验证结果见第 8 节。真实 BGI 游戏内手工验收尚未执行。
 >
 > 原生基线：`D:\nhljz\Desktop\maa\BetterGI` 实际安装包。`BetterGI.exe` 产品版本为 `0.68.0`，文件时间为 2026-12-12。结论以安装包内 `BetterGI.dll` 的反编译结果和本机 `User` 实配为准，不以远程分支上更新的 Pulonia 代码代替这个版本的行为。
 >
@@ -154,12 +154,12 @@ User/ScriptGroup/{组名}.json
 | 字段 | 处置 | 原因 |
 | --- | --- | --- |
 | `autoFightEnabled`、`autoFightConfig` | 继续由现有“战斗策略高级”页管理，行走页只显示联动摘要 | 同一对象上的战斗子域；已有 35 项字段、选队和高级策略。不要复制两套编辑器和转换器 |
-| `partyName`、`isVisitStatueBeforeSwitchParty`、适配层 `masTeamSelection` | 建议迁到本次行走页的“队伍”分组并只留一个编辑入口；至少不能在两页各写一份 | 原生只在 `enabled=true` 且 `partyName` 非空时按名字切队；适配层 `fixed/inherit/keep` 是对它的扩展，不能与行走总开关相互打架 |
+| `partyName`、`isVisitStatueBeforeSwitchParty`、适配层 `masTeamSelection` | 已迁到行走页的“队伍与角色位”分组，只保留一个界面编辑入口；旧 AutoFight API 的入参暂时兼容 | 原生只在 `enabled=true` 且 `partyName` 非空时按名字切队；适配层 `fixed/inherit/keep` 是对它的扩展，不能与行走总开关相互打架 |
 | `taskCycleConfig`、`skipDuring`、`hideOnRepeat`、`taskCompletionSkipRuleConfig`、`preExecutionPriorityConfig` | 首版原样保留，不提供编辑 | 它们控制调度器何时跳过/优先/显示组或项目，不是行走动作。其完成记录还依赖原生组名，而适配层会按账号改名物化；在 MAS 中暴露需要单独的跨组调度语义，不能冒充行走配置 |
 | `jsScriptUseEnabled`、`soloTaskUseFightEnabled` | 原样保留，不提供开关 | 安装版实际执行链中，`ScriptGroupProject` 无条件把组配置传给 JS 引擎，所选路径未发现这两个字段有门控效果。不要给用户“关掉就能禁止 JS 使用”的假象 |
 | `autoEatEnabled`、`autoEatConfig` | 原样保留；首版不混入行走控件 | 组对象的 `autoEatEnabled` 在已核对的 `PathExecutor` 行走链中未见独立消费点；`autoEatConfig` 可被 JS 的默认 AutoEat 分支用于选菜。它与全局 AutoEatTrigger 的实际开关不是同一份数据，需单独立项核对 |
 
-首版开放的 21 个持久字段就是 4.1 表中的键（`onlyInTeleportRecover` 是 `recoverTiming` 的兼容镜像，不单独出控件）；加上队伍区域的现有三项，组级行走相关编辑范围明确且不与战斗、调度混在一起。
+首版开放的 22 个原生持久字段是 4.1 表除 `onlyInTeleportRecover` 外的 21 项，加上队伍区域的 `isVisitStatueBeforeSwitchParty`；旧布尔是 `recoverTiming` 的兼容镜像，不单独出控件。`teamMode/teamName` 仍是适配层选队抽象，不是新增原生字段。组级行走编辑范围因此明确且不与战斗、调度混在一起。
 
 ## 5. 适配层现状与必须处理的冲突
 
@@ -167,12 +167,12 @@ User/ScriptGroup/{组名}.json
 
 - [one_dragon.py](../src/bettergi_adapter/tools/one_dragon.py#L1388) 保存 owner 副本，读取时优先 owner 副本再回退原生实配；完整 `config` 本来就随组透传，所以原生已配的行走字段不会丢。问题是没有专用、经校验的编辑入口。
 - [one_dragon_bridge.py](../src/bettergi_adapter/tools/one_dragon_bridge.py#L234) 把 `js/pathing/keymouse/scriptgroup` 自定义项切成独立执行段；每个自定义段保留自己的组配置，经 `autofight.materialize_group_team(...)` 后写入临时 `MAS-{短id}-执行层段N.json`。新字段只要留在原对象里就能到达原生执行器，不需要改 `PathExecutor` 或注入脚本。
-- [GroupAutoFightAdvanced.vue](../frontend/src/features/user/GroupAutoFightAdvanced.vue#L16) 与 [autofight.py](../src/bettergi_adapter/tools/autofight.py#L962) 只读写组级战斗子域和队伍覆盖，不覆盖 4.1 的其余字段。它们可以作为 API/自动保存/错误回显的样式参考，但不应把行走字段继续塞进这个已经 35 项的 AutoFight schema。
+- [autofight.py](../src/bettergi_adapter/tools/autofight.py) 继续拥有组级战斗子域和旧选队 API；[GroupAutoFightAdvanced.vue](../frontend/src/features/user/GroupAutoFightAdvanced.vue) 已不再渲染第二个选队入口，队伍编辑集中到新建的 [GroupTeamField.vue](../frontend/src/features/user/GroupTeamField.vue)。行走字段没有塞进已经 35 项的 AutoFight schema。
 - [ProjectEditor.vue](../frontend/src/features/user/ProjectEditor.vue#L408) 当前只有“项目”和“战斗策略高级”两个 tab。
 
 ### 5.2 `enabled` 当前有多个隐含写者
 
-这是新功能最容易做出“UI 显示关闭、实际启用”的地方：
+这是新功能最容易做出“UI 显示关闭、实际启用”的地方。下表记录改造前的问题形态，首版已按表后的规则收口：
 
 | 写入/物化点 | 现有行为 | 和新行走开关的冲突 |
 | --- | --- | --- |
@@ -185,7 +185,7 @@ User/ScriptGroup/{组名}.json
 
 1. **持久化的 `pathingConfig.enabled` 是总开关。** 选队/高级策略若需要它，应在用户那次编辑保存时就明确置 true 并回显；不在每次物化时偷偷改写。
 2. **`enabled=false` 时所有组级覆盖休眠。** 包括适配层 `masTeamSelection`；`partyName` 等原值可以保留，但原生回退不读取它们。重新打开后恢复。
-3. 新行走保存接口提交 `enabled=false` 时，在同一原子写中撤销会使运行时重新启用的适配层元数据（至少非 native 的 `masTeamSelection`；是否清空 `partyName` 可按兼容策略选择，但不能再强制生效）。旧数据若是“只有 `masTeamSelection`、原始 enabled=false”的历史形态，需要一次性兼容迁移，不能长期保留运行期反向覆盖。
+3. 新行走保存接口提交 `enabled=false` 时保留已填的 `masTeamSelection`、`partyName` 供重新启用后恢复，但物化与运行时覆盖都不能把它们重新变成 true。旧数据里“只有 `masTeamSelection`、原始 enabled=false”的组同样视为休眠。
 4. AutoFight 页仍可遵循原生“打开组级战斗时顺便启用组级配置”的联动，但两页应共享保存返回的有效状态；不要各自缓存一份 `enabled`。
 
 这不是纯 UI 细节：不改上述规则，新页的关闭状态没有可信的运行语义。
@@ -241,7 +241,7 @@ data/{script_id}/{owner}/ScriptGroup/{实例}.json   ← 新接口唯一写目�
 **独立加入的 `pathing` 行**：适配层为了执行它，实际会创建一个单项目 ScriptGroup。它是“每行单独覆盖行走”的天然载体，但这是适配层基于原生组能力的扩展，不等同于原生独立页。建议：
 
 - 新行默认不写启用的组级覆盖，以 `enabled=false`/原生回退语义匹配原生独立运行，标题写“跟随原生地图追踪条件（默认）”或“为此行启用专属行走覆盖”。决定持久区分方式时不要用默认值猜测：可以只给真正保存过的新建单项目组写完整配置，或在 owner 副本加适配层元数据；不得改原生路线 JSON。
-- 旧版本已经合成且保存过的行保留原值和原行为；不自动从 `enabled=true` 改成回退。提供显式“恢复跟随全局条件”动作，写 `enabled=false` 并撤销适配层 pin，用户可随时切回。
+- 旧版本已经合成且保存过的行保留原值和原行为；不自动从 `enabled=true` 改成回退。用户可在行走页显式关闭总开关，写 `enabled=false` 使适配层选队和其他覆盖一起休眠，重新打开后恢复。
 - 没有专属 owner 副本的裸路径项运行时仍按既有方式解析；新的“读取”不要为了显示这个页面而生成副本。
 
 ### 6.3 后端模块与接口
@@ -295,7 +295,7 @@ owner 组（唯一持久源）
 
 - 原生已实现的 `PathExecutor` 是唯一执行者。不写另一个 Python 寻路模拟器，不把行走参数注入 `MASOneDragon` 的 Plan，也不尝试给内置自动首领/地花套组级值。
 - 执行层物化拿到的段 `config` 应保留所有新字段；原生一条龙承接路径物化 owner 组时同样保留。测试两条路径，不只测 `build_execution_segments()` 的返回值。
-- `autofight.materialize_group_team` 如更名或拆出 `resolve_effective_group_config`，旧函数保留兼容入口。将“每运行时强制 enabled=true”改成只在 owner 有效状态允许时应用队伍覆盖；需要兼容的旧 `masTeamSelection` 一次性显式化，关闭动作清掉会重新启用的元数据。
+- `autofight.materialize_group_team` 保留原函数名兼容入口，但不再“每运行时强制 enabled=true”：raw `enabled=false` 时原样返回，选队元数据休眠。通过新行走页或旧 AutoFight API 选择非 native 队伍时，在保存阶段持久化 `enabled=true`；运行时只读取结果，不再反向改 owner 语义。
 - `apply_advanced_strategy_to_group` 一类运行时覆盖若目标是自定义组，不得绕过总开关自行打开 `enabled`；若它属于用户本次选择的应用策略，应先在保存阶段写明开关与策略，再在运行时只读取结果。内置战斗段的策略覆盖是另一条路径，不受本改影响。
 
 ## 7. 实施顺序与验收
@@ -309,7 +309,7 @@ owner 组（唯一持久源）
 
 ### 7.2 自动化验收清单
 
-以下测试应落入独立测试文件（如 `tests/test_group_pathing_walking.py`）并扩展现有 AutoFight 测试；当前分支仅提交本调研，不代表这些用例已存在或通过。
+以下测试在首版已有对应实现：独立文件为 `tests/test_group_walking.py`，另有被调整的 AutoFight/高级策略旧用例和前端 `test:walking`；实际验证结果见第 8 节。
 
 - **读取**：空/missing `pathingConfig` 返回完整原生默认且不落盘；本机 14 份真实形状的脱敏 fixture 全部可读；旧 `onlyInTeleportRecover` 迁移正确；未知新字段、AutoFight 子对象、项目数组原样可回读。
 - **校验**：错误角色位、角色名、模式枚举、负数/非有限秒、超关系距离全部在写前失败；失败前后 owner 字节不变；合法边界值及 `false/0/""` 能保存且不会当作未提交。
@@ -328,10 +328,38 @@ owner 组（唯一持久源）
 3. 对一台实际使用 `pathingScript.runFile` 的 JS 自定义组（本机如锄地系列）重复第 1 步，确认脚本调用仍能进入执行器；仅写字段但脚本不调用的普通 JS 不应被期待产生行走效果。
 4. 检查运行全过程未改原生实配和全局段，执行结束临时 `MAS-` 组清理干净；重启/换账号后各 owner 值独立回显正确。
 
-## 8. 一页摘要
+## 8. 首版落地记录
+
+### 8.1 已实现范围
+
+| 层 | 落地内容 |
+| --- | --- |
+| 字段与持久化 | 新增 `src/bettergi_adapter/tools/group_walking.py`：22 个原生行走键、`teamMode/teamName` 选队适配、`recoverTiming` 旧布尔迁移/镜像、只读合成、严格校验、原生 `distance` 联动、基于整个组快照的 revision、保留未知字段的 owner 副本合并。 |
+| 并发 | `one_dragon.script_group_write_lock` 提供按 owner 副本规范路径的进程内 RLock；新行走写入、AutoFight 写入与整组保存都在锁内重读后写。行走 API 另带 revision，过期编辑拒绝覆盖。跨进程并发隔离不在本次实现范围。 |
+| API | `api_service.read_script_group_walking` / `save_script_group_walking` 与 `GET/POST /bettergi/script-group/walking`；保存请求可带 `revision`。返回 `source/editable/revision/autoFightEnabled/capabilities/values/invalidFields`，读取不落盘。 |
+| 运行时总开关 | `materialize_group_team` 不再在物化阶段把 raw `enabled=false` 改回 true；队伍/高级策略写入或运行时覆盖不再唤醒休眠组。通过选队/旧 AutoFight API 显式启用时，在保存阶段持久化 `enabled=true`。 |
+| 合成路径 | `_make_pathing_group` 的新单路径行默认 `enabled=false`，对齐原生独立运行；已有 owner 副本及 JS/KeyMouse 存量模板行为不变。 |
+| 前端 | [GroupWalkingSettings.vue](../frontend/src/features/user/GroupWalkingSettings.vue) 接入项目编辑第三个 tab：来源、能力范围、失效字段/休眠提示、分组表单、总开关关闭时仍可预配置、角色条件显示但保留隐藏值、自动保存/切回重读/保存期间的新编辑保留。队伍字段从 AutoFight 页迁移到共享的 [GroupTeamField.vue](../frontend/src/features/user/GroupTeamField.vue)。字段表在 [walkingSchema.ts](../frontend/src/shared/walkingSchema.ts)。 |
+| 前端产物/词条 | 六语种同步补齐 70 个行走词条，重建 `src/bettergi_adapter/ui` 的 user/script 产物。新增样式并入全局面板样式，不增加 scoped id 映射数量。 |
+
+相对建议稿的细化：
+
+- 第 4.1 表的 21 个原生键再加队伍区域的 `isVisitStatueBeforeSwitchParty`，共 22 个原生持久字段；`teamMode/teamName` 只映射到现有 `partyName` 与 `masTeamSelection`。
+- 选队三态（fixed/inherit/keep）现在会在保存时写 `enabled=true`；若同一请求显式带 `enabled=false`，保留队伍元数据但保持休眠。旧数据里只有 `masTeamSelection`、原生 `enabled=false` 的组也按休眠处理，用户重新启用后恢复选队；这是从“运行时强制唤醒”改为“保存时显式启用”的有意行为变化。
+- `apply_advanced_strategy_to_group` 对显式 `enabled=false` 的组直接返回原对象，不再在运行时补写 `autoFightEnabled` 或策略字段。原生规则的 AutoFight 页开启联动仍保留。
+- 前端自动保存在切页/离开时冲刷；服务端以修订号防止静默覆盖。若其他编辑器已更新，旧草稿会被拒绝并报告，不会自动覆盖新值。
+
+### 8.2 验证结果
+
+- Python：`ruff check src tests` 通过；完整 `pytest` **236 passed**（含 `test_group_walking.py` 的 33 项：默认/合成只读、真实形状、枚举迁移、全字段回填、原子拒绝、关系联动、实例/owner 隔离、路径别名、休眠/唤醒、执行层与原生物化、API 包装、修订冲突）。
+- 前端：`vue-tsc --noEmit` 通过；`test:walking` 覆盖 22 键白名单、角色联动可见性和六语种词条引用；完整 `npm test` 通过（含产物一致性）。
+- 对真实安装做只读核验：能读取本机所有非切号的 13 个原生配置组，`invalidFields` 均为空，启用/关闭状态及 JS 能力识别正确；没有对真实原生配置执行写入。切号组由适配层临时管理，按设计排除。
+- **未执行**真实游戏内手工验收（启动 BetterGI 行走路线观察距离/赶路等行为、核对日志和清理临时组）；因此本文不把“字段到达原生载体、测试通过”夸大为已证明每种角色/动作的实机效果。
+
+## 9. 一页摘要
 
 - **只有 `ScriptGroup` 有组级 `pathingConfig`；地图追踪执行器并不只服务配置组。** 原生单路线独立运行走全局条件回退，内置任务用自己的构造，只有自定义组及其 JS/Pathing 项目能消费组级配置。
-- **行走页编辑原生字段，不造新执行层。** 首版 21 个行走相关持久键，战斗仍归现有 AutoFight 页，调度类字段保留不暴露。
+- **行走页编辑原生字段，不造新执行层。** 首版 22 个行走相关原生持久键，战斗仍归现有 AutoFight 页，调度类字段保留不暴露。
 - **`enabled=false` 是整份回退，不是停走。** 选队覆盖也不能在运行时偷偷把它改回 true。
 - **owner 副本唯一写目标、保存严格且原子、未知字段保留。** 读不落盘，不触碰原生、全局和内置任务。
 - **当前最该先解决的是 `enabled` 多写者与运行时强制启用；其次是直接路径行用固定启用模板冒充原生独立默认。** 这两个语义问题不解决，单加一页输入框不算完成适配。

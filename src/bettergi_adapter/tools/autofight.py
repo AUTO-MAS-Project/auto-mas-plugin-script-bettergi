@@ -838,6 +838,15 @@ def apply_advanced_strategy_to_group(config: Any, strategy: dict[str, Any]) -> A
     values = advanced_strategy_raw_values(strategy, "custom")
     if not values:
         return config
+    # 组级行走总开关关闭时整份配置休眠（原生 PathExecutor 会改用全局条件回退）。
+    # 高级策略不能在运行时反向打开它，否则行走页的关闭状态是假的。
+    if isinstance(config, dict):
+        original_pathing = config.get("pathingConfig")
+        if (
+            isinstance(original_pathing, dict)
+            and original_pathing.get("enabled") is False
+        ):
+            return config
     result = copy.deepcopy(config) if isinstance(config, dict) else {}
     pathing = result.setdefault("pathingConfig", {})
     if not isinstance(pathing, dict):
@@ -943,6 +952,10 @@ def materialize_group_team(
         mode = "native"
     if mode == "native":
         return config
+    # raw enabled=false 时所有组级覆盖休眠，选队元数据保留但不在物化阶段强行唤醒。
+    raw_pathing = config.get("pathingConfig") if isinstance(config, dict) else None
+    if isinstance(raw_pathing, dict) and raw_pathing.get("enabled") is False:
+        return config
 
     result = copy.deepcopy(config) if isinstance(config, dict) else {}
     pathing = result.setdefault("pathingConfig", {})
@@ -980,7 +993,7 @@ def read_group_autofight(
     return _group_autofight_view(group)
 
 
-def write_group_autofight(
+def _write_group_autofight_unlocked(
     root: Path,
     script_id: str,
     user_id: str,
@@ -1067,8 +1080,37 @@ def write_group_autofight(
         else:
             pathing["partyName"] = ""
             group[GROUP_TEAM_SELECTION_KEY] = {"mode": mode}
+        if mode != "native":
+            # 选择组级队伍是显式启用的动作，保存时就落开，而不是运行时反写。
+            pathing["enabled"] = True
 
     one_dragon.write_user_script_group(
         root, script_id, user_id, name, group, owner=owner
     )
     return _group_autofight_view(group)
+
+
+def write_group_autofight(
+    root: Path,
+    script_id: str,
+    user_id: str,
+    name: str,
+    settings: dict[str, Any],
+    *,
+    owner: str | None = None,
+    source_name: str | None = None,
+) -> dict[str, Any]:
+    """在组副本事务锁内合并保存 AutoFight/队伍设置。"""
+
+    from . import one_dragon
+
+    with one_dragon.script_group_write_lock(script_id, owner or user_id, name):
+        return _write_group_autofight_unlocked(
+            root,
+            script_id,
+            user_id,
+            name,
+            settings,
+            owner=owner,
+            source_name=source_name,
+        )

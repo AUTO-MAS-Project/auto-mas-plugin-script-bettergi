@@ -18,6 +18,7 @@ import type { Catalogs, PathingTreeNode } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
 import AddGroupModal from './AddGroupModal.vue'
 import GroupAutoFightAdvanced from './GroupAutoFightAdvanced.vue'
+import GroupWalkingSettings from './GroupWalkingSettings.vue'
 import { usePopupContainer } from '../../shared/popup'
 
 const pluginPopupContainer = usePopupContainer()
@@ -67,7 +68,7 @@ const t = props.t
 const disabled = computed(() => props.disabled)
 
 const group = ref<GroupJson>()
-const editorTab = ref<'projects' | 'autofight'>('projects')
+const editorTab = ref<'projects' | 'walking' | 'autofight'>('projects')
 const loadError = ref('')
 const loading = ref(false)
 const kind = ref('js')
@@ -92,6 +93,13 @@ let rowSeq = 0
 const rows = ref<Row[]>([])
 
 const editable = computed(() => !props.disabled)
+/** 行走配置只对真正可能进入 PathExecutor 的自定义组/项目有展示意义。 */
+const walkingAvailable = computed(() => {
+  if (!rows.value.length) return props.row.kind !== 'keymouse'
+  return rows.value.some(
+    project => project.type === 'Pathing' || project.type === 'Javascript'
+  )
+})
 
 /** 地图追踪目录树 → 可加入配置组的路径候选（value 为相对路径）。 */
 function flattenPathing(nodes: PathingTreeNode[]): Option[] {
@@ -527,6 +535,22 @@ defineExpose({
       </p>
     </a-spin>
       </a-tab-pane>
+      <a-tab-pane
+        v-if="walkingAvailable"
+        key="walking"
+        :tab="t('bettergiWalkingTab')"
+      >
+        <GroupWalkingSettings
+          :key="props.name"
+          :editor="editor"
+          :t="t"
+          :name="props.name"
+          :source-name="props.row.name"
+          :disabled="disabled"
+          :active="editorTab === 'walking'"
+          @saved="load"
+        />
+      </a-tab-pane>
       <a-tab-pane key="autofight" :tab="t('bettergiAutoFightAdvancedTab')">
         <GroupAutoFightAdvanced
           :key="props.name"
@@ -535,6 +559,7 @@ defineExpose({
           :name="props.name"
           :source-name="props.row.name"
           :disabled="disabled"
+          :active="editorTab === 'autofight'"
           @saved="load"
         />
       </a-tab-pane>

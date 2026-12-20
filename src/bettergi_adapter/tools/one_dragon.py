@@ -102,6 +102,11 @@ _REPO_REL_DIR = Path("Repos") / "bettergi-scripts-list"
 # BetterGI 配置组目录（{RootPath}/User/ScriptGroup/*.json，BGI 一条龙自定义组定义）
 _SCRIPT_GROUP_REL_DIR = Path("User") / "ScriptGroup"
 
+# 同一 owner 组副本的读-改-写共享锁。RLock 允许入口函数各自包住完整事务，
+# 同时让子写入函数可重入；键是规范化后的 owner 副本路径（大小写不敏感）。
+_SCRIPT_GROUP_WRITE_LOCKS: dict[str, threading.RLock] = {}
+_SCRIPT_GROUP_WRITE_LOCKS_GUARD = threading.Lock()
+
 # BetterGI 键鼠脚本（录制）目录（{RootPath}/User/KeyMouseScript/*.json）
 _KEY_MOUSE_SCRIPT_REL_DIR = Path("User") / "KeyMouseScript"
 
@@ -629,6 +634,25 @@ def per_owner_script_group_path(script_id: str, owner: str, name: str) -> Path:
 def per_user_script_group_path(script_id: str, user_id: str, name: str) -> Path:
     """``per_owner_script_group_path`` 的旧名转发（等价于 owner=该账号自身）。"""
     return per_owner_script_group_path(script_id, user_id, name)
+
+
+def script_group_write_lock(script_id: str, owner: str, name: str) -> threading.RLock:
+    """返回同一 owner 组副本的进程内可重入写锁。
+
+    调用方以 ``with`` 包住整个读取→校验→写入事务；仅原子替换文件不能防止
+    两个页面基于旧快照互相覆盖。
+    """
+
+    path = per_owner_script_group_path(
+        script_id, owner, per_user_copy_name(name)
+    ).resolve()
+    key = str(path).casefold()
+    with _SCRIPT_GROUP_WRITE_LOCKS_GUARD:
+        lock = _SCRIPT_GROUP_WRITE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _SCRIPT_GROUP_WRITE_LOCKS[key] = lock
+        return lock
 
 
 def _safe_write_per_user_copy(
@@ -1668,7 +1692,16 @@ def _make_pathing_group(name: str) -> dict[str, Any]:
     return {
         "index": 0,
         "name": file_name,
-        "config": _default_script_group_config(),
+        # 适配层直接加入的路径行等价于原生独立地图追踪：默认跟随全局条件回退。
+        # 保留完整 config 形状供旧读取方使用，但不把模板中的 enabled=true 带给执行器；
+        # 用户显式选择组级行走/战斗配置后由对应保存接口打开。
+        "config": {
+            **_default_script_group_config(),
+            "pathingConfig": {
+                **_default_script_group_config()["pathingConfig"],
+                "enabled": False,
+            },
+        },
         "projects": [
             {
                 "name": file_name,
