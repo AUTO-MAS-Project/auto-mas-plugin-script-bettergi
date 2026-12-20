@@ -3,12 +3,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import {
   CopyOutlined,
   DeleteOutlined,
+  DownOutlined,
   EditOutlined,
   LockOutlined,
   PlusOutlined,
 } from '@ant-design/icons-vue'
 import type { Value } from '../../shared/operations'
 import {
+  ADVANCED_SCOPE_SHORT_LABELS,
   ADVANCED_STRATEGY_TABS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
   effectiveAdvancedStrategyName,
@@ -54,20 +56,21 @@ const nameDraft = ref('')
 const nameError = ref<AdvancedStrategyNameError>('')
 const nameInput = ref<{ focus?: () => void } | null>(null)
 const deleteTarget = ref('')
+const collapsedSections = ref<Record<string, boolean>>({})
 
 const SCOPE_NOTES: Record<AdvancedStrategyScope, string> = {
   general:
-    '这里汇集五项战斗高级设置中共用或多项共用的字段，每项下方标注适用任务；保存后只写入其适用任务。任务专属页里的同名项只作用于该任务，并优先于这里的通用值。',
+    '这里汇集五项战斗高级设置中共用或多项共用的字段，分组标题标注适用任务；保存后只写入其适用任务。任务专属页仅保留超出这些通用项的任务专用字段。',
   domain:
-    '自动秘境专属的战斗高级项：覆盖该任务对应 AutoFight 字段；未设置的项继续沿用原任务设置。',
+    '自动秘境消费的战斗高级项已全部归并到「通用策略设置」，此页没有额外的秘境专属项。',
   leyline:
-    '自动地脉花专属：战斗字段写入地脉花自己的 fightConfig；战斗超时写入本次地脉花步骤。',
+    '仅保留超出通用归并的地脉花任务专用项：战斗超时写入本次地脉花步骤。通用盾奶、技能CD与游泳等请在「通用策略设置」调整，运行时会同时写入地脉花自己的 fightConfig。',
   boss:
-    '自动首领讨伐专属：AutoFight 调优写入首领战斗底稿；角色重试、每轮回神像与战斗超时写入本次首领步骤。',
+    '仅保留超出通用归并的首领任务专用项：角色重试、每轮回神像与战斗超时写入本次首领步骤。通用结束检测调优、索敌与盾奶请在「通用策略设置」调整。',
   stygian:
-    '自动幽境危战专属：覆盖该任务对应的 AutoFight 字段；原生固定的超时、结束判定与拾取限制仍然生效。',
+    '自动幽境危战消费的战斗高级项已全部归并到「通用策略设置」，此页没有额外的危战专属项。通用值会按其适用标注写入对应 AutoFight 字段。',
   custom:
-    '自定义配置组专属：写入该组运行时的 pathingConfig.autoFightConfig；仅组内实际走组级 AutoFight 的路径或 JS 战斗会消费。',
+    '仅保留超出通用归并的自定义配置组专属项：结束检测总开关、战斗后拾取与超时。通用归并项同样会合并写入该组运行时的 pathingConfig.autoFightConfig。',
 }
 
 const targetIsDefault = computed(() => props.targetIndex < 0)
@@ -99,6 +102,7 @@ function resetDraft() {
   nameDraft.value = ''
   nameError.value = ''
   deleteTarget.value = ''
+  collapsedSections.value = {}
 }
 
 watch(
@@ -119,6 +123,21 @@ function rowSelectKeydown(event: KeyboardEvent, name: string) {
     event.preventDefault()
     chooseStrategy(name)
   }
+}
+
+function sectionCollapsed(key: string): boolean {
+  return !!collapsedSections.value[key]
+}
+
+function toggleSection(key: string) {
+  collapsedSections.value = {
+    ...collapsedSections.value,
+    [key]: !collapsedSections.value[key],
+  }
+}
+
+function sectionDomId(key: string): string {
+  return `bgi-adv-section-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 }
 
 function setSetting(scope: AdvancedStrategyScope, key: string, value: Value) {
@@ -426,25 +445,74 @@ function requestClose() {
             show-icon
             :message="SCOPE_NOTES[activeTab]"
           />
-          <section
-            v-for="section in currentTab.sections"
-            :key="section.key"
-            class="bgi-adv-section"
-          >
-            <h4 class="bgi-adv-section-title">{{ t(section.title) }}</h4>
-            <div class="bgi-adv-field-grid">
-              <AdvancedStrategyField
-                v-for="setting in section.fields"
-                :key="setting.scopeId"
-                :field="setting"
-                :value="selectedStrategy?.settings[activeTab]?.[setting.key]"
-                :disabled="!!props.saving"
-                :t="t"
-                @update="setSetting(activeTab, setting.key, $event)"
-                @clear="clearSetting(activeTab, setting.key)"
-              />
+          <template v-if="currentTab.sections.length">
+            <section
+              v-for="section in currentTab.sections"
+              :key="section.key"
+              class="bgi-adv-section"
+              :class="{ 'is-collapsed': sectionCollapsed(section.key) }"
+            >
+              <button
+                type="button"
+                class="bgi-adv-section-toggle"
+                :aria-expanded="!sectionCollapsed(section.key)"
+                :aria-controls="sectionDomId(section.key)"
+                @click="toggleSection(section.key)"
+              >
+                <span class="bgi-adv-section-title">{{ t(section.title) }}</span>
+                <span class="bgi-adv-section-applies">
+                  <span class="bgi-adv-applies-label">
+                    {{ t('bettergiAdvancedAppliesTo') }}
+                  </span>
+                  <span
+                    v-for="scope in section.appliesTo"
+                    :key="scope"
+                    class="bgi-adv-scope-tag"
+                    :class="`bgi-adv-scope-tag--${scope}`"
+                  >
+                    {{ ADVANCED_SCOPE_SHORT_LABELS[scope] }}
+                  </span>
+                </span>
+                <DownOutlined class="bgi-adv-section-chevron" />
+              </button>
+              <div
+                v-show="!sectionCollapsed(section.key)"
+                :id="sectionDomId(section.key)"
+                class="bgi-adv-section-body"
+              >
+                <div class="bgi-adv-field-grid">
+                  <AdvancedStrategyField
+                    v-for="setting in section.fields"
+                    :key="setting.scopeId"
+                    :field="setting"
+                    :value="selectedStrategy?.settings[activeTab]?.[setting.key]"
+                    :disabled="!!props.saving"
+                    :t="t"
+                    @update="setSetting(activeTab, setting.key, $event)"
+                    @clear="clearSetting(activeTab, setting.key)"
+                  />
+                </div>
+              </div>
+            </section>
+          </template>
+          <div v-else class="bgi-adv-empty-scope">
+            <div class="bgi-adv-empty-scope-title">没有额外的专属设置项</div>
+            <div class="bgi-adv-empty-scope-applies">
+              <span class="bgi-adv-applies-label">{{ t('bettergiAdvancedAppliesTo') }}</span>
+              <span
+                class="bgi-adv-scope-tag"
+                :class="`bgi-adv-scope-tag--${activeTab}`"
+              >
+                {{ ADVANCED_SCOPE_SHORT_LABELS[activeTab] }}
+              </span>
             </div>
-          </section>
+            <p>
+              当前任务使用的战斗高级项已经全部归并到「通用策略设置」，可在那里统一调整其适用的共用项。
+            </p>
+            <a-button type="link" @click="activeTab = 'general'">
+              前往通用策略设置
+            </a-button>
+          </div>
         </div>
       </section>
     </div>

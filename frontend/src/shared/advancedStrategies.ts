@@ -53,6 +53,8 @@ export type AdvancedSettingSection = {
   key: string
   title: string
   fields: AdvancedSettingField[]
+  /** 分组整体适用的战斗作用域，显示在分组标题栏。 */
+  appliesTo: readonly AdvancedStrategyScope[]
 }
 
 export type AdvancedSettingTab = {
@@ -193,7 +195,7 @@ function scopedNativeFields(
     .filter(
       field =>
         field.key !== 'enabled' &&
-        !(ADVANCED_UNIVERSAL_KEYS as readonly string[]).includes(field.key)
+        !ADVANCED_GENERAL_KEYS.includes(field.key)
     )
     .map(field => scopedField(scope, field))
 }
@@ -202,8 +204,16 @@ const customFields = AUTOFIGHT_GROUP_FIELDS.filter(
   field =>
     field.key !== 'autoFightEnabled' &&
     field.key !== 'strategyName' &&
-    !(ADVANCED_UNIVERSAL_KEYS as readonly string[]).includes(field.key)
+    !ADVANCED_GENERAL_KEYS.includes(field.key)
 ).map(field => scopedField('custom', field))
+
+const TAIL_TITLES: Record<Exclude<AdvancedStrategyScope, 'general'>, string> = {
+  domain: '其他高级选项',
+  leyline: '地脉花任务专用项',
+  boss: '首领任务专用项',
+  stygian: '其他高级选项',
+  custom: '超时设置',
+}
 
 function sectionsForScope(
   scope: Exclude<AdvancedStrategyScope, 'general'>,
@@ -211,8 +221,9 @@ function sectionsForScope(
 ): AdvancedSettingSection[] {
   return autoFightOptionBlocks(fields).map((block, index) => ({
     key: `${scope}:${block.key ?? `block-${index}`}`,
-    title: block.title ?? '其他高级选项',
+    title: block.title ?? TAIL_TITLES[scope],
     fields: block.fields as AdvancedSettingField[],
+    appliesTo: [scope] as const,
   }))
 }
 
@@ -235,21 +246,25 @@ export const ADVANCED_STRATEGY_TABS: AdvancedSettingTab[] = [
         key: 'general:universal',
         title: '五项共用战斗选项',
         fields: generalUniversalFields,
+        appliesTo: ALL_TASK_SCOPES,
       },
       {
         key: 'general:finish',
         title: '自动检测战斗结束',
         fields: generalFinishFields,
+        appliesTo: FINISH_SCOPES,
       },
       {
         key: 'general:targeting',
         title: '战斗中视觉识别配置',
         fields: generalTargetingFields,
+        appliesTo: TARGETING_SCOPES,
       },
       {
         key: 'general:guardian',
         title: '盾奶位角色优先释放技能',
         fields: generalGuardianFields,
+        appliesTo: GUARDIAN_SCOPES,
       },
     ],
   },
@@ -295,18 +310,41 @@ export const ADVANCED_FIELDS_BY_SCOPE = Object.fromEntries(
 
 function sanitizeSettings(raw: unknown): AdvancedStrategySettings {
   if (!isRecord(raw)) return {}
-  const out: AdvancedStrategySettings = {}
+  const general: Record<string, Value> = {}
+  const generalAllowed = ADVANCED_FIELDS_BY_SCOPE.general
+  const rawGeneral = raw.general
+  if (isRecord(rawGeneral)) {
+    for (const [key, value] of Object.entries(rawGeneral)) {
+      if (!generalAllowed.has(key)) continue
+      const cloned = cloneJsonValue(value)
+      if (cloned.ok) general[key] = cloned.value as Value
+    }
+  }
+  const specific: AdvancedStrategySettings = {}
   for (const scope of ADVANCED_STRATEGY_SCOPES) {
+    if (scope === 'general') continue
     const values = raw[scope]
     if (!isRecord(values)) continue
     const allowed = ADVANCED_FIELDS_BY_SCOPE[scope]
     const clean: Record<string, Value> = {}
     for (const [key, value] of Object.entries(values)) {
-      if (!allowed.has(key)) continue
       const cloned = cloneJsonValue(value)
-      if (cloned.ok) clean[key] = cloned.value as Value
+      if (!cloned.ok) continue
+      // 旧存档把多项共用字段分别存在专属作用域；升级时迁入通用基线（已有通用值不覆盖）。
+      const applicable = ADVANCED_GENERAL_APPLICABILITY[key]
+      if (applicable?.includes(scope) && !(key in general)) {
+        general[key] = cloned.value as Value
+      }
+      if (allowed.has(key)) clean[key] = cloned.value as Value
     }
-    if (Object.keys(clean).length) out[scope] = clean
+    if (Object.keys(clean).length) specific[scope] = clean
+  }
+  const out: AdvancedStrategySettings = {}
+  if (Object.keys(general).length) out.general = general
+  for (const scope of ADVANCED_STRATEGY_SCOPES) {
+    if (scope === 'general') continue
+    const values = specific[scope]
+    if (values) out[scope] = values
   }
   return out
 }

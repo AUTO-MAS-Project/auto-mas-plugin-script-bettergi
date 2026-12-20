@@ -544,18 +544,14 @@ ADVANCED_STRATEGY_GENERAL_APPLICABILITY: dict[str, tuple[str, ...]] = {
 }
 ADVANCED_STRATEGY_GENERAL_KEYS = tuple(ADVANCED_STRATEGY_GENERAL_APPLICABILITY)
 _ADVANCED_SCOPE_RAW_KEYS: dict[str, frozenset[str]] = {
-    "domain": frozenset(_ADVANCED_TARGETING_KEYS),
-    "leyline": frozenset(_ADVANCED_GUARDIAN_KEYS),
-    "boss": frozenset(
-        (*_ADVANCED_FINISH_KEYS, *_ADVANCED_TARGETING_KEYS, *_ADVANCED_GUARDIAN_KEYS)
-    ),
-    "stygian": frozenset(_ADVANCED_TARGETING_KEYS),
+    # 多项共用字段只归并保存在 general；专属作用域仅保留超出通用归并的字段。
+    "domain": frozenset(),
+    "leyline": frozenset(),
+    "boss": frozenset(),
+    "stygian": frozenset(),
     "custom": frozenset(
         (
             "fightFinishDetectEnabled",
-            *_ADVANCED_FINISH_KEYS,
-            *_ADVANCED_TARGETING_KEYS,
-            *_ADVANCED_GUARDIAN_KEYS,
             *_ADVANCED_PICKUP_KEYS,
             "timeout",
         )
@@ -591,27 +587,58 @@ def _sanitize_advanced_settings(raw: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, dict):
         return {}
     converters = _advanced_raw_converters()
-    out: dict[str, dict[str, Any]] = {}
+    general_allowed = frozenset(ADVANCED_STRATEGY_GENERAL_KEYS)
+    general: dict[str, Any] = {}
+    incoming_general = raw.get("general")
+    if isinstance(incoming_general, dict):
+        for key, value in incoming_general.items():
+            if key not in general_allowed or key not in converters:
+                continue
+            try:
+                general[key] = converters[key](value)
+            except (TypeError, ValueError) as error:
+                logger.warning(f"高级策略 general.{key} 值无效，已忽略: {error}")
+    specific_out: dict[str, dict[str, Any]] = {}
     for scope in ADVANCED_STRATEGY_SCOPES:
+        if scope == "general":
+            continue
         incoming = raw.get(scope)
         if not isinstance(incoming, dict):
             continue
-        allowed = (
-            frozenset(ADVANCED_STRATEGY_GENERAL_KEYS)
-            if scope == "general"
-            else _ADVANCED_SCOPE_RAW_KEYS.get(scope, frozenset())
-            | ADVANCED_STRATEGY_TASK_KEYS_BY_SCOPE.get(scope, frozenset())
+        allowed = _ADVANCED_SCOPE_RAW_KEYS.get(scope, frozenset()) | (
+            ADVANCED_STRATEGY_TASK_KEYS_BY_SCOPE.get(scope, frozenset())
         )
         clean: dict[str, Any] = {}
         for key, value in incoming.items():
-            if key not in allowed or key not in converters:
-                continue
-            try:
-                clean[key] = converters[key](value)
-            except (TypeError, ValueError) as error:
-                logger.warning(f"高级策略 {scope}.{key} 值无效，已忽略: {error}")
+            converter = converters.get(key)
+            if converter is not None:
+                # 旧存档的多项共用值原先分散在各专属作用域；迁移到通用基线，
+                # 已有通用值优先，其余按固定作用域顺序取第一个有效值。
+                applicable = ADVANCED_STRATEGY_GENERAL_APPLICABILITY.get(key)
+                if applicable and scope in applicable and key not in general:
+                    try:
+                        general[key] = converter(value)
+                    except (TypeError, ValueError) as error:
+                        logger.warning(
+                            f"高级策略旧字段 {scope}.{key} 值无效，已忽略: {error}"
+                        )
+                if key in allowed:
+                    try:
+                        clean[key] = converter(value)
+                    except (TypeError, ValueError) as error:
+                        logger.warning(
+                            f"高级策略 {scope}.{key} 值无效，已忽略: {error}"
+                        )
+            elif key in allowed:
+                logger.warning(f"高级策略 {scope}.{key} 不支持，已忽略")
         if clean:
-            out[scope] = clean
+            specific_out[scope] = clean
+    out: dict[str, dict[str, Any]] = {}
+    if general:
+        out["general"] = general
+    for scope in ADVANCED_STRATEGY_SCOPES:
+        if scope != "general" and scope in specific_out:
+            out[scope] = specific_out[scope]
     return out
 
 

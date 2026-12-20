@@ -107,43 +107,23 @@ const ADVANCED_STRATEGIES = JSON.stringify([
         actionSchedulerByCd: '钟离,12;白术',
         swimmingEnabled: true,
         enableCombatTargeting: true,
-        lockLostWaitTime: 0.5,
-        guardianAvatar: '3',
-        'finishDetectConfig.fastCheckEnabled': true,
-        'finishDetectConfig.checkEndDelay': '0.5',
-      },
-      domain: {
-        enableCombatTargeting: true,
         lockLostWaitTime: 0.8,
         targetingDetectionInterval: 40,
         damageNumberRecognitionMode: 2,
         drawRecognitionResults: false,
-      },
-      leyline: {
-        guardianAvatar: '4',
-        guardianAvatarHold: true,
+        guardianAvatar: '3',
         burstEnabled: true,
-        LeyLineTimeout: 90,
-      },
-      boss: {
         'finishDetectConfig.fastCheckEnabled': true,
         'finishDetectConfig.checkEndDelay': '0.6;钟离,1.2;',
-        enableCombatTargeting: true,
-        guardianAvatar: '2',
+      },
+      leyline: { LeyLineTimeout: 90 },
+      boss: {
         AutoBossReviveRetryCount: 2,
         AutoBossTimeout: 300,
-      },
-      stygian: {
-        enableCombatTargeting: true,
-        targetingDetectionInterval: 35,
-        drawRecognitionResults: true,
       },
       custom: {
         fightFinishDetectEnabled: true,
         timeout: 90,
-        enableCombatTargeting: true,
-        lockLostWaitTime: 0.6,
-        guardianAvatar: '4',
         pickDropsAfterFightEnabled: true,
         pickDropsAfterFightSeconds: 20,
         kazuhaPickupEnabled: true,
@@ -154,8 +134,8 @@ const ADVANCED_STRATEGIES = JSON.stringify([
   {
     name: '高难首领',
     settings: {
-      general: { actionSchedulerByCd: '钟离,10' },
-      boss: {
+      general: {
+        actionSchedulerByCd: '钟离,10',
         enableCombatTargeting: true,
         lockLostWaitTime: 1,
         guardianAvatar: '2',
@@ -164,6 +144,8 @@ const ADVANCED_STRATEGIES = JSON.stringify([
         'finishDetectConfig.fastCheckEnabled': true,
         'finishDetectConfig.rotateFindEnemyEnabled': true,
         'finishDetectConfig.rotaryFactor': 10,
+      },
+      boss: {
         AutoBossReviveRetryCount: 5,
         AutoBossReturnToStatueAfterEachRound: true,
         AutoBossTimeout: 360,

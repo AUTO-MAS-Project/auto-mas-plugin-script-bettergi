@@ -2,10 +2,7 @@
 import { computed } from 'vue'
 import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import type { Option } from '../../shared/api'
-import {
-  ADVANCED_SCOPE_SHORT_LABELS,
-  type AdvancedSettingField,
-} from '../../shared/advancedStrategies'
+import type { AdvancedSettingField } from '../../shared/advancedStrategies'
 import type { Value } from '../../shared/operations'
 
 /**
@@ -115,17 +112,6 @@ function updateText(value: string) {
         >
           {{ t('bettergiAdvancedClear') }}
         </a-button>
-      </span>
-    </div>
-    <div v-if="field.appliesTo?.length" class="bgi-adv-field-scopes">
-      <span class="bgi-adv-field-scopes-label">{{ t('bettergiAdvancedAppliesTo') }}</span>
-      <span
-        v-for="scope in field.appliesTo"
-        :key="scope"
-        class="bgi-adv-scope-chip"
-        :class="`bgi-adv-scope-chip--${scope}`"
-      >
-        {{ ADVANCED_SCOPE_SHORT_LABELS[scope] }}
       </span>
     </div>
     <div class="bgi-adv-field-control">

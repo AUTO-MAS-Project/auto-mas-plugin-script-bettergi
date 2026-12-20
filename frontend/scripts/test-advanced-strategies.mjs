@@ -45,8 +45,7 @@ test('高级策略固定提供五个战斗高级标签与通用归并标签', ()
 })
 
 test('字段来自真实 AutoFight 战斗高级项，不再混入任务养成/树脂/日常设置', () => {
-  // 五项都有且语义一致的字段只在通用保存一份；多项共用的字段也归并到通用，
-  // 但继续保留在各自任务高级页中作为该任务的专属覆盖。
+  // 多项共用字段只归并保存在通用；专属页只保留超出通用归并的字段，不再重复。
   assert.deepEqual(ADVANCED_UNIVERSAL_KEYS, ['actionSchedulerByCd', 'swimmingEnabled'])
   const generalKeys = keysOf('general')
   assert.equal(generalKeys.length, 24)
@@ -83,51 +82,27 @@ test('字段来自真实 AutoFight 战斗高级项，不再混入任务养成/�
   assert.equal(generalKeys.includes('timeout'), false)
   assert.equal(generalKeys.includes('fightFinishDetectEnabled'), false)
   assert.equal(generalKeys.includes('LeyLineTimeout'), false)
-  // 专属页保持完整，通用同名字段只是该任务的基线，专属值可以覆盖它。
-  assert.ok(keysOf('domain').includes('enableCombatTargeting'))
-  assert.ok(keysOf('boss').includes('guardianAvatar'))
-  assert.ok(keysOf('custom').includes('finishDetectConfig.fastCheckEnabled'))
   for (const scope of ADVANCED_STRATEGY_SCOPES.filter(item => item !== 'general')) {
     const keys = keysOf(scope)
-    assert.equal(keys.includes('actionSchedulerByCd'), false, `${scope} 不应重复 CD 调度`)
-    assert.equal(keys.includes('swimmingEnabled'), false, `${scope} 不应重复游泳检测`)
+    for (const key of keys) {
+      assert.equal(generalKeys.includes(key), false, `${scope} 不应重复通用字段 ${key}`)
+    }
     assert.equal(keys.includes('enabled'), false)
     assert.equal(keys.includes('autoFightEnabled'), false)
     assert.equal(keys.includes('strategyName'), false)
-    assert.equal(keys.includes('autoFightEnabled'), false)
     assert.equal(keys.length, new Set(keys).size)
   }
 
-  assert.deepEqual(keysOf('domain'), [
-    'enableCombatTargeting',
-    'lockLostWaitTime',
-    'damageNumberRecognitionMode',
-    'targetingDetectionInterval',
-    'drawRecognitionResults',
-  ])
-  assert.deepEqual(keysOf('stygian'), keysOf('domain'))
-  assert.deepEqual(keysOf('leyline'), [
-    'guardianAvatar',
-    'guardianCombatSkip',
-    'burstEnabled',
-    'guardianAvatarHold',
-    'LeyLineTimeout',
-  ])
+  // 秘境、危战的高级项全部是多项共用字段，归并后专属页为空。
+  assert.deepEqual(keysOf('domain'), [])
+  assert.deepEqual(keysOf('stygian'), [])
+  assert.deepEqual(keysOf('leyline'), ['LeyLineTimeout'])
   const bossKeys = keysOf('boss')
-  for (const key of [
-    'finishDetectConfig.fastCheckEnabled',
-    'finishDetectConfig.rotaryFactor',
-    'finishDetectConfig.paimonEndCheckDelay',
-    'enableCombatTargeting',
-    'lockLostWaitTime',
-    'guardianAvatar',
-    'burstEnabled',
+  assert.deepEqual(bossKeys, [
     'AutoBossReviveRetryCount',
     'AutoBossReturnToStatueAfterEachRound',
     'AutoBossTimeout',
-  ]) {
-    assert.ok(bossKeys.includes(key), `首领缺少 ${key}`)
-  }
+  ])
   assert.equal(bossKeys.includes('fightFinishDetectEnabled'), false)
   assert.equal(bossKeys.includes('strategyName'), false)
   assert.equal(bossKeys.includes('AutoBossStrategyName'), false)
@@ -136,18 +111,19 @@ test('字段来自真实 AutoFight 战斗高级项，不再混入任务养成/�
   const customKeys = keysOf('custom')
   for (const key of [
     'fightFinishDetectEnabled',
-    'finishDetectConfig.fastCheckEnabled',
-    'enableCombatTargeting',
-    'guardianAvatar',
     'pickDropsAfterFightEnabled',
     'pickDropsAfterFightSeconds',
-    'onlyPickEliteDropsMode',
-    'battleThresholdForLoot',
     'kazuhaPickupEnabled',
+    'qinDoublePickUp',
+    'expBasedPickupEnabled',
+    'battleThresholdForLoot',
+    'onlyPickEliteDropsMode',
+    'kazuhaPartyName',
     'timeout',
   ]) {
     assert.ok(customKeys.includes(key), `自定义组缺少 ${key}`)
   }
+  assert.equal(customKeys.length, 10)
   assert.equal(customKeys.includes('strategyName'), false)
 
   // 旧错误模型中的任务设置名不得再出现。
@@ -167,28 +143,39 @@ test('字段来自真实 AutoFight 战斗高级项，不再混入任务养成/�
 
 test('AutoFight 字段分组沿用原生顺序与分组标题', () => {
   assert.deepEqual(
-    tabByKey('domain').sections.map(section => section.title),
-    ['战斗中视觉识别配置']
+    tabByKey('general').sections.map(section => section.title),
+    ['五项共用战斗选项', '自动检测战斗结束', '战斗中视觉识别配置', '盾奶位角色优先释放技能']
   )
   assert.deepEqual(
-    tabByKey('custom').sections.map(section => section.title),
+    tabByKey('general').sections.map(section => section.appliesTo),
     [
-      '自动检测战斗结束',
-      '战斗中视觉识别配置',
-      '盾奶位角色优先释放技能',
-      '战斗后拾取动作',
-      '其他高级选项',
+      ['domain', 'leyline', 'boss', 'stygian', 'custom'],
+      ['boss', 'custom'],
+      ['domain', 'boss', 'stygian', 'custom'],
+      ['boss', 'leyline', 'custom'],
     ]
+  )
+  assert.deepEqual(tabByKey('domain').sections, [])
+  assert.deepEqual(tabByKey('stygian').sections, [])
+  assert.deepEqual(
+    tabByKey('leyline').sections.map(section => [section.title, section.appliesTo]),
+    [['地脉花任务专用项', ['leyline']]]
   )
   assert.deepEqual(
-    tabByKey('boss').sections.map(section => section.title),
+    tabByKey('boss').sections.map(section => [section.title, section.appliesTo]),
+    [['首领任务专用项', ['boss']]]
+  )
+  assert.deepEqual(
+    tabByKey('custom').sections.map(section => [section.title, section.appliesTo]),
     [
-      '自动检测战斗结束',
-      '战斗中视觉识别配置',
-      '盾奶位角色优先释放技能',
-      '其他高级选项',
+      ['自动检测战斗结束', ['custom']],
+      ['战斗后拾取动作', ['custom']],
+      ['超时设置', ['custom']],
     ]
   )
+  for (const tab of ADVANCED_STRATEGY_TABS) {
+    for (const section of tab.sections) assert.ok(section.appliesTo.length)
+  }
 })
 
 test('按作用域保存真实 AutoFight 覆盖值，兼容旧自由文本引用但丢弃未知设置', () => {
@@ -252,13 +239,41 @@ test('按作用域保存真实 AutoFight 覆盖值，兼容旧自由文本引用
       enableCombatTargeting: true,
       guardianAvatar: '4',
       'finishDetectConfig.checkEndDelay': '0.5',
+      drawRecognitionResults: false,
+      'finishDetectConfig.fastCheckEnabled': true,
     },
-    domain: { enableCombatTargeting: true, drawRecognitionResults: false },
-    boss: { 'finishDetectConfig.fastCheckEnabled': true, AutoBossTimeout: 300 },
+    boss: { AutoBossTimeout: 300 },
     custom: { timeout: 90, pickDropsAfterFightEnabled: false },
   })
   assert.deepEqual(normalized[2].settings, { custom: { timeout: 180 } })
   assert.deepEqual(normalized[3].settings, {})
+})
+
+test('旧存档专属重复字段迁入通用，已有通用值优先', () => {
+  const [strategy] = normalizeAdvancedStrategies(
+    JSON.stringify([
+      {
+        name: '默认高级策略',
+        settings: {
+          general: { guardianAvatar: '1' },
+          domain: { enableCombatTargeting: true, guardianAvatar: '4' },
+          boss: { guardianAvatar: '2', AutoBossTimeout: 360 },
+          leyline: { burstEnabled: true, LeyLineTimeout: 60 },
+          custom: { guardianAvatar: '4', kazuhaPickupEnabled: true },
+        },
+      },
+    ])
+  )
+  assert.deepEqual(strategy.settings, {
+    general: {
+      guardianAvatar: '1',
+      enableCombatTargeting: true,
+      burstEnabled: true,
+    },
+    boss: { AutoBossTimeout: 360 },
+    leyline: { LeyLineTimeout: 60 },
+    custom: { kazuhaPickupEnabled: true },
+  })
 })
 
 test('旧错误扁平键不会被当成真实战斗高级设置', () => {

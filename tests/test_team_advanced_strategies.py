@@ -41,40 +41,27 @@ def _sample_strategies():
                         "general": {
                             "actionSchedulerByCd": "钟离,12;白术",
                             "swimmingEnabled": False,
-                        },
-                        "domain": {
                             "enableCombatTargeting": True,
                             "lockLostWaitTime": 0.75,
                             "targetingDetectionInterval": 40,
                             "damageNumberRecognitionMode": "Ocr",
                             "drawRecognitionResults": False,
-                        },
-                        "leyline": {
                             "guardianAvatar": "4",
                             "guardianCombatSkip": True,
                             "guardianAvatarHold": True,
                             "burstEnabled": True,
-                            "LeyLineTimeout": 90,
-                        },
-                        "boss": {
                             "finishDetectConfig.fastCheckEnabled": True,
                             "finishDetectConfig.rotaryFactor": 6,
-                            "enableCombatTargeting": True,
-                            "guardianAvatar": "2",
+                        },
+                        "leyline": {"LeyLineTimeout": 90},
+                        "boss": {
                             "AutoBossReviveRetryCount": 2,
                             "AutoBossReturnToStatueAfterEachRound": True,
                             "AutoBossTimeout": 300,
                         },
-                        "stygian": {
-                            "enableCombatTargeting": True,
-                            "drawRecognitionResults": True,
-                        },
                         "custom": {
                             "fightFinishDetectEnabled": True,
-                            "finishDetectConfig.rotaryFactor": 6,
                             "timeout": 90,
-                            "enableCombatTargeting": True,
-                            "guardianAvatar": "4",
                             "pickDropsAfterFightEnabled": True,
                             "pickDropsAfterFightSeconds": 20,
                             "kazuhaPickupEnabled": True,
@@ -163,28 +150,26 @@ def test_advanced_strategy_parser_only_keeps_real_scoped_autofight_fields():
     }
     parsed = strategies[1]["settings"]
     # drawRecognitionResults 也是多项共用的通用字段，允许保存在 general。
+    # 旧存档分散在 domain/leyline/boss 的多项共用字段迁入 general；
+    # 各专属页只保留任务专用字段，不再保留重复项。
     assert parsed["general"] == {
         "actionSchedulerByCd": "钟离;白术",
         "drawRecognitionResults": False,
-    }
-    assert parsed["domain"] == {
         "enableCombatTargeting": True,
         "lockLostWaitTime": 0.8,
         "damageNumberRecognitionMode": 1,
-    }
-    assert parsed["leyline"] == {
         "guardianAvatar": "4",
         "burstEnabled": True,
-        "LeyLineTimeout": 90,
-    }
-    assert parsed["boss"] == {
         "finishDetectConfig.fastCheckEnabled": True,
         "finishDetectConfig.rotaryFactor": 10,
+    }
+    assert set(parsed) == {"general", "leyline", "boss", "custom"}
+    assert parsed["leyline"] == {"LeyLineTimeout": 90}
+    assert parsed["boss"] == {
         "AutoBossReviveRetryCount": 2,
         "AutoBossReturnToStatueAfterEachRound": True,
         "AutoBossTimeout": 300,
     }
-    assert parsed["stygian"] == {"drawRecognitionResults": False}
     assert parsed["custom"] == {
         "timeout": 90,
         "onlyPickEliteDropsMode": "Closed",
@@ -231,7 +216,7 @@ def test_general_merges_into_every_scope_without_leaking_exclusive_fields():
     assert autofight.advanced_strategy_task_overrides(strategy, "custom") == {}
 
 
-def test_general_shared_fields_follow_applicability_and_specific_values_override():
+def test_general_shared_fields_follow_applicability_and_drop_legacy_duplicates():
     raw = json.dumps(
         [
             {
@@ -260,6 +245,7 @@ def test_general_shared_fields_follow_applicability_and_specific_values_override
     )
     strategy = autofight.parse_advanced_strategies(raw)[1]
     parsed = strategy["settings"]
+    assert set(parsed) == {"general"}
     assert set(parsed["general"]) == {
         "actionSchedulerByCd",
         "swimmingEnabled",
@@ -289,8 +275,8 @@ def test_general_shared_fields_follow_applicability_and_specific_values_override
     assert domain["actionSchedulerByCd"] == "通用CD"
     assert domain["swimmingEnabled"] is True
     assert domain["enableCombatTargeting"] is True
-    # 专属页同名值覆盖通用基线。
-    assert domain["lockLostWaitTime"] == 0.7
+    # 旧存档里专属页的重复项不再保留，也不会覆盖既有通用值。
+    assert domain["lockLostWaitTime"] == 0.4
     assert "guardianAvatar" not in domain
     assert "finishDetectConfig.fastCheckEnabled" not in domain
     assert "timeout" not in domain
@@ -309,7 +295,7 @@ def test_general_shared_fields_follow_applicability_and_specific_values_override
     assert boss["enableCombatTargeting"] is True
     assert boss["lockLostWaitTime"] == 0.4
     assert boss["finishDetectConfig.fastCheckEnabled"] is True
-    assert boss["guardianAvatar"] == "2"  # 首领专属覆盖通用 3
+    assert boss["guardianAvatar"] == "3"
     assert "timeout" not in boss
     assert "AutoBossTimeout" not in boss
 
@@ -324,7 +310,7 @@ def test_general_shared_fields_follow_applicability_and_specific_values_override
     assert custom["actionSchedulerByCd"] == "通用CD"
     assert custom["enableCombatTargeting"] is True
     assert custom["finishDetectConfig.fastCheckEnabled"] is True
-    assert custom["guardianAvatar"] == "4"  # 自定义组专属覆盖通用 3
+    assert custom["guardianAvatar"] == "3"
     assert "timeout" not in custom  # 通用里误填的 timeout 不得泄漏
     assert "kazuhaPickupEnabled" not in custom
 
@@ -343,10 +329,7 @@ def test_expanded_general_fields_are_projected_to_builtin_and_custom_carriers(tm
                             "guardianAvatar": "3",
                             "finishDetectConfig.fastCheckEnabled": True,
                         },
-                        "domain": {"lockLostWaitTime": 0.7},
-                        "boss": {"guardianAvatar": "2"},
                         "custom": {
-                            "guardianAvatar": "4",
                             "timeout": 100,
                             "kazuhaPickupEnabled": True,
                         },
@@ -376,7 +359,7 @@ def test_expanded_general_fields_are_projected_to_builtin_and_custom_carriers(tm
     fight = _read_json(config_path)["autoFightConfig"]
     assert fight["actionSchedulerByCd"] == "通用CD"
     assert fight["enableCombatTargeting"] is True
-    assert fight["lockLostWaitTime"] == 0.7
+    assert fight["lockLostWaitTime"] == 0.4
     assert fight["guardianAvatar"] == ""
     assert fight["finishDetectConfig"]["fastCheckEnabled"] is False
     assert "timeout" not in fight
@@ -385,7 +368,7 @@ def test_expanded_general_fields_are_projected_to_builtin_and_custom_carriers(tm
     )
     assert _read_json(config_path) == original
 
-    # 首领：通用结束调优/盾奶生效，但同名盾奶被首领专属值覆盖。
+    # 首领：通用结束调优/盾奶直接生效（专属页不再存重复项）。
     origin = one_dragon.snapshot_global_battle_config(tmp_path)
     touched = autofight.apply_advanced_strategy_globals(
         tmp_path, strategy, "boss", origin=origin
@@ -393,7 +376,7 @@ def test_expanded_general_fields_are_projected_to_builtin_and_custom_carriers(tm
     fight = _read_json(config_path)["autoFightConfig"]
     assert fight["enableCombatTargeting"] is True
     assert fight["lockLostWaitTime"] == 0.4
-    assert fight["guardianAvatar"] == "2"
+    assert fight["guardianAvatar"] == "3"
     assert fight["finishDetectConfig"]["fastCheckEnabled"] is True
     assert fight["finishDetectConfig"]["legacy"] == "keep"
     assert "timeout" not in fight
@@ -401,7 +384,7 @@ def test_expanded_general_fields_are_projected_to_builtin_and_custom_carriers(tm
         tmp_path, {leaf: origin[leaf] for leaf in touched}
     )
 
-    # 自定义组：通用多项共用字段同样归并进来，组级专属盾奶/拾取覆盖通用值。
+    # 自定义组：通用多项共用字段同样归并进来，专属页仅额外写拾取与超时。
     group = {
         "pathingConfig": {
             "enabled": True,
@@ -421,7 +404,7 @@ def test_expanded_general_fields_are_projected_to_builtin_and_custom_carriers(tm
     assert auto["lockLostWaitTime"] == 0.4
     assert auto["finishDetectConfig"]["fastCheckEnabled"] is True
     assert auto["finishDetectConfig"]["legacy"] == "keep"
-    assert auto["guardianAvatar"] == "4"
+    assert auto["guardianAvatar"] == "3"
     assert auto["timeout"] == 100
     assert auto["kazuhaPickupEnabled"] is True
     assert auto["strategyName"] == "原生策略"
@@ -523,7 +506,7 @@ def test_advanced_globals_write_only_explicit_fields_and_restore_exactly(tmp_pat
     )
     assert _read_json(config_path) == original
 
-    # 首领专属：结束检测调优 + 盾奶进入底稿；任务字段不写入全局配置。
+    # 首领适用的通用项：结束检测调优 + 盾奶进入底稿；任务字段不写入全局配置。
     origin = one_dragon.snapshot_global_battle_config(tmp_path)
     touched = autofight.apply_advanced_strategy_globals(
         tmp_path, strategy, "boss", origin=origin
@@ -532,7 +515,7 @@ def test_advanced_globals_write_only_explicit_fields_and_restore_exactly(tmp_pat
     assert fight["finishDetectConfig"]["fastCheckEnabled"] is True
     assert fight["finishDetectConfig"]["rotaryFactor"] == 6
     assert fight["finishDetectConfig"]["battleEndProgressBarColor"] == "#legacy"
-    assert fight["guardianAvatar"] == "2"
+    assert fight["guardianAvatar"] == "4"
     assert fight["enableCombatTargeting"] is True
     assert "AutoBossReviveRetryCount" not in fight
     assert "AutoBossTimeout" not in fight
@@ -1028,9 +1011,10 @@ def test_custom_segment_uses_its_selected_team_strategy_and_default_fallback(tmp
     boss_config = segments[1]["config"]["pathingConfig"]
     assert boss_config["autoFightEnabled"] is True
     assert boss_config["autoFightConfig"]["timeout"] == 180
-    # 首领方案的通用为空、无自定义组专属字段以外的值：不把首领任务字段写入组级。
+    # 首领方案：旧存档 leyline.guardianAvatar 已迁入通用，因此自定义组也继承该通用值；
+    # 首领任务字段仍不会写入组级。
     assert "AutoBossTimeout" not in boss_config["autoFightConfig"]
-    assert "guardianAvatar" not in boss_config["autoFightConfig"]
+    assert boss_config["autoFightConfig"]["guardianAvatar"] == "3"
 
     # 默认高级策略（无匹配队伍名时回落）有 custom.timeout=120，覆盖未指定队伍组的空值。
     fallback = segments[2]["config"]["pathingConfig"]
