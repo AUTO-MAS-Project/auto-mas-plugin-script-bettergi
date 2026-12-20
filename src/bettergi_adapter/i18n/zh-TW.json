@@ -583,5 +583,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "複製到目前任務",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "僅複製該策略中適用於目前任務且已明確設定的欄位；未設定的欄位保持目前值。複製後會啟用目前任務的對應設定開關。",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "此策略沒有適用於目前任務的已設定欄位。",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "已複製「{name}」的 {count} 項設定，並啟用目前設定。"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "已複製「{name}」的 {count} 項設定，並啟用目前設定。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "高級策略用於集中管理戰鬥的 AutoFight 高級設定。「預設高級策略」是高級策略清單首項的固定名稱，預設隊伍固定使用它；其他隊伍或任務未指定高級策略、或參照失效時也會回落到它。點擊「高級策略設定」可以編輯預設策略和各命名策略。",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "新建自訂配置組",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "新建自訂配置組失敗：後端未傳回配置組名稱。"
 }

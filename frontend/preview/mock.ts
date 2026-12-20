@@ -289,6 +289,7 @@ function flat<T extends object>(payload: T) {
 }
 
 const SEEN: string[] = []
+const PREVIEW_CREATED_GROUPS: string[] = []
 
 export function createPanel(): PluginPanelContext {
   const revision = ref(1)
@@ -299,6 +300,20 @@ export function createPanel(): PluginPanelContext {
     const clean = path.split('?')[0]
     if (method === 'POST') {
       revision.value += 1
+      if (clean.endsWith('/bettergi/script-group/create-blank')) {
+        const requested = String((payload as { name?: string } | undefined)?.name || '新建配置组')
+        const taken = new Set(['默认配置组', ...PREVIEW_CREATED_GROUPS])
+        let name = requested
+        if (taken.has(name)) {
+          const matched = /^(.*?)(\d+)$/.exec(name)
+          const prefix = matched ? matched[1] : name
+          let serial = matched ? Number(matched[2]) + 1 : 1
+          while (taken.has(`${prefix}${serial}`)) serial += 1
+          name = `${prefix}${serial}`
+        }
+        PREVIEW_CREATED_GROUPS.push(name)
+        return body({ name }) as never as T
+      }
       if (clean.endsWith('/bettergi/script-group/autofight')) {
         const settings = (payload as { settings?: Record<string, unknown> } | undefined)?.settings
         if (settings) {
@@ -313,7 +328,7 @@ export function createPanel(): PluginPanelContext {
     }
     if (clean.endsWith('/bettergi/strategies')) return body(STRATEGIES) as never as T
     if (clean.endsWith('/bettergi/js-scripts')) return body(SCRIPTS) as never as T
-    if (clean.endsWith('/bettergi/script-groups')) return body([{ value: '默认配置组', label: '默认配置组' }]) as never as T
+    if (clean.endsWith('/bettergi/script-groups')) return body([{ value: '默认配置组', label: '默认配置组' }, ...PREVIEW_CREATED_GROUPS.map(name => ({ value: name, label: name }))]) as never as T
     if (clean.endsWith('/bettergi/key-mouse-scripts')) return body([{ value: '每日委托.json', label: '每日委托.json' }]) as never as T
     if (clean.endsWith('/bettergi/auto-pathing-tree'))
       return body([{ name: '蒙德', dirs: [{ name: '宝箱', dirs: [], files: ['蒙德/宝箱/望风山地.json', '蒙德/宝箱/坠星山谷.json'] }], files: ['蒙德/每日委托.json'] }]) as never as T
@@ -381,8 +396,11 @@ export function createPanel(): PluginPanelContext {
       }) as never as T
     if (clean.includes('/bettergi/global-domain/settings')) return body({}) as never as T
     if (clean.includes('/bettergi/global-stygian/settings')) return body({}) as never as T
-    if (clean.includes('/bettergi/script-group/detail'))
+    if (clean.includes('/bettergi/script-group/detail')) {
+      const name = new URLSearchParams(path.split('?')[1] ?? '').get('name') ?? ''
+      if (PREVIEW_CREATED_GROUPS.includes(name)) return body({ name, projects: [] }) as never as T
       return body({ name: '默认配置组', projects: [{ name: 'AAA狗粮批发', folderName: 'AAA狗粮批发', type: 'Javascript', status: 'Enabled', schedule: 'Daily', runNum: 1 }] }) as never as T
+    }
     if (clean.includes('/bettergi/script-readme')) return body('脚本说明占位') as never as T
     if (clean.includes('/bettergi/script-settings-ui')) return body([]) as never as T
     if (clean.startsWith('/editor/user/')) return flat({ rootConfigured: true, gamePath: 'D:\\Genshin\\YuanShen.exe' }) as never as T

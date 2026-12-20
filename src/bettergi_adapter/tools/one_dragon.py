@@ -1508,6 +1508,17 @@ def _default_script_group_config() -> dict[str, Any]:
     }
 
 
+def make_blank_script_group(name: str) -> dict[str, Any]:
+    """构造一个不含任何项目的空配置组（供「新建自定义配置组」落盘）。"""
+
+    return {
+        "index": 0,
+        "name": name,
+        "config": _default_script_group_config(),
+        "projects": [],
+    }
+
+
 def _asset_parts(name: str) -> tuple[str, ...]:
     """解析队列中的资源引用，只接受安装目录内的相对文件名或子路径。"""
     if not isinstance(name, str) or not name:

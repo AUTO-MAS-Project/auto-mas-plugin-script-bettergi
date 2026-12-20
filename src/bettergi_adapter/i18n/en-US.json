@@ -583,5 +583,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "Copy to this task",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "Only fields explicitly set for this task in the strategy are copied; unset fields keep their current values. Copying enables the matching configuration switch for this task.",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "This strategy has no configured fields applicable to this task.",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "Copied {count} settings from “{name}” and enabled this configuration."
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "Copied {count} settings from “{name}” and enabled this configuration.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "Advanced strategies centralize AutoFight combat settings. “Default Advanced Strategy” is the fixed first entry used by the default team; other teams or tasks fall back to it when no strategy is selected or a reference is invalid. Open Advanced strategy settings to edit the default and named strategies.",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "New custom group",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "Could not create the custom group: the backend did not return a group name."
 }

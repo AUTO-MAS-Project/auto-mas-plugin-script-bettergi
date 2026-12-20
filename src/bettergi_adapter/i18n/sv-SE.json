@@ -583,5 +583,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "Kopiera till den här uppgiften",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "Endast fält som uttryckligen angetts för den här uppgiften i strategin kopieras; ej angivna fält behåller sina nuvarande värden. Kopieringen aktiverar motsvarande konfigurationsväxel för uppgiften.",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "Strategin har inga konfigurerade fält som gäller för den här uppgiften.",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "Kopierade {count} inställningar från ”{name}” och aktiverade den här konfigurationen."
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "Kopierade {count} inställningar från ”{name}” och aktiverade den här konfigurationen.",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "Avancerade strategier samlar AutoFight-inställningar för strid. ”Standard avancerad strategi” är den fasta första posten som standardteamet använder; andra team eller uppgifter faller tillbaka på den när ingen strategi valts eller en referens är ogiltig. Öppna Avancerade strategiinställningar för att redigera standard- och namngivna strategier.",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "Ny anpassad grupp",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "Det gick inte att skapa den anpassade gruppen: backend returnerade inget gruppnamn."
 }

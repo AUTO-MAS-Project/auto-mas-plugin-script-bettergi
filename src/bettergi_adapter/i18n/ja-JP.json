@@ -583,5 +583,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "このタスクにコピー",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "このタスクに適用され、明示的に設定されたフィールドのみコピーします。未設定のフィールドは現在の値を保持します。コピー後、このタスクの対応する設定スイッチが有効になります。",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "この戦略には、このタスクに適用される設定済みフィールドがありません。",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "「{name}」から {count} 件の設定をコピーし、この設定を有効にしました。"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "「{name}」から {count} 件の設定をコピーし、この設定を有効にしました。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "高級戦略は戦闘の AutoFight 高級設定をまとめて管理します。「デフォルト高級戦略」は一覧先頭の固定名で、デフォルトチームが常に使用します。他のチームやタスクで未指定または参照が無効な場合もこれに戻ります。「高級戦略設定」からデフォルトと各名前付き戦略を編集できます。",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "カスタム設定グループを新規作成",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "カスタム設定グループを作成できませんでした。バックエンドからグループ名が返されませんでした。"
 }

@@ -17,6 +17,7 @@
 """BetterGI 编辑业务入口：来源选择、Plan 同步与原生副本读写。"""
 
 import os
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -779,6 +780,53 @@ def read_auto_boss_catalog(script_id: str) -> tuple[str, list[dict[str, str]]]:
     from bettergi_adapter.tools import one_dragon
 
     return one_dragon.scan_auto_boss_catalog(root)
+
+
+def _next_blank_group_name(desired: str, used: set[str]) -> str:
+    """为空配置组选择未占用名称：原名可用则用它，否则递增末尾数字（无数字从 1 起）。"""
+
+    if desired not in used:
+        return desired
+    matched = re.match(r"^(.*?)(\d+)$", desired)
+    prefix = matched.group(1) if matched else desired
+    number = int(matched.group(2)) + 1 if matched else 1
+    while f"{prefix}{number}" in used:
+        number += 1
+    return f"{prefix}{number}"
+
+
+def create_blank_script_group(
+    script_id: str, user_id: str, *, name: str = "新建配置组"
+) -> dict[str, str]:
+    """在 owner 的配置组副本中新建空组，自动避让已有脚本、配置组和资源名。"""
+
+    script_config = _bettergi_script_config(script_id)
+    _bettergi_user_id(script_config, user_id)
+    root = _bettergi_root(script_config)
+    from bettergi_adapter.tools import one_dragon
+
+    owner = _config_owner(script_config, user_id)
+    desired = str(name or "").strip() or "新建配置组"
+    if not one_dragon.is_file_safe_script_group_name(desired):
+        raise ValueError("配置组名称包含非法字符")
+    used = set(one_dragon.list_script_groups(root))
+    used.update(
+        one_dragon.list_user_script_group_names(script_id, user_id, owner=owner)
+    )
+    used.update(name for name, _ in one_dragon.list_js_scripts(root))
+    keymouse = one_dragon.list_key_mouse_scripts(root)
+    used.update(keymouse)
+    used.update(Path(name).stem for name in keymouse)
+    chosen = _next_blank_group_name(desired, used)
+    one_dragon.write_user_script_group(
+        root,
+        script_id,
+        user_id,
+        chosen,
+        one_dragon.make_blank_script_group(chosen),
+        owner=owner,
+    )
+    return {"name": chosen}
 
 
 def save_script_group(

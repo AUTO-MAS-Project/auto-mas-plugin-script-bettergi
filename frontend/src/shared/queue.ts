@@ -92,3 +92,19 @@ export function pathingDisplayName(rel: string): string {
     .pop()
   return segment || String(rel || '')
 }
+
+/**
+ * 「新建自定义配置组」默认名称：原名空闲则直接用；被占用则追加递增后缀 1、2、3…
+ * taken 应同时包含配置组/脚本等目录候选与队列中的名称，避免生成后与已有资源混淆。
+ */
+export function nextBlankCustomGroupName(
+  taken: Iterable<string>,
+  base = '新建配置组'
+): string {
+  const used = new Set(Array.from(taken, name => String(name ?? '').trim()).filter(Boolean))
+  if (!used.has(base)) return base
+  for (let serial = 1; ; serial += 1) {
+    const candidate = `${base}${serial}`
+    if (!used.has(candidate)) return candidate
+  }
+}

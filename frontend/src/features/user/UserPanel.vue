@@ -2,6 +2,7 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import {
   HistoryOutlined,
+  QuestionCircleOutlined,
   ReloadOutlined,
   SettingOutlined,
   SwapOutlined,
@@ -861,10 +862,12 @@ function removeRows(rows: Entry[]) {
                 />
               </a-form-item>
             </a-col>
-            <a-col :xs="24" :md="12">
+            <a-col :xs="24" :md="12" class="bettergi-task-config-strong-column">
               <a-form-item v-if="masEnabled">
                 <template #label>
-                  <span class="bgi-form-label">{{ t('bettergiDailyRewardParty') }}</span>
+                  <span class="bgi-form-label">
+                    {{ t('bettergiDailyRewardParty') }}
+                  </span>
                 </template>
                 <a-input
                   v-model:value="dailyRewardPartyDraft"
@@ -896,7 +899,7 @@ function removeRows(rows: Entry[]) {
 
           <template v-if="masEnabled">
             <a-row :gutter="24">
-              <a-col :xs="24" :md="8">
+              <a-col :xs="24" :md="8" class="bettergi-task-config-strong-column">
                 <SettingInput
                   :editor="editor"
                   :field="{
@@ -910,7 +913,7 @@ function removeRows(rows: Entry[]) {
                   @change="updateOneDragon({ PartyName: $event })"
                 />
               </a-col>
-              <a-col :xs="24" :md="8">
+              <a-col :xs="24" :md="8" class="bettergi-task-config-strong-column">
                 <SettingsPicker
                   :editor="editor"
                   :field="{
@@ -928,8 +931,11 @@ function removeRows(rows: Entry[]) {
               <a-col :xs="24" :md="8">
                 <a-form-item>
                   <template #label>
-                    <span class="bgi-form-label">
-                      {{ t('bettergiTeamAdvancedStrategyColumn') }}
+                    <span class="bgi-form-label bettergi-task-config-strong-label">
+                      <span>{{ t('bettergiTeamAdvancedStrategyColumn') }}</span>
+                      <a-tooltip :title="t('bettergiAdvancedSettingsHelp')">
+                        <QuestionCircleOutlined class="bgi-help-icon" />
+                      </a-tooltip>
                     </span>
                   </template>
                   <a-button

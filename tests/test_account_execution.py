@@ -495,6 +495,51 @@ def test_group_editor_limits_fields_and_keeps_upstream_extensions(
     )
 
 
+def test_create_blank_script_group_is_unique_and_starts_with_empty_projects(
+    tmp_path, monkeypatch
+):
+    from bettergi_adapter import api_service
+
+    sid, uid = str(uuid4()), str(uuid4())
+    monkeypatch.setattr(api_service, "_bettergi_script_config", lambda sid: None)
+    monkeypatch.setattr(api_service, "_bettergi_user_id", lambda *args: uid)
+    monkeypatch.setattr(api_service, "_bettergi_root", lambda config: tmp_path)
+    monkeypatch.setattr(api_service, "_config_owner", lambda *args: uid)
+    native = tmp_path / "User" / "ScriptGroup"
+    native.mkdir(parents=True)
+    (native / "新建配置组.json").write_text(
+        '{"name":"原生同名配置组不可覆盖"}', encoding="utf-8"
+    )
+    (native / "新建配置组1.json").write_text(
+        '{"name":"原生编号1不可覆盖"}', encoding="utf-8"
+    )
+    one_dragon.write_user_script_group(
+        tmp_path,
+        sid,
+        uid,
+        "新建配置组2",
+        one_dragon.make_blank_script_group("新建配置组2"),
+        owner=uid,
+    )
+
+    first = api_service.create_blank_script_group(sid, uid, name="新建配置组")
+    assert first == {"name": "新建配置组3"}
+    target = one_dragon.per_owner_script_group_path(sid, uid, "新建配置组3")
+    group = json.loads(target.read_text(encoding="utf-8"))
+    assert group["name"] == "新建配置组3"
+    assert group["index"] == 0
+    assert group["projects"] == []
+    assert group["config"]["pathingConfig"]["enabled"] is True
+    assert json.loads((native / "新建配置组.json").read_text(encoding="utf-8")) == {
+        "name": "原生同名配置组不可覆盖"
+    }
+    assert "新建配置组3" in one_dragon.list_user_script_group_names(sid, uid, owner=uid)
+
+    second = api_service.create_blank_script_group(sid, uid, name="新建配置组3")
+    assert second == {"name": "新建配置组4"}
+    assert one_dragon.per_owner_script_group_path(sid, uid, "新建配置组4").is_file()
+
+
 def test_queue_assets_stay_within_their_own_directory(tmp_path, monkeypatch):
     sid, uid = str(uuid4()), str(uuid4())
     nested = tmp_path / "User" / "AutoPathing" / "routes" / "daily.json"

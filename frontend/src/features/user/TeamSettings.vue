@@ -4,7 +4,6 @@ import draggable from 'vuedraggable'
 import {
   CopyOutlined,
   DeleteOutlined,
-  DownOutlined,
   EditOutlined,
   FolderOpenOutlined,
   HolderOutlined,
@@ -533,7 +532,6 @@ const bossesInRegion = (region?: string): Option[] =>
                 <span class="bgi-team-strategy-label">
                   {{ strategyLabel(generalStrategyValue) }}
                 </span>
-                <DownOutlined class="bgi-team-strategy-arrow" />
               </button>
             </div>
             <div class="bgi-team-advanced" role="cell">
@@ -631,7 +629,6 @@ const bossesInRegion = (region?: string): Option[] =>
                     @click="openRowStrategyPicker(at)"
                   >
                     <span class="bgi-team-strategy-label">{{ strategyLabel(element.strategy) }}</span>
-                    <DownOutlined class="bgi-team-strategy-arrow" />
                   </button>
                 </div>
                 <div class="bgi-team-advanced" role="cell">
@@ -1010,26 +1007,21 @@ const bossesInRegion = (region?: string): Option[] =>
 }
 
 .bgi-team-strategy-button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
   width: 100%;
-  min-height: 32px;
-  padding: 4px 0;
+  min-width: 0;
   border: none;
-  border-radius: 0;
   background: transparent;
+  padding: 4px 0;
+  border-radius: 0;
   color: #000;
   font: inherit;
+  font-weight: 500;
   line-height: 1.5;
   text-align: left;
   cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.bgi-team-strategy-button:hover:not(:disabled) {
-  color: var(--ant-color-primary, #1677ff);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bgi-team-strategy-button:focus-visible {
@@ -1042,16 +1034,11 @@ const bossesInRegion = (region?: string): Option[] =>
 }
 
 .bgi-team-strategy-label {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.bgi-team-strategy-arrow {
-  flex: none;
-  color: var(--ant-color-text-tertiary);
-  font-size: 12px;
 }
 
 .bgi-team-note {

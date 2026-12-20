@@ -583,5 +583,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyAction": "复制到当前任务",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyHint": "仅复制该策略中适用于当前任务且已显式设置的字段；未设置的字段保持当前值。复制后会启用当前任务的对应配置开关。",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyEmpty": "该策略没有适用于当前任务的已设置字段。",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "已复制「{name}」的 {count} 项设置，并启用当前配置。"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "已复制「{name}」的 {count} 项设置，并启用当前配置。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "高级策略用于集中管理战斗的 AutoFight 高级设置。「默认高级策略」是高级策略列表首项的固定名称，默认队伍固定使用它；其他队伍或任务未指定高级策略、或引用失效时也会回落到它。点击“高级策略设置”可以编辑默认策略和各命名策略。",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "新建自定义配置组",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "新建自定义配置组失败：后端未返回配置组名称。"
 }
