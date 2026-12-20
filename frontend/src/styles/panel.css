@@ -988,3 +988,36 @@
     grid-template-columns: 1fr;
   }
 }
+/* 自定义组「地图追踪行走」页：与相邻 AutoFight 页共用面板表单栅格。 */
+.bettergi-walking-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bettergi-walking-group .bettergi-autofight-notice,
+.bettergi-walking-group .bettergi-walking-status {
+  margin-bottom: 0;
+}
+
+.bettergi-walking-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  align-items: center;
+}
+
+.bettergi-walking-group .bettergi-settings-fields {
+  padding: 0;
+}
+
+.bettergi-walking-section > .bettergi-autofight-option-body {
+  gap: 0;
+}
+
+.bettergi-walking-hint {
+  margin: 0 0 10px;
+  color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  font-size: 12px;
+  line-height: 1.65;
+}

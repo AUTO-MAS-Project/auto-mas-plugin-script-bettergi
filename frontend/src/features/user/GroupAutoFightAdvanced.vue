@@ -2,11 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
+import { useAutosaveDraft } from '../../shared/autosaveDraft'
 import {
   AUTOFIGHT_GROUP_FIELDS,
   autoFightOptionBlocks,
 } from '../../shared/autofightSchema'
-import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import type { UserActions } from './userActions'
 import SettingInput from './SettingInput.vue'
 import SettingsPicker from './SettingsPicker.vue'
@@ -24,6 +24,8 @@ const props = defineProps<{
   /** 队列行持有的原脚本/配置组名；多实例首次保存时用于解析来源，落盘仍按 name。 */
   sourceName?: string
   disabled?: boolean
+  /** 从其他页签切回时重读，拿到行走页刚保存的 enabled/队伍状态。 */
+  active?: boolean
 }>()
 
 const emit = defineEmits<{ saved: [] }>()
@@ -33,34 +35,7 @@ const AUTOSAVE_MS = 500
 const optionBlocks = computed(() => autoFightOptionBlocks(AUTOFIGHT_GROUP_FIELDS))
 const strategies = ref<Option[]>([])
 const strategyOpen = ref(false)
-const teamOpen = ref(false)
-const TEAM_NATIVE = '__bettergi_team_native__'
-const TEAM_INHERIT = '__bettergi_team_inherit__'
-const TEAM_KEEP = '__bettergi_team_keep__'
-const teamField: DragonSettingField = {
-  key: 'teamSelection',
-  label: '选择战斗队伍',
-  type: 'text',
-  help: '独立选队，与四项内置组的任务专用队伍同级：指定队伍压过顶部通用队伍；跟随通用在未设置通用队伍时不切换；旧组未设置时保持原生默认行为。路径追踪项目由原生执行器在路线开始前自动切队；JS／键鼠是否消费组级队伍配置取决于项目本身。',
-}
-const configuredTeams = computed(() => {
-  const raw = props.editor.values.value.OneDragon?.Teams
-  try {
-    const list = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (!Array.isArray(list)) return []
-    return list
-      .filter(
-        item =>
-          item && typeof item.name === 'string' && item.name && item.enabled !== false
-      )
-      .map(item => ({
-        name: String(item.name),
-        strategy: String(item.strategy ?? ''),
-      }))
-  } catch {
-    return []
-  }
-})
+
 const strategyLabel = computed(() => {
   const raw = String(data.value.strategyName ?? '')
   if (!raw) return strategies.value[0]?.label ?? ''
@@ -69,30 +44,6 @@ const strategyLabel = computed(() => {
 const strategyCurrent = computed(
   () => String(data.value.strategyName ?? '') || strategies.value[0]?.value || ''
 )
-const teamMode = computed(() => String(data.value.teamMode ?? 'native'))
-const teamName = computed(() => String(data.value.teamName ?? ''))
-const teamLabel = computed(() => {
-  if (teamMode.value === 'fixed') return teamName.value || '指定队伍'
-  if (teamMode.value === 'inherit') return '跟随通用战斗队伍'
-  if (teamMode.value === 'keep') return '不切换（保持当前队伍）'
-  return '未设置（沿用原生默认）'
-})
-const teamCurrent = computed(() => {
-  if (teamMode.value === 'fixed') return teamName.value
-  if (teamMode.value === 'inherit') return TEAM_INHERIT
-  if (teamMode.value === 'keep') return TEAM_KEEP
-  return TEAM_NATIVE
-})
-const teamOptions = computed<Option[]>(() => [
-  { value: TEAM_NATIVE, label: '未设置（沿用原生默认）' },
-  { value: TEAM_INHERIT, label: '跟随通用战斗队伍' },
-  { value: TEAM_KEEP, label: '不切换（保持当前队伍）' },
-  ...configuredTeams.value.map(team => ({
-    value: team.name,
-    label: team.name,
-  })),
-])
-
 async function loadStrategies() {
   try {
     const result = await props.editor.get<{ data: Option[] }>('strategies')
@@ -114,75 +65,42 @@ function chooseStrategy(value: string) {
   strategyOpen.value = false
 }
 
-function openTeamPicker() {
-  if (props.disabled) return
-  teamOpen.value = true
-}
-
-function chooseTeam(value: string) {
-  teamOpen.value = false
-  if (value === TEAM_INHERIT) update('teamMode', 'inherit')
-  else if (value === TEAM_KEEP) update('teamMode', 'keep')
-  else if (value === TEAM_NATIVE) update('teamMode', 'native')
-  else {
-    update('teamMode', 'fixed')
-    update('teamName', value)
-  }
-}
-
-const data = ref<Settings>({})
-const loading = ref(false)
-const saving = ref(false)
-const loadError = ref('')
-let revision = 0
-let savedRevision = 0
-let timer: ReturnType<typeof setTimeout> | undefined
-/** 仅暂存自上次读取/保存以来用户真正改过的字段，避免把整表再提交成显式操作。 */
-let pending: Settings = {}
-
-function clearTimer() {
-  if (timer) {
-    clearTimeout(timer)
-    timer = undefined
-  }
-}
-
-async function load() {
-  clearTimer()
-  loading.value = true
-  loadError.value = ''
-  revision = 0
-  savedRevision = 0
-  pending = {}
-  try {
+const autosave = useAutosaveDraft<Settings>({
+  delay: AUTOSAVE_MS,
+  disabled: () => !!props.disabled,
+  active: () => props.active !== false,
+  name: () => props.name,
+  sourceName: () => props.sourceName ?? '',
+  report: cause => props.editor.report(cause),
+  load: async (name, sourceName) => {
     const result = await props.editor.get<{ data: Settings }>(
       'script-group/autofight',
-      { name: props.name, sourceName: props.sourceName ?? '' }
+      { name, sourceName }
     )
-    data.value = result.data ?? {}
-  } catch (cause) {
-    loadError.value = String(cause)
-    props.editor.report(cause)
-  } finally {
-    loading.value = false
-  }
-}
-
-watch(() => props.name, () => void load(), { immediate: true })
-
-function schedule() {
-  clearTimer()
-  if (props.disabled) return
-  const name = props.name
-  timer = setTimeout(() => void saveNow(name), AUTOSAVE_MS)
-}
+    const raw = result.data ?? {}
+    const { owner, ...values } = raw
+    return { values, owner: String(owner ?? ''), raw }
+  },
+  save: async request => {
+    const result = await props.editor.post<{ data: Settings }>(
+      'script-group/autofight',
+      {
+        name: request.name,
+        sourceName: request.sourceName,
+        settings: request.settings,
+        owner: request.owner,
+      }
+    )
+    const raw = result.data ?? {}
+    const { owner, ...values } = raw
+    return { values, owner: String(owner ?? ''), raw }
+  },
+  onSaved: () => emit('saved'),
+})
+const { data, loading, saving, loadError, loaded, flush, discard } = autosave
 
 function update(key: string, value: Value) {
-  if (props.disabled) return
-  data.value = { ...data.value, [key]: value }
-  pending[key] = value
-  revision++
-  schedule()
+  autosave.update(key, value)
 }
 
 /** 把命名策略中适用于自定义配置组的字段写入组级 AutoFight；总开关一并开启。 */
@@ -190,43 +108,26 @@ function copyNamedStrategyToAdvanced(values: Record<string, Value>) {
   for (const [key, value] of Object.entries(values)) update(key, value)
 }
 
-async function saveNow(name = props.name) {
-  clearTimer()
-  if (props.disabled || revision <= savedRevision || saving.value) return
-  const sending = revision
-  const snapshot = { ...pending }
-  saving.value = true
-  let ok = false
-  try {
-    const result = await props.editor.post<{ data: Settings }>(
-      'script-group/autofight',
-      { name, sourceName: props.sourceName ?? '', settings: snapshot }
-    )
-    savedRevision = Math.max(savedRevision, sending)
-    const nextData = result.data ?? { ...data.value }
-    if (revision === sending) {
-      pending = {}
-      data.value = nextData
+const unregisterDraftGuard = props.editor.registerDraftGuard?.({
+  flush,
+  discard,
+})
+
+watch(
+  () => props.active !== false,
+  active => {
+    if (active) {
+      void autosave.activate()
     } else {
-      // 保存期间的新编辑继续留在 pending，不能被这次响应覆盖或丢弃。
-      for (const key of Object.keys(snapshot)) {
-        if (key in pending && Object.is(pending[key], snapshot[key])) delete pending[key]
-      }
-      data.value = { ...nextData, ...pending }
+      void autosave.deactivate()
     }
-    emit('saved')
-    ok = true
-  } catch (cause) {
-    props.editor.report(cause)
-  } finally {
-    saving.value = false
-    if (ok && revision > savedRevision) schedule()
-  }
-}
+  },
+  { immediate: true }
+)
 
 onBeforeUnmount(() => {
-  clearTimer()
-  if (revision > savedRevision) void saveNow()
+  unregisterDraftGuard?.()
+  void flush()
 })
 </script>
 
@@ -240,7 +141,7 @@ onBeforeUnmount(() => {
     />
     <a-spin :spinning="loading || saving" size="small">
       <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
-      <div v-else-if="!loading" class="bettergi-settings-fields">
+      <div v-else-if="loaded" class="bettergi-settings-fields">
         <TaskAdvancedStrategyCopy
           :editor="editor"
           :t="t"
@@ -259,14 +160,6 @@ onBeforeUnmount(() => {
               :key="field.key"
             >
               <template v-if="field.key === 'strategyName'">
-                <SettingsPicker
-                  :editor="editor"
-                  :field="teamField"
-                  :value="teamLabel"
-                  :disabled="disabled"
-                  @pick="openTeamPicker"
-                  @clear="update('teamMode', 'inherit')"
-                />
                 <SettingsPicker
                   :editor="editor"
                   :field="field"
@@ -333,14 +226,6 @@ onBeforeUnmount(() => {
       :options="strategies"
       :current="strategyCurrent"
       @select="chooseStrategy"
-    />
-    <StrategyPickerModal
-      v-model:open="teamOpen"
-      :t="t"
-      :title="t('选择战斗队伍')"
-      :options="teamOptions"
-      :current="teamCurrent"
-      @select="chooseTeam"
     />
   </div>
 </template>
