@@ -988,7 +988,6 @@
     grid-template-columns: 1fr;
   }
 }
-
 /* 自定义组「地图追踪行走」页：与相邻 AutoFight 页共用面板表单栅格。 */
 .bettergi-walking-group {
   display: flex;
