@@ -171,13 +171,18 @@ async def test_account_status_and_report_mode_roundtrip(tmp_path):
     config_manager.register_root(scripts, path)
     await scripts.activate()
     user = scripts[sid].users[uid]
+    # 程序化整包更新不是前端分步编辑：SDK dev5 在同一次 update 里按更新前的
+    # notify.enabled=False 计算子字段显隐；不关闭可见性过滤会把同一包内的
+    # push_log_mode 等账号通知字段当作禁用项跳过。显式 check_visibility=False
+    # 才是宿主文档为插件内部批量写配置提供的入口，也覆盖两版 SDK 的差异。
     await user.update(
         BetterGIUserConfig.model_validate(
             {
                 "info": {"remained_day": 2},
                 "notify": {"enabled": True, "push_log_mode": "逐条"},
             }
-        )
+        ),
+        check_visibility=False,
     )
     await config_manager.flush()
     config_manager.unregister_root(scripts)
