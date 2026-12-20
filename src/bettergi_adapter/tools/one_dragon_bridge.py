@@ -248,7 +248,6 @@ def build_execution_segments(
                 "config": autofight.materialize_group_team(group, general_party_name),
                 "projects": projects,
                 "scope": "custom",
-                "name": instance,
             }
         )
 

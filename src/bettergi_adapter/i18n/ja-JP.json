@@ -577,11 +577,5 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabLeyline": "地脈の花戦略設定",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedTabStygian": "危境戦略設定",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAppliesTo": "対象タスク",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "高級戦略設定",
-  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedAssignTaskHint": "保存すると、左側で選択した高級戦略がこのタスクのチーム行に適用されます。",
-  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportFromConfig": "チーム設定からインポート",
-  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportTip": "チーム設定からチームを選択し、保存するとチーム名・戦闘戦略・高級戦略が自動入力されます。",
-  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportConfirm": "保存してインポート",
-  "plugins.bettergi_adapter.panel.editor.bettergiTeamImportEmpty": "利用可能なチーム設定がありません",
-  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedFollow": "チーム設定に従う"
+  "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsButton": "高級戦略設定"
 }

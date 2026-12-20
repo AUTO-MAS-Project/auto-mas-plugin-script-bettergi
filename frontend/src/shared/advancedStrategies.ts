@@ -460,6 +460,4 @@ export type AdvancedStrategySavePayload = {
   strategies: AdvancedStrategy[]
   /** 与传入队伍表同下标：每支队伍保存后的高级策略名。 */
   assignments: string[]
-  /** 弹窗当前选中的策略；任务栏保存时作为该任务的高级策略选择。 */
-  selected: string
 }

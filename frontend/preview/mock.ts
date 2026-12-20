@@ -85,7 +85,7 @@ const TEAMS = JSON.stringify([
   {
     name: '好感队',
     strategy: '雷电将军-班尼特-行秋-香菱',
-    advancedStrategy: '速刷秘境',
+    advancedStrategy: '',
     note: '',
     enabled: true,
     scenes: { domain: [], leyline: [], boss: [{ region: '璃月', boss: '纯水精灵' }] },

@@ -412,7 +412,7 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
         == {
             "source": "independent",
             "target": "shared",
-            "fields": 15,  # 任务字段含高级战斗策略定义、任务级高级策略选择、默认高级策略与 AutoFightDefaults，随 owner 一起复制
+            "fields": 14,  # 任务字段含高级战斗策略定义、默认高级策略与 AutoFightDefaults，随 owner 一起复制
             "files": 1,
         }
     )

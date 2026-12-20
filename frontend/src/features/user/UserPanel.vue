@@ -43,9 +43,6 @@ import {
   normalizeAdvancedStrategies,
   type AdvancedStrategySavePayload,
 } from '../../shared/advancedStrategies'
-import {
-  normalizeTaskAdvancedAssignments,
-} from '../../shared/taskAdvancedStrategies'
 import { usePopupContainer } from '../../shared/popup'
 
 const pluginPopupContainer = usePopupContainer()
@@ -407,7 +404,7 @@ function confirmStrategy(value: string) {
   settings.update(field, value)
 }
 
-// ---- 顶部通用行的「高级策略设置」：只管理默认高级策略及队伍引用，不改任务专用选择 ----
+// ---- 顶部通用行的「高级策略设置」：管理默认高级策略定义及队伍引用 ----
 type ManagedAdvancedTeamRow = Record<string, unknown> & { advancedStrategy?: string }
 const advancedManageOpen = ref(false)
 const advancedManageSaving = ref(false)
@@ -452,10 +449,6 @@ async function saveManagedAdvanced(payload: AdvancedStrategySavePayload) {
         AdvancedStrategies: JSON.stringify(payload.strategies),
         Teams: JSON.stringify(nextTeams),
         DefaultAdvancedStrategy: DEFAULT_ADVANCED_STRATEGY_NAME,
-        TaskAdvancedStrategies: normalizeTaskAdvancedAssignments(
-          oneDragon.value.TaskAdvancedStrategies,
-          payload.strategies
-        ),
       })
       advancedManageOpen.value = false
     })
@@ -1039,7 +1032,6 @@ function removeRows(rows: Entry[]) {
         :strategies="advancedProfiles"
         :teams="advancedTeamRows"
         :target-index="-1"
-        mode="manage"
         :saving="advancedManageSaving"
         @save="saveManagedAdvanced"
       />
