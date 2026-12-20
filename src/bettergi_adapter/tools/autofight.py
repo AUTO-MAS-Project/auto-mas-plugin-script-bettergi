@@ -490,6 +490,382 @@ def _group_autofight_view(group: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ---- 队伍配置：命名高级战斗策略（真实 AutoFight 覆盖） ----
+#
+# 五个战斗高级入口没有一份共同的“任务设置”，它们写的是不同载体上的 AutoFight 字段：
+#   秘境/首领/危战 -> 全局 autoFightConfig；地脉花 -> 全局 + 自身 fightConfig；
+#   自定义配置组 -> 组级 pathingConfig.autoFightConfig。
+# 队伍高级策略只保存显式覆盖项，在运行时叠加到命中队伍所属的战斗阶段。
+
+ADVANCED_STRATEGY_DEFAULT_NAME = "默认高级策略"
+ADVANCED_STRATEGY_SCOPES = (
+    "general",
+    "domain",
+    "leyline",
+    "boss",
+    "stygian",
+    "custom",
+)
+ADVANCED_STRATEGY_UNIVERSAL_KEYS = ("actionSchedulerByCd", "swimmingEnabled")
+
+_ADVANCED_TARGETING_KEYS = (
+    "enableCombatTargeting",
+    "lockLostWaitTime",
+    "damageNumberRecognitionMode",
+    "targetingDetectionInterval",
+    "drawRecognitionResults",
+)
+_ADVANCED_GUARDIAN_KEYS = (
+    "guardianAvatar",
+    "guardianCombatSkip",
+    "guardianAvatarHold",
+    "burstEnabled",
+)
+_ADVANCED_PICKUP_KEYS = (
+    "pickDropsAfterFightEnabled",
+    "pickDropsAfterFightSeconds",
+    "kazuhaPickupEnabled",
+    "qinDoublePickUp",
+    "expBasedPickupEnabled",
+    "battleThresholdForLoot",
+    "onlyPickEliteDropsMode",
+    "kazuhaPartyName",
+)
+_ADVANCED_FINISH_KEYS = tuple(f"finishDetectConfig.{key}" for key in _FINISH_CONVERTERS)
+_ADVANCED_ALL_TASK_SCOPES = ("domain", "leyline", "boss", "stygian", "custom")
+_ADVANCED_TARGETING_SCOPES = ("domain", "boss", "stygian", "custom")
+_ADVANCED_GUARDIAN_SCOPES = ("boss", "leyline", "custom")
+_ADVANCED_FINISH_SCOPES = ("boss", "custom")
+ADVANCED_STRATEGY_GENERAL_APPLICABILITY: dict[str, tuple[str, ...]] = {
+    **{key: _ADVANCED_ALL_TASK_SCOPES for key in ADVANCED_STRATEGY_UNIVERSAL_KEYS},
+    **{key: _ADVANCED_TARGETING_SCOPES for key in _ADVANCED_TARGETING_KEYS},
+    **{key: _ADVANCED_GUARDIAN_SCOPES for key in _ADVANCED_GUARDIAN_KEYS},
+    **{key: _ADVANCED_FINISH_SCOPES for key in _ADVANCED_FINISH_KEYS},
+}
+ADVANCED_STRATEGY_GENERAL_KEYS = tuple(ADVANCED_STRATEGY_GENERAL_APPLICABILITY)
+_ADVANCED_SCOPE_RAW_KEYS: dict[str, frozenset[str]] = {
+    # 多项共用字段只归并保存在 general；专属作用域仅保留超出通用归并的字段。
+    "domain": frozenset(),
+    "leyline": frozenset(),
+    "boss": frozenset(),
+    "stygian": frozenset(),
+    "custom": frozenset(
+        (
+            "fightFinishDetectEnabled",
+            *_ADVANCED_PICKUP_KEYS,
+            "timeout",
+        )
+    ),
+}
+_ADVANCED_TASK_CONVERTERS: dict[str, Callable[[Any], Any]] = {
+    "AutoBossReviveRetryCount": _as_int(0),
+    "AutoBossReturnToStatueAfterEachRound": _as_bool(),
+    "AutoBossTimeout": _as_int(1),
+    "LeyLineTimeout": _as_int(0),
+}
+ADVANCED_STRATEGY_TASK_KEYS: dict[str, dict[str, str]] = {
+    "boss": {
+        "AutoBossReviveRetryCount": "rviveRetryCount",
+        "AutoBossReturnToStatueAfterEachRound": "returnToStatueAfterEachRound",
+        "AutoBossTimeout": "timeout",
+    },
+    "leyline": {"LeyLineTimeout": "timeout"},
+}
+ADVANCED_STRATEGY_TASK_KEYS_BY_SCOPE: dict[str, frozenset[str]] = {
+    scope: frozenset(mapping) for scope, mapping in ADVANCED_STRATEGY_TASK_KEYS.items()
+}
+
+
+def _advanced_raw_converters() -> dict[str, Callable[[Any], Any]]:
+    return {
+        **_group_converters(),
+        **_ADVANCED_TASK_CONVERTERS,
+    }
+
+
+def _sanitize_advanced_settings(raw: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return {}
+    converters = _advanced_raw_converters()
+    general_allowed = frozenset(ADVANCED_STRATEGY_GENERAL_KEYS)
+    general: dict[str, Any] = {}
+    incoming_general = raw.get("general")
+    if isinstance(incoming_general, dict):
+        for key, value in incoming_general.items():
+            if key not in general_allowed or key not in converters:
+                continue
+            try:
+                general[key] = converters[key](value)
+            except (TypeError, ValueError) as error:
+                logger.warning(f"高级策略 general.{key} 值无效，已忽略: {error}")
+    specific_out: dict[str, dict[str, Any]] = {}
+    for scope in ADVANCED_STRATEGY_SCOPES:
+        if scope == "general":
+            continue
+        incoming = raw.get(scope)
+        if not isinstance(incoming, dict):
+            continue
+        allowed = _ADVANCED_SCOPE_RAW_KEYS.get(scope, frozenset()) | (
+            ADVANCED_STRATEGY_TASK_KEYS_BY_SCOPE.get(scope, frozenset())
+        )
+        clean: dict[str, Any] = {}
+        for key, value in incoming.items():
+            converter = converters.get(key)
+            if converter is not None:
+                # 旧存档的多项共用值原先分散在各专属作用域；迁移到通用基线，
+                # 已有通用值优先，其余按固定作用域顺序取第一个有效值。
+                applicable = ADVANCED_STRATEGY_GENERAL_APPLICABILITY.get(key)
+                if applicable and scope in applicable and key not in general:
+                    try:
+                        general[key] = converter(value)
+                    except (TypeError, ValueError) as error:
+                        logger.warning(
+                            f"高级策略旧字段 {scope}.{key} 值无效，已忽略: {error}"
+                        )
+                if key in allowed:
+                    try:
+                        clean[key] = converter(value)
+                    except (TypeError, ValueError) as error:
+                        logger.warning(
+                            f"高级策略 {scope}.{key} 值无效，已忽略: {error}"
+                        )
+            elif key in allowed:
+                logger.warning(f"高级策略 {scope}.{key} 不支持，已忽略")
+        if clean:
+            specific_out[scope] = clean
+    out: dict[str, dict[str, Any]] = {}
+    if general:
+        out["general"] = general
+    for scope in ADVANCED_STRATEGY_SCOPES:
+        if scope != "general" and scope in specific_out:
+            out[scope] = specific_out[scope]
+    return out
+
+
+def parse_advanced_strategies(raw: Any) -> list[dict[str, Any]]:
+    """解析 ``OneDragon.AdvancedStrategies``，始终返回含默认策略的列表。
+
+    只接受战斗高级字段目录中的键，避免旧任务配置或损坏数据进入运行时投影。
+    """
+
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw) if raw.strip() else []
+        except json.JSONDecodeError:
+            logger.warning(
+                "队伍高级策略 AdvancedStrategies 不是合法 JSON，已回退默认策略"
+            )
+            raw = []
+    entries = raw if isinstance(raw, list) else []
+    default: dict[str, Any] | None = None
+    custom: list[dict[str, Any]] = []
+    seen: set[str] = {ADVANCED_STRATEGY_DEFAULT_NAME}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            continue
+        if name == ADVANCED_STRATEGY_DEFAULT_NAME:
+            if default is None:
+                default = _sanitize_advanced_settings(entry.get("settings"))
+            continue
+        if name in seen:
+            continue
+        seen.add(name)
+        custom.append(
+            {
+                "name": name,
+                "settings": _sanitize_advanced_settings(entry.get("settings")),
+            }
+        )
+    return [
+        {
+            "name": ADVANCED_STRATEGY_DEFAULT_NAME,
+            "settings": default if default is not None else {},
+        },
+        *custom,
+    ]
+
+
+def find_advanced_strategy(
+    strategies: list[dict[str, Any]], name: Any
+) -> dict[str, Any]:
+    """按名字查策略；空值、失效引用与未知名称统一回落到默认高级策略。"""
+
+    wanted = str(name or "").strip()
+    if wanted:
+        for strategy in strategies:
+            if strategy.get("name") == wanted:
+                return strategy
+    for strategy in strategies:
+        if strategy.get("name") == ADVANCED_STRATEGY_DEFAULT_NAME:
+            return strategy
+    return {"name": ADVANCED_STRATEGY_DEFAULT_NAME, "settings": {}}
+
+
+def advanced_strategy_raw_values(
+    strategy: dict[str, Any], scope: str
+) -> dict[str, Any]:
+    """得到某作用域的有效 AutoFight 覆盖：适用的通用项 + 该作用域专属项。
+
+    通用项只向自己标注适用的任务投影；专属页同名键随后覆盖为仅该任务使用的值。
+    """
+
+    if scope not in ("domain", "leyline", "boss", "stygian", "custom"):
+        return {}
+    settings = strategy.get("settings")
+    if not isinstance(settings, dict):
+        return {}
+    result: dict[str, Any] = {}
+    general = settings.get("general")
+    if isinstance(general, dict):
+        for key, value in general.items():
+            applicable = ADVANCED_STRATEGY_GENERAL_APPLICABILITY.get(key)
+            if applicable and scope in applicable:
+                result[key] = copy.deepcopy(value)
+    specific = settings.get(scope)
+    allowed = _ADVANCED_SCOPE_RAW_KEYS.get(scope, frozenset())
+    if isinstance(specific, dict):
+        for key, value in specific.items():
+            if key in allowed:
+                result[key] = copy.deepcopy(value)
+    return result
+
+
+def advanced_strategy_task_overrides(
+    strategy: dict[str, Any], scope: str
+) -> dict[str, Any]:
+    """首领/地脉花专属页里属于本次 Plan 步骤的任务字段 → main.js 读取的键。"""
+
+    mapping = ADVANCED_STRATEGY_TASK_KEYS.get(scope)
+    settings = strategy.get("settings") if isinstance(strategy, dict) else None
+    specific = settings.get(scope) if isinstance(settings, dict) else None
+    if not mapping or not isinstance(specific, dict):
+        return {}
+    converters = _ADVANCED_TASK_CONVERTERS
+    out: dict[str, Any] = {}
+    for raw_key, plan_key in mapping.items():
+        if raw_key not in specific:
+            continue
+        try:
+            out[plan_key] = converters[raw_key](specific[raw_key])
+        except (TypeError, ValueError) as error:
+            logger.warning(f"高级策略 {scope}.{raw_key} 值无效，已忽略: {error}")
+    return out
+
+
+def apply_advanced_strategy_globals(
+    root: Path,
+    strategy: dict[str, Any],
+    scope: str,
+    *,
+    origin: dict[tuple[str, ...], tuple[bool, Any]] | None = None,
+) -> set[tuple[str, ...]]:
+    """把队伍高级策略的内置战斗 AutoFight 覆盖写入原生全局/地脉花载体。
+
+    只写策略中显式出现的字段，返回本次实际改写的叶子集合。``origin`` 是全局配置的
+    原始快照（与共享默认共用）；未登记的叶子会把写入前的值登记进去，供本批次结束
+    精确还原。调用顺序：先共享默认，再队伍高级策略，因此队伍策略优先。
+    """
+
+    if scope not in ("domain", "leyline", "boss", "stygian"):
+        return set()
+    values = advanced_strategy_raw_values(strategy, scope)
+    if not values:
+        return set()
+    from . import one_dragon
+
+    converters = _advanced_raw_converters()
+    normalized: dict[str, Any] = {}
+    for key, value in values.items():
+        converter = converters.get(key)
+        if converter is None:
+            continue
+        try:
+            normalized[key] = converter(value)
+        except (TypeError, ValueError) as error:
+            logger.warning(f"高级策略 {scope}.{key} 值无效，已忽略: {error}")
+    if not normalized:
+        return set()
+
+    touched: set[tuple[str, ...]] = set()
+    with one_dragon.GLOBAL_CONFIG_LOCK:
+        config_path = one_dragon._global_config_path(root)
+        config = one_dragon.read_file(config_path)
+        if not isinstance(config, dict):
+            config = {}
+        changed = False
+
+        def apply_leaf(leaf: tuple[str, ...], value: Any) -> None:
+            nonlocal changed
+            existed, current = _leaf_state(config, leaf)
+            if existed and current == value:
+                return
+            if origin is not None and leaf not in origin:
+                origin[leaf] = (existed, current if existed else None)
+            if _set_path(config, leaf, value):
+                touched.add(leaf)
+                changed = True
+
+        for key, value in normalized.items():
+            if key.startswith("finishDetectConfig."):
+                finish_key = key.split(".", 1)[1]
+                if finish_key in _FINISH_CONVERTERS:
+                    apply_leaf(
+                        ("autoFightConfig", "finishDetectConfig", finish_key), value
+                    )
+            elif key in _SHARED_GLOBAL_KEYS:
+                apply_leaf(("autoFightConfig", key), value)
+
+        # 地脉花正常使用自己的 fightConfig；通用项与盾奶四项同时写自身载体。
+        if scope == "leyline":
+            for key, value in normalized.items():
+                if key in _SHARED_LEYLINE_KEYS:
+                    apply_leaf(("autoLeyLineOutcropConfig", "fightConfig", key), value)
+        if changed:
+            one_dragon.write_file(config_path, config)
+    return touched
+
+
+def apply_advanced_strategy_to_group(config: Any, strategy: dict[str, Any]) -> Any:
+    """把通用归并项 + 自定义组专属项写入运行时组级 AutoFight 配置副本。
+
+    返回新的 config（不修改 owner 对象）。只有确有可写覆盖项时才打开组级
+    AutoFight / pathing 开关；否则保留原组配置，不影响只靠其他项目运行的自定义组。
+    """
+
+    values = advanced_strategy_raw_values(strategy, "custom")
+    if not values:
+        return config
+    result = copy.deepcopy(config) if isinstance(config, dict) else {}
+    pathing = result.setdefault("pathingConfig", {})
+    if not isinstance(pathing, dict):
+        pathing = {}
+        result["pathingConfig"] = pathing
+    raw = pathing.setdefault("autoFightConfig", {})
+    if not isinstance(raw, dict):
+        raw = {}
+        pathing["autoFightConfig"] = raw
+    converters = _advanced_raw_converters()
+    written = False
+    for key, value in values.items():
+        converter = converters.get(key)
+        if converter is None:
+            continue
+        try:
+            converted = converter(value)
+        except (TypeError, ValueError) as error:
+            logger.warning(f"高级策略 custom.{key} 值无效，已忽略: {error}")
+            continue
+        _set_path(raw, tuple(key.split(".")), converted)
+        written = True
+    if written:
+        pathing["enabled"] = True
+        pathing["autoFightEnabled"] = True
+    return result
+
+
 # ---- 自定义配置组独立选队：适配层三态 + 旧组原生配置兼容 ----
 #
 # 模式保存在 owner 配置组顶层的 ``masTeamSelection``（不进原生 PathingPartyConfig，

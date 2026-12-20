@@ -285,6 +285,25 @@ class BetterGIScriptGroupSaveIn(BaseModel):
     )
 
 
+class BetterGIScriptGroupCreateBlankIn(BaseModel):
+    """新建空自定义配置组请求。"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="所属账号ID")
+    name: str = Field(
+        default="新建配置组",
+        description="期望的配置组名称；被占用时后端递增末尾数字",
+    )
+
+
+class BetterGIScriptGroupCreateBlankOut(OutBase):
+    """新建空自定义配置组结果。"""
+
+    data: Dict[str, Any] = Field(
+        default_factory=dict, description="实际创建的配置组信息（含 name）"
+    )
+
+
 class BetterGIScriptSettingsUiOut(OutBase):
     """BetterGI 某 JsScript 脚本目录 settings.json 的 UI 定义（双击项目设置弹窗渲染用）"""
 
@@ -1674,6 +1693,46 @@ async def get_bettergi_auto_boss_catalog_api(
             message=f"{type(e).__name__}: {str(e)}",
             data=[],
             source=None,
+        )
+
+
+@router.post(
+    "/bettergi/script-group/create-blank",
+    tags=["BetterGI"],
+    summary="新建空白的账号自定义配置组",
+    response_model=BetterGIScriptGroupCreateBlankOut,
+    status_code=200,
+    operation_id="create_bettergi_blank_script_group_api",
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def create_bettergi_blank_script_group_api(
+    req: BetterGIScriptGroupCreateBlankIn = Body(...),
+) -> BetterGIScriptGroupCreateBlankOut:
+    """在账号副本目录创建 projects 为空的自定义配置组，自动避让已有名称。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        result = bettergi_api.create_blank_script_group(
+            req.scriptId, req.userId, name=req.name
+        )
+        return BetterGIScriptGroupCreateBlankOut(
+            code=200,
+            status="success",
+            message=f"已新建空白自定义配置组 {result['name']}",
+            data=result,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"create_bettergi_blank_script_group_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIScriptGroupCreateBlankOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data={},
         )
 
 

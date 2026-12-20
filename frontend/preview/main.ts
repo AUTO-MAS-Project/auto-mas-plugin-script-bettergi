@@ -54,6 +54,7 @@ createApp({ render: () => h(UserPanel, { panel: createPanel() }) })
  * - settings（默认）：选中「自动秘境」行，让右侧设置面板露出周表
  * - add：打开「添加配置组」弹窗
  * - team：打开第一支队伍的编辑弹窗
+ * - advanced：打开队伍配置的高级策略弹窗（选中带自定义项的「速刷秘境」）
  * - projects：滚到「配置组」区（项目编辑器）
  */
 const scene = new URLSearchParams(location.search).get('scene') ?? 'settings'
@@ -107,6 +108,12 @@ async function runScene() {
       clickTab(scene === 'team-boss' ? '自动首领讨伐' : '自动地脉花')
       await wait(600)
     }
+  } else if (scene === 'advanced' || scene === 'advanced-default') {
+    const buttons = document.querySelectorAll('.bgi-team-advanced-button')
+    const button = (scene === 'advanced' ? buttons[1] : buttons[0]) as HTMLElement | undefined
+    button?.scrollIntoView({ block: 'center' })
+    button?.click()
+    await wait(700)
   } else if (scene === 'leyline' || scene === 'leyline-daily') {
     clickRow('自动地脉花')
     await wait(800)

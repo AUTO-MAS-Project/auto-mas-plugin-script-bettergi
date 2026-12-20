@@ -2,8 +2,8 @@ import {
   BUILTIN_GROUP_SETTING_SECTIONS,
   type DragonSettingField,
   type DragonSettingSection,
-} from './groupSettingsSchema'
-export { autoFightOptionBlocks } from './autofightGroups'
+} from './groupSettingsSchema.ts'
+export { autoFightOptionBlocks } from './autofightGroups.ts'
 export type { AutoFightOptionBlock } from './autofightGroups'
 
 /**

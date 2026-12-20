@@ -123,6 +123,11 @@ class ShareableTaskFields(ConfigGroup):
     子类里，绝不进入共享配置。
     """
 
+    AdvancedStrategies: JsonListString = Field(
+        default_factory=lambda: "[]",
+        description='队伍配置的高级战斗策略定义：JSON 数组字符串，元素为 {"name": str, "settings": {"general"|"domain"|"leyline"|"boss"|"stygian"|"custom": {AutoFight字段: 显式覆盖值}}}。第一项为受保护的「默认高级策略」；general 汇集五项共用或多项共用的 AutoFight 字段，仅向各自标注适用的任务投影；其余作用域只保留超出通用归并的任务专用字段，不再重复通用项；未出现的字段继承原任务/配置组设置。',
+    )
+
     AutoBossStrategyName: str = Field(
         default_factory=lambda: "",
         description="战斗策略（对应 BetterGI 一条龙的 AutoBossStrategyName，留空不覆盖） 默认「根据队伍自动选择」为 BetterGI 内置策略名",
@@ -145,7 +150,7 @@ class ShareableTaskFields(ConfigGroup):
 
     DefaultAdvancedStrategy: str = Field(
         default_factory=lambda: "默认高级策略",
-        description="队伍配置默认项的高级策略（预留文本；不参与运行时策略解析）",
+        description="队伍配置默认项使用的固定高级策略名称，恒为「默认高级策略」；具体 AutoFight 覆盖项存于 AdvancedStrategies",
     )
 
     Groups: list[str] = Field(
@@ -189,7 +194,7 @@ class ShareableTaskFields(ConfigGroup):
 
     Teams: JsonListString = Field(
         default_factory=lambda: "[]",
-        description='队伍配置表：JSON 数组字符串，数组顺序即界面展示顺序（可拖拽重排），元素为 {"name": str,            # 队伍名称（游戏内队伍名） "strategy": str,        # 战斗策略名（留空 = 跟随通用策略 AutoBossStrategyName） "advancedStrategy": str, # 预留高级策略文本 "scenes": {             # 战斗场景（可跨标签页任意叠加，空则本行不参与匹配） "domain": [{"region": str, "domain": str, "reward": str}],   # 秘境：地区/秘境名/奖励档 "leyline": [{"country": str, "type": str}],                  # 地脉花：地区/地脉类型 "boss": [{"region": str, "boss": str}]},                     # 首领讨伐：地区/首领名 "note": str,            # 备注 "enabled": bool}        # 启用状态 默认「通用队伍」固定首行不落本字段（名称/策略直绑 PartyName / AutoBossStrategyName，高级策略直绑 DefaultAdvancedStrategy）。 运行期由 team_resolver 按 L1 精确匹配 + 随机选取，写入 Plan 步骤的 masTeamOverride / masStrategyOverride（最高优先级，压过每周行与步骤级字段）。',
+        description='队伍配置表：JSON 数组字符串，数组顺序即界面展示顺序（可拖拽重排），元素为 {"name": str,            # 队伍名称（游戏内队伍名） "strategy": str,        # 战斗策略名（留空 = 跟随通用策略 AutoBossStrategyName） "advancedStrategy": str, # 高级战斗策略名称，引用 AdvancedStrategies；留空或失效时回落「默认高级策略」 "scenes": {             # 战斗场景（可跨标签页任意叠加，空则本行不参与匹配） "domain": [{"region": str, "domain": str, "reward": str}],   # 秘境：地区/秘境名/奖励档 "leyline": [{"country": str, "type": str}],                  # 地脉花：地区/地脉类型 "boss": [{"region": str, "boss": str}]},                     # 首领讨伐：地区/首领名 "note": str,            # 备注 "enabled": bool}        # 启用状态 默认「通用队伍」固定首行不落本字段（名称/策略直绑 PartyName / AutoBossStrategyName，高级策略固定为 DefaultAdvancedStrategy）。 运行期由 team_resolver 按 L1 精确匹配 + 随机选取，写入 Plan 步骤的 masTeamOverride / masStrategyOverride（最高优先级，压过每周行与步骤级字段）；命中的队伍所选 AdvancedStrategies 再投影为战斗步骤/自定义配置组的 AutoFight 高级覆盖。',
     )
 
     UseExecutionLayer: bool = Field(

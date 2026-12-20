@@ -6,6 +6,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
+  FileAddOutlined,
   HolderOutlined,
   PlusOutlined,
   SaveOutlined,
@@ -36,6 +37,7 @@ const rows = computed({
 })
 
 const movable = computed(() => !props.disabled && props.queue.editable.value)
+const creatingBlank = ref(false)
 
 /** 多选集合按行实例 uid 记录：同名多实例互不干扰。 */
 const markedUids = ref<Set<number>>(new Set())
@@ -100,6 +102,21 @@ function remove(row: Entry) {
   emit('remove', row)
 }
 
+function rename(row: Entry) {
+  if (!movable.value) return
+  emit('rename', row)
+}
+
+async function createBlank() {
+  if (!movable.value || creatingBlank.value) return
+  creatingBlank.value = true
+  try {
+    await props.queue.createBlankCustomGroup()
+  } finally {
+    creatingBlank.value = false
+  }
+}
+
 function removeMarked() {
   if (!movable.value || !markedRows.value.length) return
   emit('removeMany', markedRows.value)
@@ -113,6 +130,15 @@ function removeMarked() {
         <a-button type="primary" ghost size="small" :disabled="!movable" @click="emit('add')">
           <template #icon><PlusOutlined /></template>
           {{ t('bettergiAddToDragon') }}
+        </a-button>
+        <a-button
+          size="small"
+          :loading="creatingBlank"
+          :disabled="!movable"
+          @click="createBlank"
+        >
+          <template #icon><FileAddOutlined /></template>
+          {{ t('bettergiNewCustomGroup') }}
         </a-button>
         <ConfirmActionButton
           size="small"
@@ -173,6 +199,7 @@ function removeMarked() {
             'group-row-disabled': !movable,
           }"
           @click="pick(element, index, $event)"
+          @dblclick="rename(element)"
           @contextmenu.prevent="remove(element)"
         >
           <div class="group-row-drag-area">
@@ -185,7 +212,7 @@ function removeMarked() {
             </span>
           </div>
 
-          <span v-if="movable" class="group-row-actions" @click.stop>
+          <span v-if="movable" class="group-row-actions" @click.stop @dblclick.stop>
             <a-tooltip :title="t('bettergiDuplicateAsNew')">
               <a-button
                 size="small"
@@ -219,6 +246,18 @@ function removeMarked() {
                 <template #icon><CopyOutlined /></template>
               </a-button>
             </a-tooltip>
+            <a-tooltip :title="t('bettergiRemoveFromDragonTitle')">
+              <a-button
+                size="small"
+                type="text"
+                danger
+                class="group-row-action-btn group-row-action-btn--danger"
+                :aria-label="t('bettergiRemoveFromDragonTitle')"
+                @click.stop="remove(element)"
+              >
+                <template #icon><DeleteOutlined /></template>
+              </a-button>
+            </a-tooltip>
           </span>
 
           <div
@@ -227,6 +266,7 @@ function removeMarked() {
             role="switch"
             :aria-checked="queue.enabled(element)"
             @click.stop="queue.toggle(element)"
+            @dblclick.stop
           >
             <span class="config-group-item-dot"></span>
           </div>
@@ -362,6 +402,10 @@ function removeMarked() {
 
 .group-row-action-btn:hover {
   color: var(--ant-color-primary);
+}
+
+.group-row-action-btn--danger:hover {
+  color: var(--ant-color-error, #ff4d4f);
 }
 
 .group-row-capsule {

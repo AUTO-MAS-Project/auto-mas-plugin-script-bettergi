@@ -2,6 +2,7 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import {
   HistoryOutlined,
+  QuestionCircleOutlined,
   ReloadOutlined,
   SettingOutlined,
   SwapOutlined,
@@ -33,9 +34,16 @@ import SettingInput from './SettingInput.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import StrategyPickerModal from './StrategyPickerModal.vue'
 import TeamSettings from './TeamSettings.vue'
+import TeamAdvancedStrategyModal from './TeamAdvancedStrategyModal.vue'
 import { useGroupSettings } from './useGroupSettings'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import { builtinGroupSettingSections } from '../../shared/autofightSchema'
+import {
+  DEFAULT_ADVANCED_STRATEGY_NAME,
+  effectiveAdvancedStrategyName,
+  normalizeAdvancedStrategies,
+  type AdvancedStrategySavePayload,
+} from '../../shared/advancedStrategies'
 import { usePopupContainer } from '../../shared/popup'
 
 const pluginPopupContainer = usePopupContainer()
@@ -395,6 +403,59 @@ function confirmStrategy(value: string) {
     return
   }
   settings.update(field, value)
+}
+
+// ---- 顶部通用行的「高级策略设置」：管理默认高级策略定义及队伍引用 ----
+type ManagedAdvancedTeamRow = Record<string, unknown> & { advancedStrategy?: string }
+const advancedManageOpen = ref(false)
+const advancedManageSaving = ref(false)
+const advancedTeamRows = computed<ManagedAdvancedTeamRow[]>(() => {
+  const raw = oneDragon.value.Teams
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item): item is ManagedAdvancedTeamRow =>
+            !!item && typeof item === 'object' && !Array.isArray(item)
+        )
+      : []
+  } catch {
+    return []
+  }
+})
+const advancedProfiles = computed(() =>
+  normalizeAdvancedStrategies(
+    oneDragon.value.AdvancedStrategies,
+    advancedTeamRows.value.map(row => row.advancedStrategy)
+  )
+)
+function openAdvancedManage() {
+  if (disabled.value) return
+  advancedManageOpen.value = true
+}
+
+async function saveManagedAdvanced(payload: AdvancedStrategySavePayload) {
+  if (advancedManageSaving.value) return
+  advancedManageSaving.value = true
+  try {
+    await runOperation(async () => {
+      const nextTeams = advancedTeamRows.value.map((row, index) => ({
+        ...row,
+        advancedStrategy: effectiveAdvancedStrategyName(
+          payload.assignments[index],
+          payload.strategies
+        ),
+      }))
+      await saveTaskFields(editor, {
+        AdvancedStrategies: JSON.stringify(payload.strategies),
+        Teams: JSON.stringify(nextTeams),
+        DefaultAdvancedStrategy: DEFAULT_ADVANCED_STRATEGY_NAME,
+      })
+      advancedManageOpen.value = false
+    })
+  } finally {
+    advancedManageSaving.value = false
+  }
 }
 
 /** 基本信息里的账号/密码字段（BasicInfoBlock 的 extra-fields 契约）。 */
@@ -801,10 +862,12 @@ function removeRows(rows: Entry[]) {
                 />
               </a-form-item>
             </a-col>
-            <a-col :xs="24" :md="12">
+            <a-col :xs="24" :md="12" class="bettergi-task-config-strong-column">
               <a-form-item v-if="masEnabled">
                 <template #label>
-                  <span class="bgi-form-label">{{ t('bettergiDailyRewardParty') }}</span>
+                  <span class="bgi-form-label">
+                    {{ t('bettergiDailyRewardParty') }}
+                  </span>
                 </template>
                 <a-input
                   v-model:value="dailyRewardPartyDraft"
@@ -836,7 +899,7 @@ function removeRows(rows: Entry[]) {
 
           <template v-if="masEnabled">
             <a-row :gutter="24">
-              <a-col :xs="24" :md="12">
+              <a-col :xs="24" :md="8" class="bettergi-task-config-strong-column">
                 <SettingInput
                   :editor="editor"
                   :field="{
@@ -850,7 +913,7 @@ function removeRows(rows: Entry[]) {
                   @change="updateOneDragon({ PartyName: $event })"
                 />
               </a-col>
-              <a-col :xs="24" :md="12">
+              <a-col :xs="24" :md="8" class="bettergi-task-config-strong-column">
                 <SettingsPicker
                   :editor="editor"
                   :field="{
@@ -864,6 +927,28 @@ function removeRows(rows: Entry[]) {
                   @pick="openStrategyPicker()"
                   @clear="updateOneDragon({ AutoBossStrategyName: '' })"
                 />
+              </a-col>
+              <a-col :xs="24" :md="8">
+                <a-form-item>
+                  <template #label>
+                    <span class="bgi-form-label bettergi-task-config-strong-label">
+                      <span>{{ t('bettergiTeamAdvancedStrategyColumn') }}</span>
+                      <a-tooltip :title="t('bettergiAdvancedSettingsHelp')">
+                        <QuestionCircleOutlined class="bgi-help-icon" />
+                      </a-tooltip>
+                    </span>
+                  </template>
+                  <a-button
+                    class="bettergi-advanced-settings-button"
+                    size="large"
+                    block
+                    :disabled="disabled"
+                    @click="openAdvancedManage"
+                  >
+                    <template #icon><SettingOutlined /></template>
+                    {{ t('bettergiAdvancedSettingsButton') }}
+                  </a-button>
+                </a-form-item>
               </a-col>
             </a-row>
 
@@ -945,6 +1030,16 @@ function removeRows(rows: Entry[]) {
         :disabled="disabled"
         :t="t"
         :open-target="catalogs.openTarget"
+      />
+      <TeamAdvancedStrategyModal
+        v-if="advancedManageOpen"
+        v-model:open="advancedManageOpen"
+        :t="t"
+        :strategies="advancedProfiles"
+        :teams="advancedTeamRows"
+        :target-index="-1"
+        :saving="advancedManageSaving"
+        @save="saveManagedAdvanced"
       />
     </a-form>
 

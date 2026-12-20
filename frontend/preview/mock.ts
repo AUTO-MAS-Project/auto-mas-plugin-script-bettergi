@@ -55,11 +55,18 @@ const DOMAINS = [
   { name: '虹灵的净土', region: '纳塔', category: 'BlessDomain', rewards: [] },
 ]
 
+const BOSSES = [
+  { name: '纯水精灵', region: '璃月' },
+  { name: '无相之岩', region: '璃月' },
+  { name: '急冻树', region: '蒙德' },
+  { name: '无相之火', region: '稻妻' },
+]
+
 const TEAMS = JSON.stringify([
   {
     name: '主队',
     strategy: '',
-    advancedStrategy: '预留高级策略',
+    advancedStrategy: '速刷秘境',
     note: '日常都用这队',
     enabled: true,
     scenes: {
@@ -82,6 +89,69 @@ const TEAMS = JSON.stringify([
     note: '',
     enabled: true,
     scenes: { domain: [], leyline: [], boss: [{ region: '璃月', boss: '纯水精灵' }] },
+  },
+])
+
+const ADVANCED_STRATEGIES = JSON.stringify([
+  {
+    name: '默认高级策略',
+    settings: {
+      general: { swimmingEnabled: true },
+      custom: { timeout: 120 },
+    },
+  },
+  {
+    name: '速刷秘境',
+    settings: {
+      general: {
+        actionSchedulerByCd: '钟离,12;白术',
+        swimmingEnabled: true,
+        enableCombatTargeting: true,
+        lockLostWaitTime: 0.8,
+        targetingDetectionInterval: 40,
+        damageNumberRecognitionMode: 2,
+        drawRecognitionResults: false,
+        guardianAvatar: '3',
+        burstEnabled: true,
+        'finishDetectConfig.fastCheckEnabled': true,
+        'finishDetectConfig.checkEndDelay': '0.6;钟离,1.2;',
+      },
+      leyline: { LeyLineTimeout: 90 },
+      boss: {
+        AutoBossReviveRetryCount: 2,
+        AutoBossTimeout: 300,
+      },
+      custom: {
+        fightFinishDetectEnabled: true,
+        timeout: 90,
+        pickDropsAfterFightEnabled: true,
+        pickDropsAfterFightSeconds: 20,
+        kazuhaPickupEnabled: true,
+        onlyPickEliteDropsMode: 'Closed',
+      },
+    },
+  },
+  {
+    name: '高难首领',
+    settings: {
+      general: {
+        actionSchedulerByCd: '钟离,10',
+        enableCombatTargeting: true,
+        lockLostWaitTime: 1,
+        guardianAvatar: '2',
+        guardianCombatSkip: false,
+        burstEnabled: true,
+        'finishDetectConfig.fastCheckEnabled': true,
+        'finishDetectConfig.rotateFindEnemyEnabled': true,
+        'finishDetectConfig.rotaryFactor': 10,
+      },
+      boss: {
+        AutoBossReviveRetryCount: 5,
+        AutoBossReturnToStatueAfterEachRound: true,
+        AutoBossTimeout: 360,
+      },
+      custom: { timeout: 180, kazuhaPickupEnabled: true },
+    },
   },
 ])
 
@@ -198,6 +268,7 @@ const CONFIG: Record<string, Record<string, unknown>> = {
     PartyName: '主队',
     AutoBossStrategyName: '',
     DefaultAdvancedStrategy: '默认高级策略',
+    AdvancedStrategies: ADVANCED_STRATEGIES,
     DailyRewardPartyName: '好感队',
     UseExecutionLayer: true,
   },
@@ -218,6 +289,7 @@ function flat<T extends object>(payload: T) {
 }
 
 const SEEN: string[] = []
+const PREVIEW_CREATED_GROUPS: string[] = []
 
 export function createPanel(): PluginPanelContext {
   const revision = ref(1)
@@ -228,6 +300,20 @@ export function createPanel(): PluginPanelContext {
     const clean = path.split('?')[0]
     if (method === 'POST') {
       revision.value += 1
+      if (clean.endsWith('/bettergi/script-group/create-blank')) {
+        const requested = String((payload as { name?: string } | undefined)?.name || '新建配置组')
+        const taken = new Set(['默认配置组', ...PREVIEW_CREATED_GROUPS])
+        let name = requested
+        if (taken.has(name)) {
+          const matched = /^(.*?)(\d+)$/.exec(name)
+          const prefix = matched ? matched[1] : name
+          let serial = matched ? Number(matched[2]) + 1 : 1
+          while (taken.has(`${prefix}${serial}`)) serial += 1
+          name = `${prefix}${serial}`
+        }
+        PREVIEW_CREATED_GROUPS.push(name)
+        return body({ name }) as never as T
+      }
       if (clean.endsWith('/bettergi/script-group/autofight')) {
         const settings = (payload as { settings?: Record<string, unknown> } | undefined)?.settings
         if (settings) {
@@ -242,11 +328,12 @@ export function createPanel(): PluginPanelContext {
     }
     if (clean.endsWith('/bettergi/strategies')) return body(STRATEGIES) as never as T
     if (clean.endsWith('/bettergi/js-scripts')) return body(SCRIPTS) as never as T
-    if (clean.endsWith('/bettergi/script-groups')) return body([{ value: '默认配置组', label: '默认配置组' }]) as never as T
+    if (clean.endsWith('/bettergi/script-groups')) return body([{ value: '默认配置组', label: '默认配置组' }, ...PREVIEW_CREATED_GROUPS.map(name => ({ value: name, label: name }))]) as never as T
     if (clean.endsWith('/bettergi/key-mouse-scripts')) return body([{ value: '每日委托.json', label: '每日委托.json' }]) as never as T
     if (clean.endsWith('/bettergi/auto-pathing-tree'))
       return body([{ name: '蒙德', dirs: [{ name: '宝箱', dirs: [], files: ['蒙德/宝箱/望风山地.json', '蒙德/宝箱/坠星山谷.json'] }], files: ['蒙德/每日委托.json'] }]) as never as T
     if (clean.endsWith('/bettergi/domain-catalog')) return body(DOMAINS) as never as T
+    if (clean.endsWith('/bettergi/boss-catalog')) return body(BOSSES) as never as T
     if (clean.endsWith('/bettergi/one-dragon/configs')) return body([{ value: '默认配置', label: '默认配置' }]) as never as T
     if (clean.endsWith('/bettergi/one-dragon/custom-groups')) return body([]) as never as T
     if (clean.endsWith('/bettergi/autofight/defaults'))
@@ -309,8 +396,11 @@ export function createPanel(): PluginPanelContext {
       }) as never as T
     if (clean.includes('/bettergi/global-domain/settings')) return body({}) as never as T
     if (clean.includes('/bettergi/global-stygian/settings')) return body({}) as never as T
-    if (clean.includes('/bettergi/script-group/detail'))
+    if (clean.includes('/bettergi/script-group/detail')) {
+      const name = new URLSearchParams(path.split('?')[1] ?? '').get('name') ?? ''
+      if (PREVIEW_CREATED_GROUPS.includes(name)) return body({ name, projects: [] }) as never as T
       return body({ name: '默认配置组', projects: [{ name: 'AAA狗粮批发', folderName: 'AAA狗粮批发', type: 'Javascript', status: 'Enabled', schedule: 'Daily', runNum: 1 }] }) as never as T
+    }
     if (clean.includes('/bettergi/script-readme')) return body('脚本说明占位') as never as T
     if (clean.includes('/bettergi/script-settings-ui')) return body([]) as never as T
     if (clean.startsWith('/editor/user/')) return flat({ rootConfigured: true, gamePath: 'D:\\Genshin\\YuanShen.exe' }) as never as T

@@ -7,6 +7,7 @@ import {
   COMBAT_GROUPS,
   ONE_DRAGON_GROUPS,
   isBuiltinGroup,
+  nextBlankCustomGroupName,
   parseList,
   planSteps,
   stepName,
@@ -354,6 +355,43 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     })
   }
 
+  /** 新建真实的空白自定义配置组（owner 副本），并作为启用行加入一条龙。 */
+  async function createBlankCustomGroup() {
+    if (!editable.value) return
+    await runOperation(async () => {
+      const taken = [
+        ...rows.value.flatMap(row => [row.name, label(row)]),
+        ...customGroups.value.map(group => group.name),
+        ...catalogs.scriptGroups.value.map(item => item.value),
+        ...catalogs.jsScripts.value.map(item => item.value),
+        ...catalogs.keyMouseScripts.value.map(item => item.value),
+      ]
+      const desired = nextBlankCustomGroupName(taken)
+      const result = await editor.post<{ data?: { name?: string } }>(
+        'script-group/create-blank',
+        { name: desired }
+      )
+      const name = String(result.data?.name ?? '').trim()
+      if (!name) throw new Error(t('bettergiNewCustomGroupFailed'))
+      const row: Entry = {
+        uid: Math.max(0, ...rows.value.map(entry => entry.uid)) + 1,
+        kind: 'scriptgroup',
+        name,
+        enabled: true,
+      }
+      const next = [...rows.value, row]
+      const merged = [
+        ...customGroups.value.filter(group => group.name !== name),
+        { name, enabled: true },
+      ]
+      await persist(next, {
+        IfUseCustomGroups: true,
+        CustomGroups: JSON.stringify(merged),
+      })
+      selectedUid.value = row.uid
+    })
+  }
+
   function remove(row: Entry) {
     if (!editable.value) return
     void runOperation(async () => {
@@ -485,6 +523,7 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     toggle,
     setEnabled,
     add,
+    createBlankCustomGroup,
     duplicate,
     remove,
     removeMany,
