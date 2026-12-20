@@ -246,9 +246,11 @@ class BetterGIExpander(UserExpander):
                     }
                 )
                 try:
-                    await Notify.push_proxy_result(
+                    delivery = await Notify.push_proxy_result(
                         title=title, report=report, task_info=self.task_info
                     )
+                    if delivery.attempted == 0:
+                        logger.debug("BetterGI 代理结果没有可投递的目标")
                 except Exception as exc:
                     await Publisher.send(
                         id=self.task_info.task_id,

@@ -2814,7 +2814,7 @@ class AutoProxyTask(AutoProxyWorker):
                     f"账号 {self.cur_user_item.name} 统计通知字段: "
                     f"{sorted(statistics.keys())}"
                 )
-                await Notify.push_statistics_report(
+                delivery = await Notify.push_statistics_report(
                     payload=_format_bettergi.build_statistics_payload(
                         title=f"{datetime.now().strftime('%m-%d')} |{success_symbol}|  {self.cur_user_item.name} 的 BetterGI 自动代理统计报告",
                         message=statistics,
@@ -2823,6 +2823,8 @@ class AutoProxyTask(AutoProxyWorker):
                     task_info=self.task_info,
                     compact_summary=True,
                 )
+                if delivery.attempted == 0:
+                    logger.debug("BetterGI 账号统计没有可投递的目标")
             except Exception as e:
                 # 失败不再静默：既记 ERROR 日志，也推到调度台实时日志，让用户能看到推送为何失败
                 await self._push_dispatch_log(f"推送账号统计通知失败: {e}")
