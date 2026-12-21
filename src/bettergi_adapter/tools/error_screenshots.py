@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 from auto_mas_core.host.tools import error_screenshot as _tool_error_screenshot
-from auto_mas_core.host.utils import get_logger
+from auto_mas_core.host.utils import IS_WINDOWS, get_logger
 from auto_mas_core.host.utils_common import game_window as _game_window
 from PIL import Image
 
@@ -136,18 +136,71 @@ def scan_error_signals(lines: Iterable[str]) -> list[str]:
     return signals
 
 
+def capture_window_client_image(hwnd: int) -> Image.Image:
+    """只从目标窗口 DC 取客户区，绝不读取桌面像素。
+
+    宿主的通用 ``capture_window_image`` 按窗口坐标裁剪桌面截图，窗口被其他
+    程序遮挡时会把前方窗口截进来。报错截图可能外发，不能沿用该实现：
+    这里用 ``PrintWindow(PW_CLIENTONLY | PW_RENDERFULLCONTENT)`` 让窗口
+    自己渲染到独立位图；失败或得到纯色时由采集器跳过，不回退桌面裁剪。
+    """
+
+    if not IS_WINDOWS:
+        raise RuntimeError("报错截图仅支持 Windows 窗口捕获")
+    import ctypes
+    from ctypes import wintypes
+
+    import win32gui
+    import win32ui
+
+    if not win32gui.IsWindow(hwnd):
+        raise RuntimeError("目标游戏窗口已失效")
+    _, _, width, height = win32gui.GetClientRect(hwnd)
+    if width <= 0 or height <= 0 or width > 16384 or height > 16384:
+        raise RuntimeError(f"目标游戏窗口客户区尺寸异常: {width}x{height}")
+
+    window_dc = win32gui.GetWindowDC(hwnd)
+    if not window_dc:
+        raise RuntimeError("无法获取目标游戏窗口 DC")
+    source_dc = memory_dc = bitmap = None
+    try:
+        source_dc = win32ui.CreateDCFromHandle(window_dc)
+        memory_dc = source_dc.CreateCompatibleDC()
+        bitmap = win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(source_dc, width, height)
+        memory_dc.SelectObject(bitmap)
+        # 3 = PW_CLIENTONLY | PW_RENDERFULLCONTENT：只渲染目标窗口客户区。
+        print_window = ctypes.windll.user32.PrintWindow
+        print_window.argtypes = [
+            wintypes.HWND,
+            wintypes.HDC,
+            wintypes.UINT,
+        ]
+        print_window.restype = wintypes.BOOL
+        rendered = print_window(int(hwnd), memory_dc.GetSafeHdc(), 3)
+        if not rendered:
+            raise RuntimeError("目标游戏窗口未返回可捕获画面")
+        bits = bitmap.GetBitmapBits(True)
+        return Image.frombuffer(
+            "RGB", (width, height), bits, "raw", "BGRX", 0, 1
+        ).copy()
+    finally:
+        if bitmap is not None:
+            win32gui.DeleteObject(bitmap.GetHandle())
+        if memory_dc is not None:
+            memory_dc.DeleteDC()
+        if source_dc is not None:
+            source_dc.DeleteDC()
+        win32gui.ReleaseDC(hwnd, window_dc)
+
+
 def capture_game_window_image() -> Image.Image:
-    """同步截取原神客户区；调用方通过线程执行，避免阻塞事件循环。"""
+    """按原神进程定位窗口，再只捕获该窗口自己的客户区。"""
 
     hwnd = _game_window.find_window(process_names=_GAME_WINDOW_PROCESS_NAMES)
     if hwnd is None:
         raise RuntimeError("未找到原神游戏窗口")
-    return _game_window.capture_window_image(
-        hwnd,
-        label="原神游戏窗口",
-        activate=False,
-        check_size=False,
-    )
+    return capture_window_client_image(hwnd)
 
 
 def save_error_screenshot(image: Image.Image) -> Path | None:

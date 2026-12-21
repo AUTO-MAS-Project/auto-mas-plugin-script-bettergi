@@ -1,9 +1,11 @@
+import sys
 from contextlib import ExitStack
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import pytest
 from PIL import Image
 
 from bettergi_adapter.AutoProxy import AutoProxyTask
@@ -145,6 +147,50 @@ def test_error_screenshot_save_uses_local_diagnostic_directory(tmp_path, monkeyp
     assert path.is_file()
     with Image.open(path) as saved:
         assert saved.format == "JPEG"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PrintWindow 仅 Windows 可用")
+def test_printwindow_captures_covered_target_not_front_window():
+    """目标窗口被纯蓝窗口完全遮住时，只允许得到目标自己的纯红画面。"""
+
+    try:
+        import tkinter as tk
+
+        import win32gui
+    except ImportError:
+        pytest.skip("缺少 Tk 或 pywin32")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("当前桌面会话无法创建测试窗口")
+    try:
+        root.configure(bg="#ff0000")
+        root.geometry("260x180+100+100")
+        root.overrideredirect(True)
+        cover = tk.Toplevel(root)
+        cover.configure(bg="#0000ff")
+        cover.geometry("300x220+80+80")
+        cover.overrideredirect(True)
+        root.update()
+        cover.lift()
+        root.update()
+        target_hwnd = win32gui.GetParent(root.winfo_id()) or root.winfo_id()
+        cover_hwnd = win32gui.GetParent(cover.winfo_id()) or cover.winfo_id()
+        assert win32gui.IsWindowVisible(target_hwnd)
+        assert win32gui.IsWindowVisible(cover_hwnd)
+
+        target = shots.capture_window_client_image(target_hwnd)
+        front = shots.capture_window_client_image(cover_hwnd)
+
+        assert target.size == (260, 180)
+        assert target.getcolors(maxcolors=target.width * target.height) == [
+            (target.width * target.height, (255, 0, 0))
+        ]
+        assert front.getcolors(maxcolors=front.width * front.height) == [
+            (front.width * front.height, (0, 0, 255))
+        ]
+    finally:
+        root.destroy()
 
 
 def test_pushable_error_screenshots_requires_push_mode(tmp_path):

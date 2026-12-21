@@ -864,10 +864,16 @@ class AutoProxyTask(AutoProxyWorker):
         for item in runs:
             catalog.reset_resolution()
             parsed = parse_execution_layer_report("".join(item.content)) or []
+            # 必须先按本轮实际出现的路线顺序定身份，再并入总尝试表。
+            # 若等所有轮次拼完后再统一解析，同名候选的轮转游标会跨轮错位：
+            # 首轮只跑了 A、重试又跑 A 时，第二个 A 会被误算给同名的 B。
             attempts.extend(
-                step for step in parsed if step.get("project_kind") == "pathing"
+                enrich_route_steps(
+                    [step for step in parsed if step.get("project_kind") == "pathing"],
+                    catalog=catalog,
+                )
             )
-        return enrich_route_steps(attempts, catalog=catalog)
+        return attempts
 
     def _error_screenshot_count(self) -> int:
         collector = getattr(self, "_error_screenshots", None)

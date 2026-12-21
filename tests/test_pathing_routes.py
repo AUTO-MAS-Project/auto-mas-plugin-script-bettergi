@@ -395,6 +395,52 @@ def test_worker_collects_route_attempts_across_mas_retry_rounds(tmp_path):
     assert "✓ 月落银 · 月落银.json · 成功" in detail
 
 
+def test_same_named_routes_resolve_per_round_before_retry_aggregation(tmp_path):
+    """首轮只跑到同名 A、重试从头又跑到 A：两次都必须归 A，不能轮转给 B。"""
+
+    from bettergi_adapter.AutoProxy import AutoProxyTask
+
+    group = tmp_path / "duplicates.json"
+    group.write_text(
+        json.dumps(
+            {
+                "projects": [
+                    {
+                        "type": "Pathing",
+                        "name": "同名.json",
+                        "folderName": "地方特产/挪德卡莱/月落银",
+                    },
+                    {
+                        "type": "Pathing",
+                        "name": "同名.json",
+                        "folderName": "地方特产/璃月/夜泊石",
+                    },
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    worker = object.__new__(AutoProxyTask)
+    worker.script_root_path = tmp_path
+    worker.launch_config_name = ""
+    worker._materialized_exec_groups = []
+    worker._materialized_script_groups = [group]
+    runs = [
+        SimpleNamespace(content=[_project_log("同名.json", "此追踪脚本未正常走完！")]),
+        SimpleNamespace(content=[_project_log("同名.json", "地图追踪正常结束")]),
+    ]
+
+    attempts = worker._collect_route_attempts(runs)
+
+    assert [(step["outcome"], step["category_label"]) for step in attempts] == [
+        ("failed", "月落银"),
+        ("success", "月落银"),
+    ]
+    assert all("月落银" in step["route_relative_path"] for step in attempts)
+    assert routes.route_report_lines(attempts, "简洁")[-1] == "月落银：1/2"
+
+
 def test_enrich_steps_and_selection_for_each_report_mode():
     steps = [
         {"task": "领取邮件", "ok": True, "outcome": "success"},
