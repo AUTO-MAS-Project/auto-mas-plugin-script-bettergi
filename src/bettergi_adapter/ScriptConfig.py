@@ -43,7 +43,7 @@ class ScriptConfigTask(ScriptConfigWorker):
         self.process_manager = ProcessManager()
         self.wait_event = asyncio.Event()
         self.crashed = False
-        root_path = self.script_config.Info.RootPath
+        root_path = self.script_config.info.root_path
         if root_path is None:
             raise ValueError("RootPath未配置，请检查路径设置")
         self.root_path = root_path
@@ -73,7 +73,7 @@ class ScriptConfigTask(ScriptConfigWorker):
         self._cleanup_leftover_slot()
         # BGI 始终继承 MAS 权限：提权启动的 BGI 无法被未提权的 MAS 接管 / 关闭
         # （OpenProcess 拒绝访问），故不再走 runas；MAS 提权时子进程自动是管理员。
-        if self.script_config.Run.UseAdmin and not IS_ELEVATED:
+        if self.script_config.run.use_admin and not IS_ELEVATED:
             logger.warning(
                 "托管开启了「以管理员权限运行」，但 MAS 未提权：BetterGI 设置界面将以普通权限打开。"
                 "如需管理员权限，请以管理员身份运行 MAS。"

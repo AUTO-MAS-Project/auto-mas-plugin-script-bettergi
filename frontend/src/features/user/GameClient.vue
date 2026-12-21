@@ -55,7 +55,7 @@ const gameError = ref('')
 const taskId = ref('')
 const snapshot = ref<Update>()
 const updateOpen = ref(false)
-const uidDraft = ref(String(config.value.Switch?.Uid ?? ''))
+const uidDraft = ref(String(config.value.switch?.uid ?? ''))
 const pathDraft = ref('')
 
 const editable = computed(() => !props.disabled)
@@ -66,7 +66,7 @@ const serverOptions = computed(() =>
   Object.entries(SERVERS).map(([value, key]) => ({ value, label: t(key) }))
 )
 const resource = computed<Server>(() => {
-  const value = String(config.value.Switch?.Resource ?? '官服')
+  const value = String(config.value.switch?.resource ?? '官服')
   return (value in SERVERS ? value : '官服') as Server
 })
 const running = computed(() => Boolean(taskId.value))
@@ -97,7 +97,7 @@ onScopeDispose(() => {
 })
 
 watch(
-  () => config.value.Switch?.Uid,
+  () => config.value.switch?.uid,
   next => {
     uidDraft.value = String(next ?? '')
   }
@@ -115,7 +115,7 @@ async function loadInfo() {
   if (!active || version !== readVersion) return
   info.value = result
   if (!pathDraft.value) {
-    pathDraft.value = String(config.value.Switch?.GamePath ?? result.installPath ?? '')
+    pathDraft.value = String(config.value.switch?.game_path ?? result.installPath ?? '')
   }
 }
 
@@ -175,9 +175,9 @@ function openUpdateModal() {
 }
 
 function commitUid() {
-  if (uidDraft.value === String(config.value.Switch?.Uid ?? '')) return
+  if (uidDraft.value === String(config.value.switch?.uid ?? '')) return
   void runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('Switch', { Uid: uidDraft.value })))
+    assertSaved(await panel.saveConfig(configChanges('switch', { uid: uidDraft.value })))
   })
 }
 
@@ -187,9 +187,9 @@ async function commitPath(value: string) {
   const globalPath = info.value?.globalPath ?? ''
   // 与 BGI 当前路径一致 → 存空（跟随语义，BGI 改了自动跟），否则存显式覆盖值
   const payload = globalPath && normalize(next) === normalize(globalPath) ? '' : next
-  if (payload === String(config.value.Switch?.GamePath ?? '')) return
+  if (payload === String(config.value.switch?.game_path ?? '')) return
   await runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('Switch', { GamePath: payload })))
+    assertSaved(await panel.saveConfig(configChanges('switch', { game_path: payload })))
   })
 }
 
@@ -206,7 +206,7 @@ async function clearGamePath() {
 
 function commitResource(value: unknown) {
   void runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('Switch', { Resource: String(value ?? '官服') })))
+    assertSaved(await panel.saveConfig(configChanges('switch', { resource: String(value ?? '官服') })))
   })
 }
 </script>

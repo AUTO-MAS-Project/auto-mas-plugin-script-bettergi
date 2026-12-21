@@ -49,7 +49,7 @@ const BGI_SCRIPT_SITE = 'https://s.bettergi.com/'
 
 /**
  * 「打开目录 / 启动 BetterGI」的目标键。
- * 后端只接受这些固定键、不接受路径：目标由后端按托管 RootPath 现算，
+ * 后端只接受这些固定键、不接受路径：目标由后端按托管 root_path 现算，
  * 前端拿不到「打开任意路径」的能力。
  */
 export type OpenTarget =

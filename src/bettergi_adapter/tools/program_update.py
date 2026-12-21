@@ -554,12 +554,12 @@ async def update_before_run(
         # 经校验的完整官方安装器，不把残留版本号当作安装成功。
         current = None
     cdk = (
-        config.Update.MirrorChyanCDK.strip()
-        or Config.setting.Update.MirrorChyanCDK.strip()
+        config.updates.mirror_chyan_cdk.strip()
+        or Config.setting.updates.mirror_chyan_cdk.strip()
     )
     # 公测构建由上游上传到 Mirror，但不一定创建 GitHub prerelease。
     # 优先使用 Mirror 自己的可信版本和包校验信息，不能依赖 Release 推断。
-    mirror_channel = "stable" if config.Update.Channel == "stable" else "alpha"
+    mirror_channel = "stable" if config.updates.channel == "stable" else "alpha"
     if cdk and mirror_channel == "alpha":
         mirror_version = await _query_mirror_version(mirror_channel)
         if not re.fullmatch(
@@ -575,7 +575,7 @@ async def update_before_run(
         url = ""
     else:
         target, name, url, size, digest = select_installer(
-            await request_release(config.Update.Channel)
+            await request_release(config.updates.channel)
         )
 
     directory = script_install.workspace(root)
@@ -589,7 +589,7 @@ async def update_before_run(
             "BetterGI 上次安装未完成且高于所选通道，请切换通道或手动修复，不会自动降级"
         )
     # 正式版的发布门禁与下载源无关，避免提前下载尚未正式推送的版本。
-    if config.Update.Channel == "stable":
+    if config.updates.channel == "stable":
         unready = await check_stable_distribution(target)
         if unready:
             if marker.exists():
@@ -608,7 +608,7 @@ async def update_before_run(
         target,
         name,
         source,
-        config.Update.Channel,
+        config.updates.channel,
         size,
         digest,
     )
@@ -691,7 +691,7 @@ async def update_before_run(
                 "BetterGI 下载期间已升级到更高版本，拒绝覆盖或降级"
             )
     receipt = await asyncio.to_thread(
-        installer_receipt, installer, source, config.Update.Channel
+        installer_receipt, installer, source, config.updates.channel
     )
     await asyncio.to_thread(assert_idle, root)
     if read_pending_install(root)[0] != pending_snapshot:

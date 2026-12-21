@@ -37,6 +37,9 @@ def _migrate_bgi_account_switch_default(data: dict) -> tuple[dict, bool]:
         (迁移后的配置字典, 是否发生了注入)
     """
     normalized_data = deepcopy(data) if isinstance(data, dict) else {}
+    current = normalized_data.get("run")
+    if isinstance(current, dict) and "account_switch_method" in current:
+        return normalized_data, False
     if "Run" not in normalized_data:
         normalized_data["Run"] = {}
     run = normalized_data["Run"]

@@ -80,7 +80,7 @@ function saveFields(group: string, fields: Record<string, Value>) {
   })
 }
 
-/** 任务字段落库：共享来源写托管 `Shared`，其余写本账号（见 shared/taskFields）。 */
+/** 任务字段落库：共享来源写托管 `shared`，其余写本账号（见 shared/taskFields）。 */
 function saveTask(fields: Record<string, Value>) {
   return runOperation(() => saveTaskFields(editor, fields))
 }
@@ -92,7 +92,7 @@ const bosses = ref<Boss[]>([])
 const oneDragonConfigs = ref<Option[]>([])
 const assetError = ref('')
 const dailyRewardPartyDraft = ref(
-  String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')
+  String(editor.values.value.one_dragon?.daily_reward_party_name ?? '')
 )
 const addOpen = ref(false)
 const renameOpen = ref(false)
@@ -119,8 +119,8 @@ const masConfigLabel = computed(() =>
   shared.value ? t('bettergiSharedConfigSlot') : MAS_CONFIG_NAME
 )
 const selected = computed(() => queue.selected.value)
-/** 任务字段有效视图：共享来源读托管 `Shared`，其余读本账号。 */
-const oneDragon = computed(() => editor.values.value.OneDragon ?? {})
+/** 任务字段有效视图：共享来源读托管 `shared`，其余读本账号。 */
+const oneDragon = computed(() => editor.values.value.one_dragon ?? {})
 
 const nameLocked = computed(() => selected.value?.kind === 'builtin')
 
@@ -258,7 +258,7 @@ const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
 /**
  * 切行/实例改名/切配置来源都要重新读：步骤名由「同组行里 uid 最小者」决定，删掉首实例会让
  * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键；配置来源决定读写落在哪一份
- * （Shared / 本账号 OneDragon），同名同 uid 的两侧内容完全不同，所以来源也必须进键。
+ * （shared / 本账号 one_dragon），同名同 uid 的两侧内容完全不同，所以来源也必须进键。
  */
 const selectionKey = computed(() =>
   selected.value
@@ -396,7 +396,7 @@ const strategyField = ref<DragonSettingField>()
 
 /** 原生「根据队伍自动选择」是默认策略：空值回显为首项，弹窗也高亮首项。 */
 const pageStrategyValue = computed(() => {
-  const current = String(oneDragon.value.AutoBossStrategyName ?? '')
+  const current = String(oneDragon.value.auto_boss_strategy_name ?? '')
   return current || strategies.value[0]?.value || ''
 })
 
@@ -422,7 +422,7 @@ function confirmStrategy(value: string) {
   const field = strategyField.value
   strategyOpen.value = false
   if (!field) {
-    updateOneDragon({ AutoBossStrategyName: value })
+    updateOneDragon({ auto_boss_strategy_name: value })
     return
   }
   settings.update(field, value)
@@ -433,7 +433,7 @@ type ManagedAdvancedTeamRow = Record<string, unknown> & { advancedStrategy?: str
 const advancedManageOpen = ref(false)
 const advancedManageSaving = ref(false)
 const advancedTeamRows = computed<ManagedAdvancedTeamRow[]>(() => {
-  const raw = oneDragon.value.Teams
+  const raw = oneDragon.value.teams
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
     return Array.isArray(parsed)
@@ -448,7 +448,7 @@ const advancedTeamRows = computed<ManagedAdvancedTeamRow[]>(() => {
 })
 const advancedProfiles = computed(() =>
   normalizeAdvancedStrategies(
-    oneDragon.value.AdvancedStrategies,
+    oneDragon.value.advanced_strategies,
     advancedTeamRows.value.map(row => row.advancedStrategy)
   )
 )
@@ -470,9 +470,9 @@ async function saveManagedAdvanced(payload: AdvancedStrategySavePayload) {
         ),
       }))
       await saveTaskFields(editor, {
-        AdvancedStrategies: JSON.stringify(payload.strategies),
-        Teams: JSON.stringify(nextTeams),
-        DefaultAdvancedStrategy: DEFAULT_ADVANCED_STRATEGY_NAME,
+        advanced_strategies: JSON.stringify(payload.strategies),
+        teams: JSON.stringify(nextTeams),
+        default_advanced_strategy: DEFAULT_ADVANCED_STRATEGY_NAME,
       })
       advancedManageOpen.value = false
     })
@@ -535,7 +535,7 @@ const pushLogMode = computed(() => String(config.value.notify?.push_log_mode ?? 
 const pushLogModeEditable = computed(() => Boolean(config.value.notify?.enabled))
 
 watch(
-  () => editor.values.value.OneDragon?.DailyRewardPartyName,
+  () => editor.values.value.one_dragon?.daily_reward_party_name,
   next => {
     dailyRewardPartyDraft.value = String(next ?? '')
   }
@@ -638,9 +638,9 @@ const retryOptions = () =>
   })
 
 function commitDailyRewardParty() {
-  const current = String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')
+  const current = String(editor.values.value.one_dragon?.daily_reward_party_name ?? '')
   if (dailyRewardPartyDraft.value === current) return
-  void saveTask({ DailyRewardPartyName: dailyRewardPartyDraft.value })
+  void saveTask({ daily_reward_party_name: dailyRewardPartyDraft.value })
 }
 
 function updateOneDragon(fields: Record<string, Value>) {
@@ -865,7 +865,7 @@ function removeRows(rows: Entry[]) {
                   show-search
                   option-filter-prop="label"
                   :value="
-                    masEnabled ? masConfigLabel : String(config.Task?.OneDragonConfigName ?? '')
+                    masEnabled ? masConfigLabel : String(config.task?.one_dragon_config_name ?? '')
                   "
                   :options="
                     masEnabled
@@ -880,7 +880,7 @@ function removeRows(rows: Entry[]) {
                   "
                   @change="
                     (v: unknown) =>
-                      void saveFields('Task', { OneDragonConfigName: String(v ?? '') })
+                      void saveFields('task', { one_dragon_config_name: String(v ?? '') })
                   "
                 />
               </a-form-item>
@@ -926,21 +926,21 @@ function removeRows(rows: Entry[]) {
                 <SettingInput
                   :editor="editor"
                   :field="{
-                    key: 'PartyName',
+                    key: 'party_name',
                     label: 'bettergiBattleParty',
                     type: 'text',
                     help: 'bettergiKeepExistingHint',
                   }"
-                  :value="oneDragon.PartyName"
+                  :value="oneDragon.party_name"
                   :disabled="disabled"
-                  @change="updateOneDragon({ PartyName: $event })"
+                  @change="updateOneDragon({ party_name: $event })"
                 />
               </a-col>
               <a-col :xs="24" :md="8" class="bettergi-task-config-strong-column">
                 <SettingsPicker
                   :editor="editor"
                   :field="{
-                    key: 'AutoBossStrategyName',
+                    key: 'auto_boss_strategy_name',
                     label: 'bettergiBattleStrategy',
                     type: 'strategy',
                     help: 'bettergiBattleStrategyHint',
@@ -948,7 +948,7 @@ function removeRows(rows: Entry[]) {
                   :value="pageStrategyLabel"
                   :disabled="disabled"
                   @pick="openStrategyPicker()"
-                  @clear="updateOneDragon({ AutoBossStrategyName: '' })"
+                  @clear="updateOneDragon({ auto_boss_strategy_name: '' })"
                 />
               </a-col>
               <a-col :xs="24" :md="8">

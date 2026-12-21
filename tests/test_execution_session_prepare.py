@@ -29,8 +29,8 @@ async def test_host_hook_holds_installation_access_only_during_preparation(
         return "ready"
 
     config = SimpleNamespace(
-        Info=SimpleNamespace(RootPath=tmp_path),
-        Update=SimpleNamespace(TakeoverEnabled=True),
+        info=SimpleNamespace(root_path=tmp_path),
+        updates=SimpleNamespace(takeover_enabled=True),
     )
     script = SimpleNamespace(
         script_id="script",
@@ -67,7 +67,7 @@ async def test_worker_confirms_without_repeating_update(tmp_path, monkeypatch):
     expander._update_root = tmp_path
     expander._program_update_prepared = False
     expander.script_config = SimpleNamespace(
-        Update=SimpleNamespace(TakeoverEnabled=True)
+        updates=SimpleNamespace(takeover_enabled=True)
     )
     await expander._prepare_script_update()
     confirm.assert_awaited_once_with(tmp_path)
@@ -83,8 +83,8 @@ async def test_preparation_propagates_cancel_and_unsafe_install(
     tmp_path, monkeypatch, error
 ):
     config = SimpleNamespace(
-        Info=SimpleNamespace(RootPath=tmp_path),
-        Update=SimpleNamespace(TakeoverEnabled=True),
+        info=SimpleNamespace(root_path=tmp_path),
+        updates=SimpleNamespace(takeover_enabled=True),
     )
     script = SimpleNamespace(
         script_id="script",
@@ -101,8 +101,8 @@ async def test_regular_update_failure_confirms_install_before_continuing(
     tmp_path, monkeypatch
 ):
     config = SimpleNamespace(
-        Info=SimpleNamespace(RootPath=tmp_path),
-        Update=SimpleNamespace(TakeoverEnabled=True),
+        info=SimpleNamespace(root_path=tmp_path),
+        updates=SimpleNamespace(takeover_enabled=True),
     )
     script = SimpleNamespace(script_id="script", set_log=AsyncMock())
     monkeypatch.setattr(

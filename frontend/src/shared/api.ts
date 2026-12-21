@@ -64,14 +64,14 @@ export function useBetterGiAccount(panel: PluginPanelContext, report: (cause: un
   const base = computed(() =>
     String(context.value?.base ?? panel.values.value.info?.mode ?? 'independent')
   )
-  /** 是否使用托管级共享配置（任务字段写托管 `Shared` 段、副本落 `Default`）。 */
+  /** 是否使用托管级共享配置（任务字段写托管 `shared` 段、副本落 `Default`）。 */
   const isShared = computed(() => base.value === 'shared')
   /** 使用共享配置的账号数（含当前账号；上下文未加载时按 1 计）。 */
   const sharedAccountCount = computed(() => Number(context.value?.sharedAccounts ?? 1))
 
   /**
-   * 任务字段的有效视图：shared 来源用托管 `Shared` 覆盖 `OneDragon`，
-   * 其余来源直接返回本账号配置。页面里所有 `*.OneDragon.*` 读取都应走它，
+   * 任务字段的有效视图：shared 来源用托管 `shared` 覆盖 `one_dragon`，
+   * 其余来源直接返回本账号配置。页面里所有 `*.one_dragon.*` 读取都应走它，
    * 否则共享账号会看到自己切来源前遗留的独立字段。
    */
   const values = computed<PluginPanelConfig>(() => {
@@ -80,7 +80,7 @@ export function useBetterGiAccount(panel: PluginPanelContext, report: (cause: un
     const shared = (context.value?.shared ?? {}) as PluginPanelFields
     return {
       ...current,
-      OneDragon: { ...(current.OneDragon ?? {}), ...shared },
+      one_dragon: { ...(current.one_dragon ?? {}), ...shared },
     }
   })
 

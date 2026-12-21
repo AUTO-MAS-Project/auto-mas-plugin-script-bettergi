@@ -100,7 +100,7 @@ def test_read_auto_boss_catalog_falls_back_when_root_unset(monkeypatch):
 
     from bettergi_adapter import api_service
 
-    script_config = SimpleNamespace(Info=SimpleNamespace(RootPath=None))
+    script_config = SimpleNamespace(info=SimpleNamespace(root_path=None))
     monkeypatch.setattr(
         api_service, "_bettergi_script_config", lambda _sid: script_config
     )

@@ -370,7 +370,7 @@ watch(
         />
       </div>
 
-      <!-- 快捷入口：脚本从哪来、文件放哪去。后端只接受固定键，目标路径由后端按 RootPath 现算 -->
+      <!-- 快捷入口：脚本从哪来、文件放哪去。后端只接受固定键，目标路径由后端按 root_path 现算 -->
       <div class="add-dragon-dir-buttons">
         <a-space direction="vertical" size="small">
           <a-space size="small">

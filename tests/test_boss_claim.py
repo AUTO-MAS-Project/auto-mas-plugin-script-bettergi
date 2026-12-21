@@ -95,7 +95,7 @@ async def test_apply_boss_claim_limits_truncates_and_skips():
         },
     ]
     worker.cur_user_config = SimpleNamespace(
-        OneDragon=SimpleNamespace(BossClaimCounts='{"u1": 3, "u2": 2, "u3": 0}')
+        one_dragon=SimpleNamespace(boss_claim_counts='{"u1": 3, "u2": 2, "u3": 0}')
     )
 
     await worker._apply_boss_claim_limits()
@@ -120,7 +120,7 @@ async def test_apply_boss_claim_limits_warns_without_execution_layer():
     worker._boss_claim_counts = {}
     worker._push_dispatch_log = AsyncMock()
     worker.cur_user_config = SimpleNamespace(
-        OneDragon=SimpleNamespace(BossClaimCounts="{}")
+        one_dragon=SimpleNamespace(boss_claim_counts="{}")
     )
     worker.plan_combat_steps = [
         {
@@ -160,7 +160,7 @@ async def test_record_boss_claims_increments_once():
     worker._boss_claim_counts = {"u1": 3}
     worker._push_dispatch_log = AsyncMock()
     worker.cur_user_config = SimpleNamespace(
-        OneDragon=SimpleNamespace(BossClaimCounts='{"u1": 3}'),
+        one_dragon=SimpleNamespace(boss_claim_counts='{"u1": 3}'),
         commit=AsyncMock(),
     )
     log = """
@@ -171,10 +171,10 @@ MAS_STEP_DONE: u1 自动首领讨伐
 """
 
     await worker._record_boss_claims(log)
-    assert worker.cur_user_config.OneDragon.BossClaimCounts == '{"u1": 5}'
+    assert worker.cur_user_config.one_dragon.boss_claim_counts == '{"u1": 5}'
     worker.cur_user_config.commit.assert_awaited_once()
 
     # 同一实例重复调用不得二次累计
     await worker._record_boss_claims(log)
-    assert worker.cur_user_config.OneDragon.BossClaimCounts == '{"u1": 5}'
+    assert worker.cur_user_config.one_dragon.boss_claim_counts == '{"u1": 5}'
     worker.cur_user_config.commit.assert_awaited_once()

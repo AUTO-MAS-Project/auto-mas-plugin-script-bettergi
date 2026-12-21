@@ -93,7 +93,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
    */
   let committed: Partial<Record<GroupSettingsSource, Settings>> = {}
   /**
-   * 失败来源的缓存不可信：单个请求不是事务（例如一条龙先提交 Plan 再写外部副本），
+   * 失败来源的缓存不可信：单个请求不是事务（例如一条龙先提交 plan 再写外部副本），
    * 失败时后端可能已经部分生效。下一次要写这一来源的整份设置前必须先按权威接口回读，
    * 以新快照为底只叠加用户明确改过的键；读不回来就不发这笔写入。
    */
@@ -147,7 +147,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     loading.value = false
   }
 
-  /** 回读单个来源的权威设置（一条龙接口本身已按 Plan 合并回读）。失败返回 null。 */
+  /** 回读单个来源的权威设置（一条龙接口本身已按 plan 合并回读）。失败返回 null。 */
   async function fetchSource(
     source: GroupSettingsSource,
     instance: string

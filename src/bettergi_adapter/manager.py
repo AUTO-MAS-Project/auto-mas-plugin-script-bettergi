@@ -40,11 +40,11 @@ logger = get_logger("BetterGI 调度器")
 
 async def prepare_program_update(script, config, *, owner=None):
     """Prepare the installation in the caller's process scope and installation lock."""
-    root = config.Info.RootPath
+    root = config.info.root_path
     if root is None:
         return
     owner = script if owner is None else owner
-    if config.Update.TakeoverEnabled:
+    if config.updates.takeover_enabled:
         await script.set_log("正在检查 BetterGI 本体更新…")
 
         async def progress(downloaded: int, total: int, speed: float) -> None:
@@ -91,7 +91,7 @@ async def prepare_program_update(script, config, *, owner=None):
 async def execution_session_prepare(script, config):
     if script.root.info.mode != TaskMode.AUTO_PROXY:
         return
-    root = config.Info.RootPath
+    root = config.info.root_path
     if root is None:
         return
     with script_install.installation_access(root):
@@ -122,7 +122,7 @@ class BetterGIExpander(UserExpander):
         )
 
     async def prepare(self):
-        root = self.script_config.Info.RootPath
+        root = self.script_config.info.root_path
         if self.task_info.mode != TaskMode.AUTO_PROXY and not self._manual_update:
             from .AutoProxy import _BGI_REL_EXE
 
@@ -142,7 +142,7 @@ class BetterGIExpander(UserExpander):
 
     def build_worker(self, user, config, *, device=None):
         if self._manual_update:
-            from .Update import BetterGIUpdateTask
+            from .updates import BetterGIUpdateTask
 
             if config is None:
                 raise ValueError("更新任务需要指定账号，请刷新后重试")
@@ -195,7 +195,7 @@ class BetterGIExpander(UserExpander):
         if root is None:
             return
         if self._program_update_prepared:
-            if self.script_config.Update.TakeoverEnabled:
+            if self.script_config.updates.takeover_enabled:
                 await program_update.confirm_current_install(root)
             return
         from auto_mas_core.execution_session import is_worker
@@ -206,7 +206,7 @@ class BetterGIExpander(UserExpander):
             await prepare_program_update(
                 self.script_info, self.script_config, owner=self
             )
-        if self.script_config.Update.TakeoverEnabled:
+        if self.script_config.updates.takeover_enabled:
             program_update.suppress_update_notice(root)
         self._program_update_prepared = True
 

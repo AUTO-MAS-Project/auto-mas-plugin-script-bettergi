@@ -1967,7 +1967,7 @@ async def get_editor_context(script_id: UUID, user_id: UUID):
     await config_source.ensure_shared_seed(script, user)
     path = client_executable_path(user)
     shared = (
-        config_source.shared_field_payload(script.Shared)
+        config_source.shared_field_payload(script.shared)
         if config_source.is_shared(user)
         else None
     )
@@ -1979,9 +1979,9 @@ async def get_editor_context(script_id: UUID, user_id: UUID):
         "sharedAccounts": sum(
             1 for item in script.users.values() if config_source.is_shared(item)
         ),
-        "rootConfigured": script.Info.RootPath is not None,
+        "rootConfigured": script.info.root_path is not None,
         "gamePath": str(path) if path is not None else "",
-        "plan": config_source.task_fields(script, user).Plan,
+        "plan": config_source.task_fields(script, user).plan,
     }
 
 

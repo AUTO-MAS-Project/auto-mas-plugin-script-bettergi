@@ -18,7 +18,7 @@
 
 """BetterGI 一条龙：MAS 自编排的「执行计划（Plan）」模型与工具。
 
-一条龙的可视化队列 ``OneDragon.Queue`` 只是 ``[{kind, name}]`` 的有序列表，
+一条龙的可视化队列 ``OneDragon.queue`` 只是 ``[{kind, name}]`` 的有序列表，
 无法携带 per-任务的执行层参数，也不能表达「同一任务跑两遍、参数不同」。
 ``Plan`` 取代/并列于它，结构为：
 
@@ -32,7 +32,7 @@
 其中 ``settings`` 携带该步骤的 per-任务执行层参数（路径 B 下战斗 4 项直连执行层用）。
 
 本模块**只做解析 / 校验 / 迁移**，不触碰 BetterGI 运行链路；真正的执行切换由
-``AutoProxy`` 在灰度开关 ``OneDragon.UseExecutionLayer`` 打开后接入（桥接期）。
+``AutoProxy`` 在灰度开关 ``OneDragon.use_execution_layer`` 打开后接入（桥接期）。
 """
 
 from __future__ import annotations
@@ -603,7 +603,7 @@ def build_combat_steps(
 
     接管需同时满足：
     1. 步骤基名属于战斗 4 项（``BUILTIN_COMBAT_STEP_NAMES``）；
-    2. 该基名在 ``enabled_groups``（``OneDragon.Groups``）中启用——组开关是启停权威源；
+    2. 该基名在 ``enabled_groups``（``OneDragon.groups``）中启用——组开关是启停权威源；
     3. 该步骤自身 ``enabled`` 为真。
 
     不再按 name 去重：每个带后缀/同名的战斗步骤都是独立实例，各自带参。顺序以 Plan
@@ -625,7 +625,7 @@ def build_combat_steps(
             # 显示已开、运行时静默跳过」（Groups 与界面偶发不同步时的兜底）。
             # 请在界面重新开关一次该组以同步数据。
             logger.warning(
-                f"内置战斗组「{base}」不在 OneDragon.Groups 中，但 Plan 已配置，"
+                f"内置战斗组「{base}」不在 OneDragon.groups 中，但 Plan 已配置，"
                 "本次按启用处理（请在界面重新开关一次该组以同步数据）"
             )
         if not step.get("enabled", True):
@@ -737,7 +737,7 @@ def prune_plan_to_queue(
 ) -> str:
     """队列是战斗实例的唯一真相源：删除 Plan 中「不再被队列引用」的战斗实例。
 
-    前端删除一条龙队列行时只改 ``OneDragon.Queue``，Plan 中的对应实例会残留成孤儿
+    前端删除一条龙队列行时只改 ``OneDragon.queue``，Plan 中的对应实例会残留成孤儿
     （界面没有、运行时却可能被追加执行）。本函数在队列落盘时调用：以「队列当前实际
     引用到的战斗步骤名」为准，保留被引用实例，删除战斗 4 项中其余孤儿实例；非战斗
     实例（邮件/尘歌壶等本就不在 Plan 中）不受影响。仅剔除「已从队列移除」的行——

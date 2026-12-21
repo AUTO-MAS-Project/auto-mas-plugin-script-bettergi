@@ -50,7 +50,7 @@ def _bettergi_user_id(script_config: RuntimeBetterGIConfig, user_id: str) -> Non
 
 def _bettergi_root(script_config: RuntimeBetterGIConfig) -> Path:
     """目录选项查询需要已配置的安装目录。"""
-    root = script_config.Info.RootPath
+    root = script_config.info.root_path
     if root is None:
         raise ValueError("请先设置 BetterGI 脚本安装目录")
     return root
@@ -68,7 +68,7 @@ def _bettergi_user_config(
 def _task_entry(
     script_config: RuntimeBetterGIConfig, user_id: str
 ) -> tuple[ConfigEntry, str]:
-    """返回任务字段所在的入口与组名：shared → ``(托管, "Shared")``，否则 ``(账号, "OneDragon")``。
+    """返回任务字段所在的入口与组名：shared → ``(托管, "shared")``，否则 ``(账号, "one_dragon")``。
 
     共享配置下任务字段写在托管级 ``Shared`` 段（所有 shared 账号共用），
     账号私有字段（``BossClaimCounts`` / ``Switch.*``）仍在该账号上。
@@ -78,8 +78,8 @@ def _task_entry(
 
     user = _bettergi_user_config(script_config, user_id)
     if config_source.is_shared(user):
-        return script_config, "Shared"
-    return user, "OneDragon"
+        return script_config, "shared"
+    return user, "one_dragon"
 
 
 def _task_group(script_config: RuntimeBetterGIConfig, user_id: str):
@@ -129,7 +129,7 @@ def _read_combat_from_plan(
     )
     if not mapping:
         return data
-    plan_json = _task_group(script_config, user_id).Plan or ""
+    plan_json = _task_group(script_config, user_id).plan or ""
     data.update(
         one_dragon_plan.extract_rightbar_from_plan(plan_json, target_group) or {}
     )
@@ -156,7 +156,7 @@ def _route_combat_to_plan(
     settings: dict,
     source: str,
 ) -> tuple[dict, str | None]:
-    """战斗4项右栏设置：可映射字段翻译后写入 OneDragon.Plan（执行层参数源）。
+    """战斗4项右栏设置：可映射字段翻译后写入 OneDragon.plan（执行层参数源）。
 
     原生侧**保留全量字段**（双写）：执行层只接管「Plan 中有该组步骤且队列中启用」
     的战斗组，其余战斗组仍走原生一条龙 / 全局 config.json，必须能读到最新值；
@@ -177,7 +177,7 @@ def _route_combat_to_plan(
     extra = one_dragon_plan.extract_weekly_struct(target_group, settings)
     if not plan_settings and not extra:
         return settings, None
-    plan_json = _task_group(script_config, user_id).Plan or ""
+    plan_json = _task_group(script_config, user_id).plan or ""
     new_plan = one_dragon_plan.merge_rightbar_into_plan(
         plan_json, target_group, plan_settings, extra=extra or None
     )
@@ -201,7 +201,7 @@ async def _commit_combat_settings(
         source=source,
     )
     if new_plan is not None:
-        await _commit_task_fields(script_config, user_id, Plan=new_plan)
+        await _commit_task_fields(script_config, user_id, plan=new_plan)
     return native_settings
 
 
@@ -475,9 +475,9 @@ def read_autofight_defaults(script_id: str, user_id: str) -> dict:
 
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
-    # shared → script.Shared；independent → user.OneDragon。
+    # shared → script.shared；independent → user.one_dragon。
     fields = _task_group(script_config, user_id)
-    raw = fields.AutoFightDefaults if hasattr(fields, "AutoFightDefaults") else "{}"
+    raw = fields.auto_fight_defaults if hasattr(fields, "auto_fight_defaults") else "{}"
     return autofight.normalize_shared_defaults(raw, strict=False)
 
 
@@ -492,7 +492,7 @@ async def save_autofight_defaults(script_id: str, user_id: str, settings: dict) 
     await _commit_task_fields(
         script_config,
         user_id,
-        AutoFightDefaults=autofight.dump_shared_defaults(normalized),
+        auto_fight_defaults=autofight.dump_shared_defaults(normalized),
     )
     return normalized
 
@@ -616,7 +616,7 @@ def read_boss_claim_count(
 ) -> dict[str, int]:
     """读取某首领实例的「已累计成功领奖次数」与「累计上限」。
 
-    计数由 MAS 维护（``OneDragon.BossClaimCounts``，键为 Plan 步骤 uid）；
+    计数由 MAS 维护（``OneDragon.boss_claim_counts``，键为 Plan 步骤 uid）；
     上限按实例从 Plan settings 回显，找不到步骤时返回 0/0。
     """
 
@@ -625,9 +625,9 @@ def read_boss_claim_count(
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     user_config = _bettergi_user_config(script_config, user_id)
-    plan = _task_group(script_config, user_id).Plan or ""
+    plan = _task_group(script_config, user_id).plan or ""
     uid = one_dragon_plan.resolve_step_uid(plan, group_name)
-    counts = boss_claim.decode_claim_counts(user_config.OneDragon.BossClaimCounts)
+    counts = boss_claim.decode_claim_counts(user_config.one_dragon.boss_claim_counts)
     limit = 0
     if uid:
         raw = one_dragon_plan.extract_rightbar_from_plan(plan, group_name).get(
@@ -650,13 +650,13 @@ async def reset_boss_claim_count(
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     user_config = _bettergi_user_config(script_config, user_id)
-    plan = _task_group(script_config, user_id).Plan or ""
+    plan = _task_group(script_config, user_id).plan or ""
     uid = one_dragon_plan.resolve_step_uid(plan, group_name)
     if not uid:
         return 0
-    counts = boss_claim.decode_claim_counts(user_config.OneDragon.BossClaimCounts)
+    counts = boss_claim.decode_claim_counts(user_config.one_dragon.boss_claim_counts)
     previous = counts.pop(uid, 0)
-    user_config.OneDragon.BossClaimCounts = boss_claim.encode_claim_counts(counts)
+    user_config.one_dragon.boss_claim_counts = boss_claim.encode_claim_counts(counts)
     await user_config.commit()
     return previous
 
@@ -680,7 +680,7 @@ async def set_plan_steps_enabled(
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     plan = one_dragon_plan.parse_one_dragon_plan(
-        _task_group(script_config, user_id).Plan or ""
+        _task_group(script_config, user_id).plan or ""
     )
     index = {str(step.get("name") or ""): step for step in plan}
     desired: dict[str, bool] = {}
@@ -701,7 +701,7 @@ async def set_plan_steps_enabled(
         else:
             target["enabled"] = enabled
     await _commit_task_fields(
-        script_config, user_id, Plan=one_dragon_plan.plan_to_json(plan)
+        script_config, user_id, plan=one_dragon_plan.plan_to_json(plan)
     )
     return len(desired)
 
@@ -748,7 +748,7 @@ async def save_global_domain_settings(
     from bettergi_adapter.tools import one_dragon
 
     # 前端下拉可能把 int 枚举发成字符串；在任何持久化前按原生 setter 语义规整，
-    # 保证 OneDragon.Plan 与 owner 副本拿到同一份规范值（Plan 不能存字符串枚举）。
+    # 保证 OneDragon.plan 与 owner 副本拿到同一份规范值（Plan 不能存字符串枚举）。
     settings = one_dragon.normalize_global_domain_settings(settings)
     if user_id:
         _bettergi_user_id(script_config, user_id)
@@ -842,7 +842,7 @@ def read_auto_boss_catalog(script_id: str) -> tuple[str, list[dict[str, str]]]:
     """
 
     script_config = _bettergi_script_config(script_id)
-    root = script_config.Info.RootPath
+    root = script_config.info.root_path
     from bettergi_adapter.tools import one_dragon
 
     return one_dragon.scan_auto_boss_catalog(root)
@@ -949,16 +949,16 @@ def _apply_queue_side_effects(
     两步都是尽力而为：失败只记日志，绝不阻断保存。
     """
 
-    if "Queue" not in patch:
+    if "queue" not in patch:
         return
     try:
         from bettergi_adapter.tools import one_dragon_plan
 
-        plan = patch.get("Plan", current_plan) or ""
-        groups = patch.get("Groups", current_groups) or []
-        new_plan = one_dragon_plan.prune_plan_to_queue(plan, patch["Queue"], groups)
+        plan = patch.get("plan", current_plan) or ""
+        groups = patch.get("groups", current_groups) or []
+        new_plan = one_dragon_plan.prune_plan_to_queue(plan, patch["queue"], groups)
         if new_plan != plan:
-            patch["Plan"] = new_plan
+            patch["plan"] = new_plan
     except Exception as e:  # pragma: no cover - 兜底：同步失败不应阻断保存
         import logging
 
@@ -969,8 +969,8 @@ def _apply_queue_side_effects(
         from bettergi_adapter.tools import config_source
         from bettergi_adapter.tools import one_dragon as _od
 
-        root = Path(str(script_config.Info.RootPath or "")).expanduser()
-        queue = _od.parse_one_dragon_queue(patch["Queue"])
+        root = Path(str(script_config.info.root_path or "")).expanduser()
+        queue = _od.parse_one_dragon_queue(patch["queue"])
         _od.ensure_keymouse_groups(
             root,
             str(script_config.uid),
@@ -995,7 +995,7 @@ def read_shared_fields(script_id: str, user_id: str) -> dict[str, Any]:
     user = _bettergi_user_config(script_config, user_id)
     if not config_source.is_shared(user):
         raise ValueError("该账号未使用托管共享配置")
-    return config_source.shared_field_payload(script_config.Shared)
+    return config_source.shared_field_payload(script_config.shared)
 
 
 async def save_shared_fields(
@@ -1003,7 +1003,7 @@ async def save_shared_fields(
 ) -> dict[str, Any]:
     """写入托管共享配置字段（只接受共享白名单，账号必须处于 shared 来源）。
 
-    共享配置是**单一权威源**：这里直接改 ``script.Shared``，所有 shared 账号立即生效；
+    共享配置是**单一权威源**：这里直接改 ``script.shared``，所有 shared 账号立即生效；
     账号侧 ``OneDragon`` 保留不动（切回独立时仍回到自己原来的配置）。
     """
 
@@ -1021,20 +1021,20 @@ async def save_shared_fields(
         if key in config_source.SHARED_TASK_FIELDS
     }
     if not payload:
-        return config_source.shared_field_payload(script_config.Shared)
-    shared = script_config.Shared
+        return config_source.shared_field_payload(script_config.shared)
+    shared = script_config.shared
     _apply_queue_side_effects(
         script_config,
         user,
         payload,
-        current_plan=str(shared.Plan or ""),
-        current_groups=list(shared.Groups or []),
+        current_plan=str(shared.plan or ""),
+        current_groups=list(shared.groups or []),
     )
     await script_config.update(
-        type(script_config).model_validate({"Shared": payload}),
+        type(script_config).model_validate({"shared": payload}),
         check_visibility=False,
     )
-    return config_source.shared_field_payload(script_config.Shared)
+    return config_source.shared_field_payload(script_config.shared)
 
 
 async def copy_task_config(script_id: str, user_id: str) -> dict[str, Any]:
@@ -1069,11 +1069,11 @@ def normalize_user_queue(user: BetterGIUserConfig, patch: dict[str, Any]) -> Non
     from bettergi_adapter.tools import one_dragon_plan
 
     # 队列是唯一真相源；已关闭但仍在队列里的行保留其实例。
-    plan = patch.get("Plan", user.OneDragon.Plan) or ""
-    groups = patch.get("Groups", user.OneDragon.Groups) or []
-    normalized = one_dragon_plan.prune_plan_to_queue(plan, patch["Queue"], groups)
+    plan = patch.get("plan", user.one_dragon.plan) or ""
+    groups = patch.get("groups", user.one_dragon.groups) or []
+    normalized = one_dragon_plan.prune_plan_to_queue(plan, patch["queue"], groups)
     if normalized != plan:
-        patch["Plan"] = normalized
+        patch["plan"] = normalized
 
 
 def prepare_queue_recordings(

@@ -468,7 +468,7 @@ function writeRelated(field: DragonSettingField, value: Value, related: Settings
   write(field, value, related)
 }
 
-/** 服务端写入后刷新编辑器上下文（战斗 4 项会同步 Plan 步骤）。 */
+/** 服务端写入后刷新编辑器上下文（战斗 4 项会同步 plan 步骤）。 */
 async function refresh() {
   await settings.read()
   await reloadContext()

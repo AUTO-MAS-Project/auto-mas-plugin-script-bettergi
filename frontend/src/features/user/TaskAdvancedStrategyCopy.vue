@@ -31,7 +31,7 @@ const emit = defineEmits<{ copy: [values: Record<string, Value>] }>()
 
 const selectedName = ref('')
 const feedback = ref('')
-const oneDragon = computed(() => props.editor.values.value.OneDragon ?? {})
+const oneDragon = computed(() => props.editor.values.value.one_dragon ?? {})
 
 function teamReferences(raw: unknown): unknown[] {
   try {
@@ -51,8 +51,8 @@ function teamReferences(raw: unknown): unknown[] {
 
 const strategies = computed<AdvancedStrategy[]>(() =>
   normalizeAdvancedStrategies(
-    oneDragon.value.AdvancedStrategies,
-    teamReferences(oneDragon.value.Teams)
+    oneDragon.value.advanced_strategies,
+    teamReferences(oneDragon.value.teams)
   )
 )
 const options = computed(() =>

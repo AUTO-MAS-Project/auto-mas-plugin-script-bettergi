@@ -17,7 +17,7 @@ export const ONE_DRAGON_GROUPS: { value: string; labelKey: string }[] = [
 
 export const BUILTIN_NAMES = ONE_DRAGON_GROUPS.map(item => item.value)
 
-/** 战斗 4 项：支持同组多实例，启停与设置走执行层 Plan。 */
+/** 战斗 4 项：支持同组多实例，启停与设置走执行层 plan。 */
 export const COMBAT_GROUPS = new Set(['自动秘境', '自动地脉花', '自动首领讨伐', '自动幽境危战'])
 
 export const isBuiltinGroup = (name: string): boolean => BUILTIN_NAMES.includes(name)
@@ -54,8 +54,8 @@ export function planSteps(raw: Value | undefined): Step[] {
 }
 
 /**
- * 某队列实例在执行层 Plan 中的步骤名。
- * 优先沿用已绑定的 planUid（旧 Plan 中已存在的步骤），其次行内 step，最后按 uid：
+ * 某队列实例在执行层 plan 中的步骤名。
+ * 优先沿用已绑定的 planUid（旧 plan 中已存在的步骤），其次行内 step，最后按 uid：
  * uid 最小者沿用基名，其余为 `基名-{uid}`。「后名」不参与，改名不丢每实例设置。
  */
 export function stepName(row: Entry, rows: Entry[], steps: Step[]): string {
