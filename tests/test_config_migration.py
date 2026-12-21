@@ -27,6 +27,7 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
                     ],
                     "data": {
                         uid: {
+                            "Data": {"LastProxyStatus": "维护中"},
                             "OneDragon": {"PartyName": "独立队伍"},
                             "Info": {
                                 "Name": uid,
@@ -71,6 +72,7 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
     await restored.activate()
     assert [str(uid) for uid in restored[sid].users.keys()] == [first, second]
     assert restored[sid].users[second].info.name == second
+    assert restored[sid].users[first].data.last_proxy_status == "维护中"
     assert restored[sid].run.hard_time_limit == 47
     assert restored[sid].run.failure_replay_enabled
     assert restored[sid].shared.party_name == "共享队伍"
