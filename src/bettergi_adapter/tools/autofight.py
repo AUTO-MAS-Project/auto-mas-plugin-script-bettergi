@@ -643,7 +643,7 @@ def _sanitize_advanced_settings(raw: Any) -> dict[str, dict[str, Any]]:
 
 
 def parse_advanced_strategies(raw: Any) -> list[dict[str, Any]]:
-    """解析 ``OneDragon.AdvancedStrategies``，始终返回含默认策略的列表。
+    """解析 ``OneDragon.advanced_strategies``，始终返回含默认策略的列表。
 
     只接受战斗高级字段目录中的键，避免旧任务配置或损坏数据进入运行时投影。
     """

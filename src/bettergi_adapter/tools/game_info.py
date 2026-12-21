@@ -26,7 +26,7 @@
   ``channel=14 / cps=bilibili``，官服 ``channel=1``；国际服客户端主程序为
   ``GenshinImpact.exe`` 与官服/B服的 ``YuanShen.exe`` 天然可分），标记来自
   社区长期沿用的事实标准（1.6→5.x 多版本稳定）。
-- 生效路径解析：账号级 ``Switch.GamePath``（留空跟随 BGI 全局配置）。
+- 生效路径解析：账号级 ``Switch.game_path``（留空跟随 BGI 全局配置）。
 
 ⚠️ 账号级路径是「临时覆盖」：MAS 按生效路径自行拉起游戏、BGI 启动后 attach
 运行中的客户端（按进程名识别），**绝不写回 BetterGI 的全局配置**——
@@ -51,7 +51,7 @@ logger = get_logger("BetterGI 游戏信息")
 # BetterGI 主配置相对路径（与 account_switch._BGI_CONFIG_REL_PATH 一致）
 _BGI_CONFIG_REL_PATH = Path("User") / "config.json"
 
-# 渠道常量（与账号配置 Switch.Resource 的取值口径对齐）
+# 渠道常量（与账号配置 Switch.resource 的取值口径对齐）
 CHANNEL_OFFICIAL = "官服"
 CHANNEL_BILIBILI = "B服"
 CHANNEL_GLOBAL = "国际服"
@@ -141,7 +141,7 @@ def read_game_info(root_path: Path, user_game_path: str = "") -> dict[str, str |
 def resolve_game_exe(root_path: Path, user_game_path: str = "") -> Path:
     """解析任务运行使用的游戏主程序路径（账号级覆盖优先，临时生效）。
 
-    用户填写了 ``Switch.GamePath`` 时直接返回该路径（MAS 自行拉起游戏、BGI
+    用户填写了 ``Switch.game_path`` 时直接返回该路径（MAS 自行拉起游戏、BGI
     attach 运行中的客户端，**不写 BetterGI 全局配置**）；未填写时透传返回
     BGI 全局配置路径。路径不存在时响亮报错。
 

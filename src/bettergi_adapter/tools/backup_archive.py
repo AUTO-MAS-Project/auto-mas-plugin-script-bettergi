@@ -40,7 +40,7 @@
   OkNte「ConfigFile 即页面编辑对象」）；shared/independent/native 都走 per-user
   副本（副本与来源无关，原生来源下前端编辑同样落盘），池**恒按账号分桶**，
   无 owner 解耦（对齐 General）。
-- 字段侧车：OneDragon 段全部字段 + Task.OneDragonConfigName + Switch.
+- 字段侧车：OneDragon 段全部字段 + Task.one_dragon_config_name + Switch.
   Resource（运行时物化进副本/原生或注入切号脚本）。Id/Password/前后置脚本/通知/Data 由 MAS 自己消费（登录
   与执行域），不属于 BetterGI 配置内容，不进备份。恢复 = 副本目录回滚 +
   字段回填 UserData。
@@ -144,19 +144,45 @@ _OVERLAY_FIELD_LABELS = {
 _PER_USER_SUB_DIRS = ("OneDragon", "ScriptGroup", "GlobalDomain", "GlobalStygian")
 """MAS 配置副本子目录（前端端点直接读写、页面编辑对象）；shared/independent 同构。"""
 
-_SHARED_KEYS = frozenset(config_source.SHARED_TASK_FIELDS)
-"""侧车中属于**托管共享配置**的字段（恢复时回到 ``script.Shared``，而不是账号）。"""
+# 归档键沿用旧格式，避免已保存的配置备份失效。
+_OVERLAY_ATTRS = {
+    "Task": "task",
+    "OneDragonConfigName": "one_dragon_config_name",
+    "OneDragon": "one_dragon",
+    "Groups": "groups",
+    "DailyRewardPartyName": "daily_reward_party_name",
+    "DefaultAdvancedStrategy": "default_advanced_strategy",
+    "AdvancedStrategies": "advanced_strategies",
+    "PartyName": "party_name",
+    "AutoBossStrategyName": "auto_boss_strategy_name",
+    "IfUseTeams": "if_use_teams",
+    "Teams": "teams",
+    "IfUseCustomGroups": "if_use_custom_groups",
+    "CustomGroups": "custom_groups",
+    "Queue": "queue",
+    "Plan": "plan",
+    "UseExecutionLayer": "use_execution_layer",
+    "AutoFightDefaults": "auto_fight_defaults",
+    "Switch": "switch",
+    "Resource": "resource",
+}
+_SHARED_KEYS = tuple(
+    key
+    for key, attr in _OVERLAY_ATTRS.items()
+    if attr in config_source.SHARED_TASK_FIELDS
+)
+"""侧车中属于**托管共享配置**的字段（恢复时回到 ``script.shared``，而不是账号）。"""
 
 
 def read_overlay_values(config, shared=None) -> dict:
     """读取 BetterGI 页面字段（鸭子类型，仅需 ``getattr``）。
 
-    覆盖 ``Task.OneDragonConfigName`` / ``OneDragon`` 任务字段 / ``Switch.Resource``；
+    覆盖 ``Task.one_dragon_config_name`` / ``OneDragon`` 任务字段 / ``Switch.resource``；
     值为 ``None``（配置项不存在）的键不纳入侧车。
 
     ``shared`` 非空时，任务字段改从托管共享配置读取（``shared`` 来源账号），
-    ``Task.OneDragonConfigName`` 不再纳入（原生来源专用，共享下无意义）；
-    账号私有字段（``Switch.Resource``）恒从账号读取。
+    ``Task.one_dragon_config_name`` 不再纳入（原生来源专用，共享下无意义）；
+    账号私有字段（``Switch.resource``）恒从账号读取。
     """
 
     values: dict = {}
@@ -166,11 +192,15 @@ def read_overlay_values(config, shared=None) -> dict:
                 continue
             if group == "Task" and shared is not None:
                 continue
-            if (value := getattr(getattr(config, group), key, None)) is not None:
+            if (
+                value := getattr(
+                    getattr(config, _OVERLAY_ATTRS[group]), _OVERLAY_ATTRS[key], None
+                )
+            ) is not None:
                 values[key] = value
     if shared is not None:
-        for key in config_source.SHARED_TASK_FIELDS:
-            if (value := getattr(shared, key, None)) is not None:
+        for key in _SHARED_KEYS:
+            if (value := getattr(shared, _OVERLAY_ATTRS[key], None)) is not None:
                 values[key] = value
     return values
 
@@ -178,8 +208,8 @@ def read_overlay_values(config, shared=None) -> dict:
 def split_overlay(overlay: dict) -> tuple[dict[str, dict], dict[str, dict]]:
     """把平铺侧车拆成 ``(共享字段载荷, 账号字段载荷)``，供恢复分别回填。
 
-    - 共享字段 → ``{"Shared": {...}}``（写托管级 ``script.Shared``）；
-    - 其余（``Switch.Resource`` / ``Task.OneDragonConfigName``）→ 账号 ``UserData``。
+    - 共享字段 → ``{"Shared": {...}}``（写托管级 ``script.shared``）；
+    - 其余（``Switch.resource`` / ``Task.one_dragon_config_name``）→ 账号 ``UserData``。
 
     旧版备份可能同时含两类，拆分对旧数据同样适用。
     """
@@ -396,9 +426,9 @@ def archive_copy_target_backup(
         owner = config_source.DEFAULT_OWNER
         base = config_source.BASE_SHARED
         overlay = {
-            key: getattr(script_config.Shared, key)
-            for key in config_source.SHARED_TASK_FIELDS
-            if hasattr(script_config.Shared, key)
+            key: getattr(script_config.shared, _OVERLAY_ATTRS[key])
+            for key in _SHARED_KEYS
+            if hasattr(script_config.shared, _OVERLAY_ATTRS[key])
         }
     try:
         dest = archive_mas_backup(

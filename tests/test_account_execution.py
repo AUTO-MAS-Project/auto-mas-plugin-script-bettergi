@@ -62,11 +62,11 @@ async def test_scrub_credentials_on_process_refusal(tmp_path, monkeypatch):
     )
     worker = object.__new__(AutoProxyTask)
     worker.script_config = SimpleNamespace(
-        Run=SimpleNamespace(AccountSwitchMethod="BGI")
+        run=SimpleNamespace(account_switch_method="BGI")
     )
     worker.cur_user_config = SimpleNamespace(
         info=SimpleNamespace(id="test@example.org", password="test-secret"),
-        Switch=SimpleNamespace(Resource="官服", Uid=""),
+        switch=SimpleNamespace(resource="官服", uid=""),
     )
     worker.cur_user_item = SimpleNamespace(name="test")
     worker.script_root_path = tmp_path
@@ -99,12 +99,12 @@ def test_materialized_queue_preserves_switches_and_instance_copies(tmp_path, man
     worker.cur_user_item = SimpleNamespace(user_id=uid, name="test")
     worker.script_info = SimpleNamespace(script_id=sid)
     worker.cur_user_config = SimpleNamespace(
-        OneDragon=SimpleNamespace(
-            PartyName="", DailyRewardPartyName="", AutoBossStrategyName=""
+        one_dragon=SimpleNamespace(
+            party_name="", daily_reward_party_name="", auto_boss_strategy_name=""
         )
     )
     # 运行期字段视图与配置 owner 由 __init__ 解析；手工构造时按「独立来源」补齐
-    worker.od_fields = worker.cur_user_config.OneDragon
+    worker.od_fields = worker.cur_user_config.one_dragon
     worker.config_owner = uid
     worker.use_mas_config = worker.use_execution_layer = worker.custom_exec_enabled = (
         True
@@ -172,7 +172,7 @@ async def test_bound_client_starts_without_login(method, monkeypatch):
     monkeypatch.setattr(mod, "client_executable_path", lambda user: "bound-game.exe")
     worker = object.__new__(AutoProxyTask)
     worker.script_config = SimpleNamespace(
-        Run=SimpleNamespace(AccountSwitchMethod=method)
+        run=SimpleNamespace(account_switch_method=method)
     )
     worker.cur_user_config = SimpleNamespace(info=SimpleNamespace(id=""))
     worker._ensure_user_game_running = AsyncMock()
@@ -236,7 +236,7 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
     )
     worker.script_exe_path = "BetterGI.exe"
     worker.script_target_process_info = None
-    worker.script_config = SimpleNamespace(Run=SimpleNamespace(UseAdmin=False))
+    worker.script_config = SimpleNamespace(run=SimpleNamespace(use_admin=False))
     worker.log_time_range = worker.log_time_format = None
     worker.kill_managed_process = AsyncMock(return_value=True)
     worker.bettergi_process_manager = SimpleNamespace(open_process=AsyncMock())
@@ -267,17 +267,17 @@ def test_queue_update_keeps_submitted_plan_edits(tmp_path, submit_plan):
         return json.dumps({"version": 1, "steps": steps}, ensure_ascii=False)
 
     user = SimpleNamespace(
-        uid=uuid4(), OneDragon=SimpleNamespace(Plan=plan(old), Groups=[])
+        uid=uuid4(), one_dragon=SimpleNamespace(plan=plan(old), groups=[])
     )
     od = {
-        "Queue": json.dumps(
+        "queue": json.dumps(
             [{"name": "自动秘境", "planUid": "domain"}], ensure_ascii=False
         ),
     }
     if submit_plan:
-        od["Plan"] = plan([{**old[0], "settings": {"domainName": "new"}}, old[1]])
+        od["plan"] = plan([{**old[0], "settings": {"domainName": "new"}}, old[1]])
     normalize_user_queue(user, od)
-    steps = json.loads(od["Plan"])["steps"]
+    steps = json.loads(od["plan"])["steps"]
     assert [(step["uid"], step["settings"]["domainName"]) for step in steps] == [
         ("domain", "new" if submit_plan else "old")
     ]
@@ -303,7 +303,7 @@ def test_daily_team_lookup_uses_daily_domain(flag):
 async def test_execution_failure_keeps_completed_daily_count_and_partial_status():
     worker = object.__new__(AutoProxyTask)
     worker.cur_user_config = SimpleNamespace(
-        Data=SimpleNamespace(ProxyTimes=0, LastProxyStatus=""),
+        data=SimpleNamespace(proxy_times=0, last_proxy_status=""),
         info=SimpleNamespace(remained_day=2),
         commit=AsyncMock(),
     )
@@ -313,8 +313,8 @@ async def test_execution_failure_keeps_completed_daily_count_and_partial_status(
     worker.execution_failure_summary = "执行层未启动"
     await worker._persist_user_run_result()
     worker.cur_user_item.set_state.assert_awaited_once_with(status="部分失败")
-    assert worker.cur_user_config.Data.LastProxyStatus == "失败"
-    assert worker.cur_user_config.Data.ProxyTimes == 1
+    assert worker.cur_user_config.data.last_proxy_status == "失败"
+    assert worker.cur_user_config.data.proxy_times == 1
     assert worker.cur_user_config.info.remained_day == 1
 
 
@@ -331,7 +331,7 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
         set_state=AsyncMock(),
     )
     worker.cur_user_config = SimpleNamespace(
-        Data=SimpleNamespace(ProxyTimes=0, LastProxyStatus=""),
+        data=SimpleNamespace(proxy_times=0, last_proxy_status=""),
         info=SimpleNamespace(remained_day=2),
         commit=AsyncMock(),
     )
@@ -361,7 +361,7 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
     await worker.finish_account()
     records = [call.args[0] for call in History.record.await_args_list]
     assert [record.status for record in records] == ["success"]
-    assert worker.cur_user_config.Data.ProxyTimes == 1
+    assert worker.cur_user_config.data.proxy_times == 1
     push_report.assert_awaited_once()
 
 
@@ -370,7 +370,7 @@ def test_restore_stygian_copy():
 
     sid, uid = str(uuid4()), str(uuid4())
     old_backup = backup_archive.archive_mas_backup(
-        sid, uid, overlay={"Resource": "官服"}
+        sid, uid, overlay={"resource": "官服"}
     )
     assert old_backup is not None
     path = backup_archive.mas_user_dir(sid, uid) / "GlobalStygian" / "settings.json"

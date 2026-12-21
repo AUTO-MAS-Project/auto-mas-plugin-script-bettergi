@@ -27,7 +27,7 @@
 
 mas 池 = 「MAS 为该账号维护的全部配置」：owner 副本目录
 （OneDragon / ScriptGroup / GlobalDomain / GlobalStygian，前端端点直接读写）+
-页面字段侧车（任务字段 + Task.OneDragonConfigName + Switch.Resource）。
+页面字段侧车（任务字段 + Task.one_dragon_config_name + Switch.resource）。
 
 来源三态（``mas_base="tri_state"``）：
 
@@ -36,7 +36,7 @@ mas 池 = 「MAS 为该账号维护的全部配置」：owner 副本目录
 - 归档时把当次来源写入备份（``_mas_base``），列表展示来源标签；
 - 恢复时若备份来源 ≠ 当前来源，基座先把 ``info.mode`` 写回备份时点再执行，
   于是专项按「当前 base」解析 owner 自然落到备份来源的目录；
-- 侧车按来源拆分回填：共享字段回 ``script.Shared``、账号字段回 ``UserData``。
+- 侧车按来源拆分回填：共享字段回 ``script.shared``、账号字段回 ``UserData``。
 
 native 池 = BetterGI 全局主配置 ``{RootPath}/User/config.json`` +
 BGI 一条龙实配（``User/OneDragon/*.json``），按物理安装根指纹分桶。
@@ -125,7 +125,7 @@ def _mas_owner(ctx: _utils_config_restore.RestoreContext) -> str | None:
 def _root_path(ctx: _utils_config_restore.RestoreContext) -> Path | None:
     """BetterGI 安装根目录；未配置脚本路径返回 ``None``。"""
 
-    raw = str(ctx.script_config.Info.RootPath or "").strip()
+    raw = str(ctx.script_config.info.root_path or "").strip()
     return Path(raw) if raw else None
 
 
@@ -145,7 +145,7 @@ async def _mas_files(
     if owner is None:
         return None
     user = _user(ctx)
-    shared = ctx.script_config.Shared if config_source.is_shared(user) else None
+    shared = ctx.script_config.shared if config_source.is_shared(user) else None
     files: dict[str, Path | str] = dict(_collect_mas_files(ctx.script_id, owner))
     overlay = read_overlay_values(user, shared)
     if overlay:
@@ -172,7 +172,7 @@ async def _restore_mas(ctx: _utils_config_restore.RestoreContext, ts: str) -> No
         raise ValueError("原生来源账号不使用 MAS 配置，无可恢复内容")
     script = ctx.script_config
     user = _user(ctx)
-    shared = script.Shared if owner == config_source.DEFAULT_OWNER else None
+    shared = script.shared if owner == config_source.DEFAULT_OWNER else None
     restored_overlay = restore_mas_backup(
         ctx.script_id,
         ctx.user_id,
@@ -198,7 +198,7 @@ async def _restore_mas(ctx: _utils_config_restore.RestoreContext, ts: str) -> No
             )
     if account_payload:
         # account_payload 已由 split_overlay 按段分组（Switch / Task / OneDragon），
-        # 直接按组回填即可；再调 group_overlay 会把组名当成扁平键（Switch → OneDragon.Switch）。
+        # 直接按组回填即可；再调 group_overlay 会把组名当成扁平键（Switch → OneDragon.switch）。
         await user.update(
             type(user).model_validate(account_payload),
             check_visibility=False,

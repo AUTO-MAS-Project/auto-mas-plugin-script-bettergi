@@ -119,7 +119,7 @@ _BGI_LOG_FILE_PREFIX = "better-genshin-impact"
 # 进程级致命只有下面两种，会直接判异常：
 #   [FTL]          —— BetterGI 自己的 Fatal 级别，出现即进程级崩溃；
 #   「任务启动失败」—— 任务锁被占用（多半残留进程占锁），单条被跳过但整条可信度存疑。
-# ⚠️ 不得把 [ERR] 放进此表：它是 TaskRunner.Run 在每个【子任务】的 catch(Exception) 里打印的
+# ⚠️ 不得把 [ERR] 放进此表：它是 TaskRunner.run 在每个【子任务】的 catch(Exception) 里打印的
 # 「任务级」异常（TaskRunner.cs 的 Run 包裹每条任务/配置组，捕获后不 rethrow，一条龙继续跑
 # 下一条）。直接 BGI 中这是可恢复的“跳过该步继续跑”，一条龙仍会正常走完收尾行；若 MAS 按
 # [ERR] 判 fatal，会把本可直接跑完的一条龙中途强杀（本次已实际复现）。真正跑不动由「收尾行
@@ -221,7 +221,7 @@ _BGI_LOCAL_GAME_PROCESS_NAMES: tuple[str, ...] = ("YuanShen.exe", "GenshinImpact
 _GAME_EXIT_WAIT_SECONDS = 120.0
 _GAME_EXIT_POLL_INTERVAL = 1.0
 
-# 账号服务器（Switch.Resource）→ 应使用的客户端渠道；客户端渠道由
+# 账号服务器（Switch.resource）→ 应使用的客户端渠道；客户端渠道由
 # game_info.detect_channel 识别（config.ini channel/cps + 主程序名）
 _RESOURCE_EXPECTED_CHANNEL: dict[str, str] = {
     "官服": "官服",
@@ -391,7 +391,7 @@ class AutoProxyTask(AutoProxyWorker):
         self._ready = False
         self._user_scripts_started = False
         # 配置来源决定「谁拥有本次运行的配置」：原生来源 = 用 BGI 所选原生配置，MAS 不接管
-        # （一条龙配置名回到 Task.OneDragonConfigName，前端也据此显示原生控件）；
+        # （一条龙配置名回到 Task.one_dragon_config_name，前端也据此显示原生控件）；
         # shared/independent = MAS 侧配置（托管级共享 / per-user 独立）。
         # 注：覆写常规配置不参与这里的判定——它在原生来源下的语义是「要不要把面板值写入
         # 原生配置」，与「用哪份配置启动」是两件事，混在一起会让原生来源被锁回 MAS 槽位。
@@ -408,7 +408,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 备份归档位置；物化组名 `MAS-{短id}-*`、槽位标记、日志仍用真实账号（cur_user_uid）。
         self.config_owner = config_source.config_owner(self.script_config, config)
         # 任务字段视图：shared 取托管 `Shared`，否则取账号 `OneDragon`（两侧同名字段）。
-        # 只用于**读**；账号私有字段（`BossClaimCounts`）始终从 `cur_user_config.OneDragon` 读写。
+        # 只用于**读**；账号私有字段（`BossClaimCounts`）始终从 `cur_user_config.one_dragon` 读写。
         self.od_fields = config_source.task_fields(self.script_config, config)
         # 原生来源 + 覆写常规配置开启：把面板值写入 BGI **那份原生配置**（运行前快照、结束还原）。
         # 与 use_mas_config 分开：后者只决定「用哪份配置启动」，这里决定「要不要接管写入」。
@@ -454,22 +454,25 @@ class AutoProxyTask(AutoProxyWorker):
         # 跨日重置：必须在 ProxyTimesLimit 上限比较之前完成，否则昨日达上限的用户
         # LastProxyDate/ProxyTimes 永不被重置，从次日起被永久跳过（对齐 ZzzOd）。
         self.curdate = datetime.now(tz=UTC4).strftime("%Y-%m-%d")
-        if self.cur_user_config.Data.LastProxyDate.strftime("%Y-%m-%d") != self.curdate:
-            self.cur_user_config.Data.LastProxyDate = datetime.now(tz=UTC4)
+        if (
+            self.cur_user_config.data.last_proxy_date.strftime("%Y-%m-%d")
+            != self.curdate
+        ):
+            self.cur_user_config.data.last_proxy_date = datetime.now(tz=UTC4)
             await self.cur_user_config.commit()
-            self.cur_user_config.Data.ProxyTimes = 0
+            self.cur_user_config.data.proxy_times = 0
             await self.cur_user_config.commit()
 
-        root = self.script_config.Info.RootPath
+        root = self.script_config.info.root_path
         if root is None or not root.is_dir():
             return "请设置 BetterGI 脚本路径"
         if not (root / _BGI_REL_EXE).is_file():
             return "请设置 BetterGI 脚本路径"
 
         if (
-            self.script_config.Run.ProxyTimesLimit != 0
-            and self.cur_user_config.Data.ProxyTimes
-            >= self.script_config.Run.ProxyTimesLimit
+            self.script_config.run.proxy_times_limit != 0
+            and self.cur_user_config.data.proxy_times
+            >= self.script_config.run.proxy_times_limit
         ):
             await self.cur_user_item.set_state(status="跳过")
             return "今日代理次数已达上限, 跳过该账号"
@@ -479,11 +482,11 @@ class AutoProxyTask(AutoProxyWorker):
 
         # MAS 方式切号的前置校验（对齐 MaaEnd：不满足直接报错而非运行期失败）。
         # MAS 侧实现覆盖官服（miHoYo 登录界面）与B服（bilibili 登录记录面板）；
-        # 国际服请沿用 BetterGI 脚本方式（Run.AccountSwitchMethod = BGI）。
+        # 国际服请沿用 BetterGI 脚本方式（Run.account_switch_method = BGI）。
         # 只校验「填了账号、要执行切号」的账号：未配账号 = 不切号，对任何服务器都是
         # 合法配置（国际服未配账号不应被拦，2026-09-24 复核）。
         method = self._account_switch_method()
-        resource = str(self.cur_user_config.Switch.Resource or "官服").strip()
+        resource = str(self.cur_user_config.switch.resource or "官服").strip()
         account = str(self.cur_user_config.info.id or "").strip()
         if method == "MAS" and account:
             if resource == "官服":
@@ -508,7 +511,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 渠道一致性校验（仅对填了账号、要执行切号的用户）：官服/B服/国际服是三个
         # 互相隔离的客户端（B站账号无法登录官服客户端），客户端渠道与账号服务器
         # 不符时整条任务链都不成立，提前给出可操作错误而非运行期莫名失败。
-        # 不切号的用户不校验——其 Switch.Resource 可能只是未改动的默认值。
+        # 不切号的用户不校验——其 Switch.resource 可能只是未改动的默认值。
         if account:
             expected = _RESOURCE_EXPECTED_CHANNEL.get(resource)
             if expected:
@@ -534,7 +537,7 @@ class AutoProxyTask(AutoProxyWorker):
         self.log_start_time = datetime.now().astimezone()
 
         # ── 所有 Script 路径从 RootPath 实时派生，不依赖 ConfigItem 存储值 ──
-        script_root_path = self.script_config.Info.RootPath
+        script_root_path = self.script_config.info.root_path
         if script_root_path is None:
             raise ValueError("RootPath未配置，请检查路径设置")
         self.script_root_path = script_root_path
@@ -543,7 +546,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 提权启动的 BGI 无法被未提权的 MAS 接管（OpenProcess 拒绝访问）或可靠终止。
         # 统一改为继承 MAS 权限；这里把「UseAdmin 开了但 MAS 没提权」讲清楚，避免用户
         # 以为是插件没生效。
-        if self.script_config.Run.UseAdmin and not IS_ELEVATED:
+        if self.script_config.run.use_admin and not IS_ELEVATED:
             message = (
                 "托管开启了「以管理员权限运行」，但 MAS 未提权：BetterGI 本次以普通权限启动。"
                 "如需管理员权限，请以管理员身份运行 MAS（提权后的 BGI 无法被普通权限的 MAS 接管）。"
@@ -566,38 +569,38 @@ class AutoProxyTask(AutoProxyWorker):
         )
 
         # 「独立配置」开启时：一条龙配置名固定为 MAS 专属槽位「MAS独立配置」，
-        # 忽略用户旧所选名（Task.OneDragonConfigName 冻结不用），BGI 同名实配全程零接触；
+        # 忽略用户旧所选名（Task.one_dragon_config_name 冻结不用），BGI 同名实配全程零接触；
         # 关闭时维持现状：原生来源 BGI 所选实配、MAS 不干预。
         self.one_dragon_config = (
             one_dragon.launch_slot_name()
             if self.use_mas_config
             else one_dragon.resolve_config_name(
-                str(self.cur_user_config.Task.OneDragonConfigName or "")
+                str(self.cur_user_config.task.one_dragon_config_name or "")
             )
         )
         self.one_dragon_groups = (
-            list(self.od_fields.Groups or []) if self.use_mas_config else []
+            list(self.od_fields.groups or []) if self.use_mas_config else []
         )
         self.use_custom_groups = self.use_mas_config and bool(
-            self.od_fields.IfUseCustomGroups
+            self.od_fields.if_use_custom_groups
         )
         self.one_dragon_custom_groups = (
-            one_dragon.parse_custom_groups(self.od_fields.CustomGroups or "")
+            one_dragon.parse_custom_groups(self.od_fields.custom_groups or "")
             if self.use_mas_config
             else []
         )
         # 「队伍配置」总开关与队伍表：开启时按「战斗场景」选队（第 1 层优先级）；
         # 关闭时数据保留但除通用队伍外一律不参与匹配（通用队伍照旧生效）。
-        self.use_teams = self.use_mas_config and bool(self.od_fields.IfUseTeams)
+        self.use_teams = self.use_mas_config and bool(self.od_fields.if_use_teams)
         self.one_dragon_teams = (
-            team_resolver.parse_teams(self.od_fields.Teams or "")
+            team_resolver.parse_teams(self.od_fields.teams or "")
             if self.use_mas_config
             else []
         )
         # 队伍配置的命名高级战斗策略：真实 AutoFight 字段按五项战斗高级作用域保存。
         self.advanced_strategies = (
             autofight.parse_advanced_strategies(
-                getattr(self.od_fields, "AdvancedStrategies", "[]")
+                getattr(self.od_fields, "advanced_strategies", "[]")
             )
             if self.use_mas_config
             else []
@@ -607,7 +610,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 可视化队列（有序条目，含重复实例）：决定运行时 TaskOrder 重建顺序；
         # 为空/非法时 write_user_one_dragon 回退旧行为（沿用副本 TaskOrder 相对顺序）
         self.one_dragon_queue = (
-            one_dragon.parse_one_dragon_queue(self.od_fields.Queue or "")
+            one_dragon.parse_one_dragon_queue(self.od_fields.queue or "")
             if self.use_mas_config
             else []
         )
@@ -615,7 +618,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 仅按所选实配名裸跑 BGI 一条龙（启动参数已固定 startOneDragon <configName>）。
         # 否则残留的 UseExecutionLayer/Plan/Queue 会触发路径 B 执行层，违背原生来源设计初衷。
         self.use_execution_layer = bool(self.use_mas_config) and bool(
-            self.od_fields.UseExecutionLayer
+            self.od_fields.use_execution_layer
         )
         # 路径 B（自定义项执行层）：队列中 kind ∈ CUSTOM_EXEC_KINDS 的条目与战斗 4 项一起，
         # 由 one_dragon_bridge 按左栏队列顺序切成「段」（MAS-{短id}-执行层段{N}），在**同一次**
@@ -636,7 +639,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 条件比 dev #781 宽一档：原生来源 + 覆写常规配置时**要**算 Plan——那一路由
         # _write_native_one_dragon 把 Plan 写成原生设置，不算出来就没内容可写。
         _plan_steps = (
-            parse_one_dragon_plan(self.od_fields.Plan or "")
+            parse_one_dragon_plan(self.od_fields.plan or "")
             if self.use_mas_config or getattr(self, "writes_native_config", False)
             else []
         )
@@ -652,12 +655,12 @@ class AutoProxyTask(AutoProxyWorker):
         # Plan 里可能残留已改名/删除的策略名，BGI 拿到会直接抛「战斗脚本文件不存在」，
         # 运行前先按 User/AutoFight 现状清理（支持 .json 与子目录，避免误清有效策略）。
         self._sanitize_plan_strategies()
-        # 路径 B 回退：顶层「通用战斗队伍」(OneDragon.PartyName) 默认填入各战斗步骤的
+        # 路径 B 回退：顶层「通用战斗队伍」(OneDragon.party_name) 默认填入各战斗步骤的
         # 队伍字段，与路径 A（write_user_one_dragon 把 PartyName 写入秘境/首领，并经
         # apply_global_battle_team 写入地脉花/幽境全局配置）保持一致。仅在对应的 per-group
         # 队伍字段为空时注入，已显式设置的队伍不覆盖。
         _default_party = (
-            str(self.od_fields.PartyName or "").strip()
+            str(self.od_fields.party_name or "").strip()
             if self.use_mas_config or getattr(self, "writes_native_config", False)
             else ""
         )
@@ -783,7 +786,7 @@ class AutoProxyTask(AutoProxyWorker):
             # 原生来源：覆写常规配置开启才接管写入，且写的是 BGI 那份原生配置（非 MAS 槽位）
             self._write_native_one_dragon(exclude_task_names=exclude_task_names)
             return
-        party_name = str(self.od_fields.PartyName or "")
+        party_name = str(self.od_fields.party_name or "")
         # 路径 B：战斗 4 项由执行层直连，原生一条龙只跑日常 + 自定义组。
         # 把归执行层负责的战斗组一律从原生副本剔除，使前端开关成为唯一真理源：开 → 执行层
         # 跑（战斗段）；关（Plan.step.enabled=false）→ 原生也不跑，避免「关了还漏跑」。
@@ -797,7 +800,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 被跑出 5 个任务）。
         # Plan 里没有实例的战斗组（异常存量/尚未配过）仍留在原生副本：宁可多跑一次，
         # 也不静默丢掉界面上开着的任务。
-        # 日常 4 项不在战斗集合内，仍按 OneDragon.Groups 在原生一条龙启停（单开关已对齐）。
+        # 日常 4 项不在战斗集合内，仍按 OneDragon.groups 在原生一条龙启停（单开关已对齐）。
         _exclude: set[str] = set(exclude_task_names or ())
         if self.use_execution_layer:
             if self.one_dragon_queue:
@@ -823,9 +826,13 @@ class AutoProxyTask(AutoProxyWorker):
                 self.script_info.script_id,
                 self.cur_user_item.user_id,
                 self.one_dragon_groups,
-                daily_reward_party_name=str(self.od_fields.DailyRewardPartyName or ""),
+                daily_reward_party_name=str(
+                    self.od_fields.daily_reward_party_name or ""
+                ),
                 party_name=party_name,
-                auto_boss_strategy_name=str(self.od_fields.AutoBossStrategyName or ""),
+                auto_boss_strategy_name=str(
+                    self.od_fields.auto_boss_strategy_name or ""
+                ),
                 custom_groups=self.one_dragon_custom_groups,
                 manage_custom_groups=self.use_custom_groups,
                 queue=self.one_dragon_queue,
@@ -849,7 +856,7 @@ class AutoProxyTask(AutoProxyWorker):
                 plan_steps=self.exec_plan_steps,
                 custom_kinds=CUSTOM_EXEC_KINDS,
                 default_strategy_path=self.default_strategy_path,
-                general_party_name=str(self.od_fields.PartyName or "").strip(),
+                general_party_name=str(self.od_fields.party_name or "").strip(),
                 owner=self.config_owner,
                 combat_batches=self._build_advanced_combat_batches(),
             )
@@ -898,7 +905,7 @@ class AutoProxyTask(AutoProxyWorker):
         one_dragon.apply_global_battle_team(self.script_root_path, party_name)
         one_dragon.apply_global_battle_strategy(
             self.script_root_path,
-            str(self.od_fields.AutoBossStrategyName or ""),
+            str(self.od_fields.auto_boss_strategy_name or ""),
         )
         # 幽境危战面板设置（刷取战场/树脂策略等）随后物化到 config.json 的
         # autoStygianOnslaughtConfig 段：右栏 fightTeamName/strategyName 非空时覆盖
@@ -942,14 +949,14 @@ class AutoProxyTask(AutoProxyWorker):
         if self._native_one_dragon_snapshot is None:
             # 快照阶段没读到原生配置（文件缺失/非法）：本次不接管，避免写出一份空配置
             return
-        party_name = str(self.od_fields.PartyName or "")
+        party_name = str(self.od_fields.party_name or "")
         written = one_dragon.write_native_one_dragon(
             self.script_root_path,
             self.one_dragon_config,
             self.one_dragon_groups,
-            daily_reward_party_name=str(self.od_fields.DailyRewardPartyName or ""),
+            daily_reward_party_name=str(self.od_fields.daily_reward_party_name or ""),
             party_name=party_name,
-            auto_boss_strategy_name=str(self.od_fields.AutoBossStrategyName or ""),
+            auto_boss_strategy_name=str(self.od_fields.auto_boss_strategy_name or ""),
             custom_groups=self.one_dragon_custom_groups,
             manage_custom_groups=self.use_custom_groups,
             queue=self.one_dragon_queue,
@@ -964,7 +971,7 @@ class AutoProxyTask(AutoProxyWorker):
         one_dragon.apply_global_battle_team(self.script_root_path, party_name)
         one_dragon.apply_global_battle_strategy(
             self.script_root_path,
-            str(self.od_fields.AutoBossStrategyName or ""),
+            str(self.od_fields.auto_boss_strategy_name or ""),
         )
         one_dragon.apply_user_global_stygian_settings(
             self.script_root_path,
@@ -1134,7 +1141,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 默认策略只作为通用队伍的固定退回项保留。
         if not getattr(self, "use_teams", False):
             return autofight.ADVANCED_STRATEGY_DEFAULT_NAME
-        general = str(getattr(self, "od_fields", None).PartyName or "").strip()
+        general = str(getattr(self, "od_fields", None).party_name or "").strip()
         if not matched and name == general:
             return autofight.ADVANCED_STRATEGY_DEFAULT_NAME
         for team in getattr(self, "one_dragon_teams", []) or []:
@@ -1355,7 +1362,7 @@ class AutoProxyTask(AutoProxyWorker):
         if not self.use_mas_config:
             return False
         defaults = autofight.normalize_shared_defaults(
-            getattr(self.od_fields, "AutoFightDefaults", "{}")
+            getattr(self.od_fields, "auto_fight_defaults", "{}")
         )
         return bool(defaults.get("enabled"))
 
@@ -1371,7 +1378,7 @@ class AutoProxyTask(AutoProxyWorker):
         receipt: dict[tuple[str, ...], tuple[bool, Any]] = {}
         if autofight.apply_shared_defaults(
             self.script_root_path,
-            getattr(self.od_fields, "AutoFightDefaults", "{}"),
+            getattr(self.od_fields, "auto_fight_defaults", "{}"),
             snapshot=receipt,
         ):
             snapshot.update(receipt)
@@ -1413,14 +1420,16 @@ class AutoProxyTask(AutoProxyWorker):
         return names
 
     async def main_logic(self):
-        deadline = asyncio.timeout(self.script_config.Run.HardTimeLimit * 60)
+        deadline = asyncio.timeout(self.script_config.run.hard_time_limit * 60)
         try:
             async with deadline:
                 await self.run_account()
         except TimeoutError:
             if not deadline.expired():
                 raise
-            message = f"运行超过 {self.script_config.Run.HardTimeLimit:g} 分钟，已终止"
+            message = (
+                f"运行超过 {self.script_config.run.hard_time_limit:g} 分钟，已终止"
+            )
             await self.cur_user_item.set_state(status="异常")
             record = self.cur_user_log
             if record is None:
@@ -1473,7 +1482,7 @@ class AutoProxyTask(AutoProxyWorker):
                     str(self.cur_user_uid),
                     read_overlay_values(
                         self.cur_user_config,
-                        self.script_config.Shared
+                        self.script_config.shared
                         if self.config_owner == config_source.DEFAULT_OWNER
                         else None,
                     ),
@@ -1569,7 +1578,7 @@ class AutoProxyTask(AutoProxyWorker):
             else:
                 self._apply_shared_autofight_defaults()
 
-        run_limit = int(self.script_config.Run.RunTimesLimit)
+        run_limit = int(self.script_config.run.run_times_limit)
         for i in range(run_limit):
             if self.run_complete:
                 break
@@ -1741,7 +1750,7 @@ class AutoProxyTask(AutoProxyWorker):
                         # 置空会被 plan_steps_to_native_settings 的「只收非空值」跳过，
                         # 原生配置里的旧策略名会残留、BGI 继续尝试加载已删除文件。改为
                         # 显式写回用户的通用策略，未配置或已失效时才用内置默认。
-                        name = str(self.od_fields.AutoBossStrategyName or "").strip()
+                        name = str(self.od_fields.auto_boss_strategy_name or "").strip()
                         if not name or not one_dragon.strategy_file_exists(
                             self.script_root_path, name
                         ):
@@ -1793,7 +1802,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         # 累计领奖次数是**账号私有**字段：即使任务字段来自共享配置，计数也按账号读写
         counts = boss_claim.decode_claim_counts(
-            self.cur_user_config.OneDragon.BossClaimCounts
+            self.cur_user_config.one_dragon.boss_claim_counts
         )
         self._boss_claim_counts = counts
 
@@ -1881,8 +1890,8 @@ class AutoProxyTask(AutoProxyWorker):
             return
 
         # 计数写账号私有字段（共享配置不承载累计领奖次数，避免串号）
-        self.cur_user_config.OneDragon.BossClaimCounts = boss_claim.encode_claim_counts(
-            counts
+        self.cur_user_config.one_dragon.boss_claim_counts = (
+            boss_claim.encode_claim_counts(counts)
         )
         self._boss_claim_counts = counts
         await self.cur_user_config.commit()
@@ -1906,7 +1915,7 @@ class AutoProxyTask(AutoProxyWorker):
         self.default_strategy_path = (
             one_dragon.resolve_combat_strategy_path(
                 self.script_root_path,
-                str(self.od_fields.AutoBossStrategyName or ""),
+                str(self.od_fields.auto_boss_strategy_name or ""),
             )
             or ""
         )
@@ -2180,13 +2189,13 @@ class AutoProxyTask(AutoProxyWorker):
         存量脚本（5.5.0 升级、配置无该键）由 ``BetterGIConfig.load`` 迁移固化
         BGI，正常路径不会缺失；此兜底仅覆盖未走迁移的边缘场景。
         """
-        method = str(self.script_config.Run.AccountSwitchMethod or "MAS")
+        method = str(self.script_config.run.account_switch_method or "MAS")
         return method if method in {"BGI", "MAS"} else "MAS"
 
     async def _switch_account(self) -> bool:
         """单独执行一次切号，返回是否切换成功。
 
-        按托管级 ``Run.AccountSwitchMethod`` 分流（新建托管默认 MAS、存量脚本
+        按托管级 ``Run.account_switch_method`` 分流（新建托管默认 MAS、存量脚本
         由配置迁移固化 BGI，取值口径见 ``BetterGIConfig.Run_AccountSwitchMethod``
         注释）：
 
@@ -2213,8 +2222,8 @@ class AutoProxyTask(AutoProxyWorker):
                 return False
             return await self._switch_account_mas(account)
 
-        resource = str(self.cur_user_config.Switch.Resource or "官服").strip()
-        uid = str(self.cur_user_config.Switch.Uid or "").strip()
+        resource = str(self.cur_user_config.switch.resource or "官服").strip()
+        uid = str(self.cur_user_config.switch.uid or "").strip()
         password = str(self.cur_user_config.info.password or "")
 
         # 切换模式不再单独配置，按密码是否填写推断：
@@ -2407,7 +2416,7 @@ class AutoProxyTask(AutoProxyWorker):
         失败返回 False，由调用方中止任务。
         """
         password = str(self.cur_user_config.info.password or "")
-        resource = str(self.cur_user_config.Switch.Resource or "官服").strip()
+        resource = str(self.cur_user_config.switch.resource or "官服").strip()
 
         await self._push_dispatch_log("正在由 MAS 前台切换账号...")
         # 切号在后台线程内同步执行，on_log 契约是同步回调；_push_dispatch_log 是
@@ -2440,7 +2449,7 @@ class AutoProxyTask(AutoProxyWorker):
     async def _ensure_user_game_running(self, user_game_path: str = "") -> Path:
         """确保该账号的游戏客户端在运行（账号级路径临时生效，不写 BGI 配置）。
 
-        生效路径 = 账号级 ``Switch.GamePath``（优先）或 BGI 全局配置。已运行的
+        生效路径 = 账号级 ``Switch.game_path``（优先）或 BGI 全局配置。已运行的
         本地客户端与生效路径一致时跳过启动；不一致时（CloseOnFinish 关闭时的
         上一账号残留 / BGI 全局被外部改动）终止残留后拉起正确客户端——切号与
         一条龙必须跑在该账号服务器对应的客户端上。
@@ -2552,7 +2561,7 @@ class AutoProxyTask(AutoProxyWorker):
                     )
                     user_item_status = "异常"
                 elif self.is_log_stalled(
-                    latest_time, minutes=self.script_config.Run.RunTimeLimit
+                    latest_time, minutes=self.script_config.run.run_time_limit
                 ):
                     log_status = "BetterGI 运行超时"
                     user_item_status = "异常"
@@ -2580,7 +2589,7 @@ class AutoProxyTask(AutoProxyWorker):
             and self._replay.started
             and not self.run_complete
             and not self.cancelled
-            and self.script_config.Run.failure_replay_enabled
+            and self.script_config.run.failure_replay_enabled
         )
 
     async def finish_account(self):
@@ -2838,18 +2847,18 @@ class AutoProxyTask(AutoProxyWorker):
 
         if self.run_complete:
             if (
-                self.cur_user_config.Data.ProxyTimes == 0
+                self.cur_user_config.data.proxy_times == 0
                 and self.cur_user_config.info.remained_day != -1
             ):
                 self.cur_user_config.info.remained_day = (
                     self.cur_user_config.info.remained_day - 1
                 )
                 await self.cur_user_config.commit()
-            self.cur_user_config.Data.ProxyTimes = (
-                self.cur_user_config.Data.ProxyTimes + 1
+            self.cur_user_config.data.proxy_times = (
+                self.cur_user_config.data.proxy_times + 1
             )
             await self.cur_user_config.commit()
-            self.cur_user_config.Data.LastProxyStatus = (
+            self.cur_user_config.data.last_proxy_status = (
                 "失败" if self.execution_failure_summary else "成功"
             )
             await self.cur_user_config.commit()
@@ -2871,7 +2880,7 @@ class AutoProxyTask(AutoProxyWorker):
                     f"账号 {self.cur_user_uid} 的 BetterGI 自动代理任务已完成"
                 )
         else:
-            self.cur_user_config.Data.LastProxyStatus = "失败"
+            self.cur_user_config.data.last_proxy_status = "失败"
             await self.cur_user_config.commit()
             if self.cur_user_item.status != "完成":
                 await self.cur_user_item.set_state(status="异常")
@@ -2964,7 +2973,7 @@ class AutoProxyTask(AutoProxyWorker):
         taskkill 非零返回（拒绝访问/进程不存在）必须落日志，否则关闭失败
         在收尾里完全无痕、无法排查。
         """
-        if not self.script_config.Game.CloseOnFinish:
+        if not self.script_config.game_options.close_on_finish:
             return
 
         await self._push_dispatch_log("任务结束，正在关闭游戏进程")
@@ -2979,7 +2988,7 @@ class AutoProxyTask(AutoProxyWorker):
         关闭请求后进程仍可能短暂可见，须等其退出后再做下一账号的启动检测；
         检查范围与收尾关闭的客户端一致，含云原神。不关游戏的配置不等待。
         """
-        if not self.script_config.Game.CloseOnFinish:
+        if not self.script_config.game_options.close_on_finish:
             return
         deadline = time.monotonic() + _GAME_EXIT_WAIT_SECONDS
         while time.monotonic() < deadline:

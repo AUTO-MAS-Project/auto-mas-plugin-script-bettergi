@@ -18,6 +18,8 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
         "data": {
             sid: {
                 "Info": {"Name": "原托管"},
+                "Run": {"HardTimeLimit": 47, "failure_replay_enabled": True},
+                "Shared": {"PartyName": "共享队伍"},
                 "UserData": {
                     "order": [
                         {"uid": uid, "type": "BetterGIUserConfig"}
@@ -25,6 +27,7 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
                     ],
                     "data": {
                         uid: {
+                            "OneDragon": {"PartyName": "独立队伍"},
                             "Info": {
                                 "Name": uid,
                                 "Status": True,
@@ -56,7 +59,7 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
     await config_manager.flush()
     assert [str(uid) for uid in scripts[sid].users.keys()] == [first, second]
     assert scripts[sid].users[first].info.mode == "independent"
-    assert scripts[sid].Run.AccountSwitchMethod == "BGI"
+    assert scripts[sid].run.account_switch_method == "BGI"
     assert scripts[sid].users[first].info.if_quick_config
     assert scripts[sid].users[first].info.config_path == str(
         tmp_path / "data" / sid / first
@@ -68,6 +71,13 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
     await restored.activate()
     assert [str(uid) for uid in restored[sid].users.keys()] == [first, second]
     assert restored[sid].users[second].info.name == second
+    assert restored[sid].run.hard_time_limit == 47
+    assert restored[sid].run.failure_replay_enabled
+    assert restored[sid].shared.party_name == "共享队伍"
+    assert restored[sid].users[first].one_dragon.party_name == "独立队伍"
+    saved = io.read_dict_file(path)["data"][sid]
+    assert not {"Info", "Run", "Shared", "UserData"} & saved.keys()
+    assert saved["shared"]["party_name"] == "共享队伍"
 
 
 @pytest.mark.parametrize("empty_current", [{}, {"order": [], "data": {}}])

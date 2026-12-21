@@ -52,7 +52,7 @@ def installation(tmp_path, monkeypatch):
         "Config",
         SimpleNamespace(
             proxy=None,
-            setting=SimpleNamespace(Update=SimpleNamespace(MirrorChyanCDK="")),
+            setting=SimpleNamespace(updates=SimpleNamespace(mirror_chyan_cdk="")),
         ),
     )
 
@@ -69,8 +69,8 @@ def installation(tmp_path, monkeypatch):
 
     monkeypatch.setattr(update, "run_installer", AsyncMock(side_effect=install))
     config = SimpleNamespace(
-        Update=SimpleNamespace(
-            TakeoverEnabled=True, Channel="stable", MirrorChyanCDK=""
+        updates=SimpleNamespace(
+            takeover_enabled=True, channel="stable", mirror_chyan_cdk=""
         )
     )
     return root, config, release
@@ -214,8 +214,8 @@ async def test_mirror_alpha_current_version_does_not_authorize(
     installation, monkeypatch
 ):
     root, config, _ = installation
-    config.Update.Channel = "beta"
-    config.Update.MirrorChyanCDK = "test-cdk"
+    config.updates.channel = "beta"
+    config.updates.mirror_chyan_cdk = "test-cdk"
     monkeypatch.setattr(update, "read_version", lambda root: Version("0.68.0a1"))
     query = AsyncMock(return_value="0.68.0-alpha.1")
     authorize = AsyncMock()
@@ -230,7 +230,7 @@ async def test_mirror_alpha_current_version_does_not_authorize(
 @pytest.mark.asyncio
 async def test_mirror_stable_unannounced_never_authorizes(installation, monkeypatch):
     root, config, _ = installation
-    config.Update.MirrorChyanCDK = "test-cdk"
+    config.updates.mirror_chyan_cdk = "test-cdk"
     gate = AsyncMock(return_value="暂缓本次更新")
     authorize = AsyncMock()
     monkeypatch.setattr(update, "check_stable_distribution", gate)

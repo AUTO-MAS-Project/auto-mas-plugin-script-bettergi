@@ -87,7 +87,7 @@ async def test_recording_preparation_cannot_recreate_deleted_account_data(
     installation.mkdir()
     (installation / "BetterGI.exe").touch()
     script_uid, _ = await Config.add_script(
-        "BetterGI", payload={"Info": {"RootPath": str(installation)}}
+        "BetterGI", payload={"info": {"root_path": str(installation)}}
     )
     script_id = str(script_uid)
     user_uid, user = await Config.add_user(script_id)
@@ -104,7 +104,7 @@ async def test_recording_preparation_cannot_recreate_deleted_account_data(
     monkeypatch.setattr(api_service, "prepare_queue_recordings", prepare)
     editing = asyncio.create_task(
         Config.update_user(
-            script_id, user_id, {"OneDragon": {"Queue": '[{"name":"recording"}]'}}
+            script_id, user_id, {"one_dragon": {"queue": '[{"name":"recording"}]'}}
         )
     )
     try:
@@ -173,7 +173,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
     root.mkdir(parents=True)
     (installation / "BetterGI.exe").touch()
     await script.update(
-        BetterGIConfig.model_validate({"Info": {"RootPath": installation}})
+        BetterGIConfig.model_validate({"info": {"root_path": installation}})
     )
     (root / "默认配置.json").write_text("{}", encoding="utf-8")
 
@@ -232,10 +232,10 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         result = await client.post(
             "/api/scripts/user/update",
             headers=headers,
-            json={**ids, "data": {"OneDragon": {"PartyName": "战斗队伍"}}},
+            json={**ids, "data": {"one_dragon": {"party_name": "战斗队伍"}}},
         )
         assert result.status_code == result.json()["code"] == 200, result.text
-        assert user.OneDragon.PartyName == "战斗队伍"
+        assert user.one_dragon.party_name == "战斗队伍"
         settings = {
             **ids,
             "configName": "MAS独立配置",
@@ -271,10 +271,10 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         assert result.status_code == result.json()["code"] == 200, result.text
         boss_step = next(
             step
-            for step in json.loads(user.OneDragon.Plan)["steps"]
+            for step in json.loads(user.one_dragon.plan)["steps"]
             if step["name"] == "自动首领讨伐"
         )
-        user.OneDragon.BossClaimCounts = json.dumps({boss_step["uid"]: 2})
+        user.one_dragon.boss_claim_counts = json.dumps({boss_step["uid"]: 2})
         await user.commit()
 
         claim = await client.get(
@@ -300,7 +300,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
 
         result = await client.post(
             "/api/scripts/user/update",
-            json={**ids, "data": {"Info": {"Base": "native"}}},
+            json={**ids, "data": {"info": {"mode": "native"}}},
         )
         assert result.status_code == result.json()["code"] == 200, result.text
         assert user.info.if_quick_config is False
@@ -322,14 +322,14 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         result = await client.post(
             f"{prefix}/bettergi/one-dragon/shared-fields",
             headers=headers,
-            json={**ids, "settings": {"Plan": '{"steps": []}'}},
+            json={**ids, "settings": {"plan": '{"steps": []}'}},
         )
         assert result.status_code == result.json()["code"] == 200, result.text
-        assert script.Shared.Plan == '{"steps": []}'
+        assert script.shared.plan == '{"steps": []}'
         got = await client.get(
             f"{prefix}/bettergi/one-dragon/shared-fields", params=ids, headers=headers
         )
-        assert got.json()["data"]["Plan"] == '{"steps": []}'
+        assert got.json()["data"]["plan"] == '{"steps": []}'
 
         # 共享 → 独立：账号侧任务字段被共享配置覆盖
         result = await client.post(
@@ -341,7 +341,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         assert result.json()["source"] == "shared"
         assert result.json()["target"] == "independent"
         assert result.json()["fields"] == 14  # 含新增共享字段 AdvancedStrategies
-        assert user.OneDragon.Plan == '{"steps": []}'
+        assert user.one_dragon.plan == '{"steps": []}'
 
 
 def _check_market_metadata(archive):

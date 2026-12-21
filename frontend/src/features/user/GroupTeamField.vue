@@ -31,7 +31,7 @@ const teamField = {
 const teamOpen = ref(false)
 
 const configuredTeams = computed(() => {
-  const raw = props.editor.values.value.OneDragon?.Teams
+  const raw = props.editor.values.value.one_dragon?.teams
   try {
     const list = typeof raw === 'string' ? JSON.parse(raw) : raw
     if (!Array.isArray(list)) return []

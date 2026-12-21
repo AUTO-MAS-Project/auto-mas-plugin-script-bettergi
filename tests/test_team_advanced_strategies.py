@@ -620,9 +620,9 @@ def _advanced_worker(tmp_path):
     )
     worker = object.__new__(AutoProxyTask)
     worker.od_fields = SimpleNamespace(
-        PartyName="通用队",
-        AdvancedStrategies=json.dumps(advanced, ensure_ascii=False),
-        AutoFightDefaults='{"enabled":true,"lockLostWaitTime":0.9,"swimmingEnabled":true}',
+        party_name="通用队",
+        advanced_strategies=json.dumps(advanced, ensure_ascii=False),
+        auto_fight_defaults='{"enabled":true,"lockLostWaitTime":0.9,"swimmingEnabled":true}',
     )
     worker.use_mas_config = True
     worker.use_teams = True
@@ -632,7 +632,7 @@ def _advanced_worker(tmp_path):
         json.dumps(teams, ensure_ascii=False)
     )
     worker.advanced_strategies = autofight.parse_advanced_strategies(
-        worker.od_fields.AdvancedStrategies
+        worker.od_fields.advanced_strategies
     )
     worker.advanced_step_profiles = {}
     worker.script_root_path = tmp_path
@@ -833,10 +833,10 @@ def test_materializer_writes_separate_builtin_groups_per_effective_strategy_batc
     sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
     worker.script_info = SimpleNamespace(script_id=sid)
     worker.cur_user_item = SimpleNamespace(user_id=uid, name="scope")
-    worker.od_fields.PartyName = ""
-    worker.od_fields.DailyRewardPartyName = ""
-    worker.od_fields.AutoBossStrategyName = ""
-    worker.od_fields.AutoFightDefaults = "{}"
+    worker.od_fields.party_name = ""
+    worker.od_fields.daily_reward_party_name = ""
+    worker.od_fields.auto_boss_strategy_name = ""
+    worker.od_fields.auto_fight_defaults = "{}"
     worker.config_owner = uid
     worker.use_execution_layer = True
     worker.use_custom_groups = False

@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, cast
@@ -43,6 +44,7 @@ from auto_mas_core.host.config import (
     collection,
     encrypted,
     legacy,
+    tz,
     ui,
     virtual_field,
 )
@@ -55,8 +57,6 @@ from auto_mas_core.host.config_types import (
 )
 from auto_mas_core.host.models_config_queue import Webhook
 from auto_mas_core.host.models_config_shared import (
-    AccountRunFields,
-    AccountRunStatusFields,
     none_as,
 )
 from auto_mas_core.host.utils import constants as _utils_constants
@@ -123,37 +123,66 @@ class ShareableTaskFields(ConfigGroup):
     子类里，绝不进入共享配置。
     """
 
-    AdvancedStrategies: JsonListString = Field(
+    advanced_strategies: Annotated[
+        JsonListString,
+        legacy(group="OneDragon", name="AdvancedStrategies"),
+        legacy(group="Shared", name="AdvancedStrategies"),
+    ] = Field(
         default_factory=lambda: "[]",
         description='队伍配置的高级战斗策略定义：JSON 数组字符串，元素为 {"name": str, "settings": {"general"|"domain"|"leyline"|"boss"|"stygian"|"custom": {AutoFight字段: 显式覆盖值}}}。第一项为受保护的「默认高级策略」；general 汇集五项共用或多项共用的 AutoFight 字段，仅向各自标注适用的任务投影；其余作用域只保留超出通用归并的任务专用字段，不再重复通用项；未出现的字段继承原任务/配置组设置。',
     )
 
-    AutoBossStrategyName: str = Field(
+    auto_boss_strategy_name: Annotated[
+        str,
+        legacy(group="OneDragon", name="AutoBossStrategyName"),
+        legacy(group="Shared", name="AutoBossStrategyName"),
+    ] = Field(
         default_factory=lambda: "",
         description="战斗策略（对应 BetterGI 一条龙的 AutoBossStrategyName，留空不覆盖） 默认「根据队伍自动选择」为 BetterGI 内置策略名",
     )
 
-    AutoFightDefaults: Annotated[str, ui(visibility=UiVisibility.HIDE)] = Field(
+    auto_fight_defaults: Annotated[
+        str,
+        ui(visibility=UiVisibility.HIDE),
+        legacy(group="OneDragon", name="AutoFightDefaults"),
+        legacy(group="Shared", name="AutoFightDefaults"),
+    ] = Field(
         default_factory=lambda: "{}",
         description="适配层共享战斗默认值（JSON 字符串，仅四个内置战斗专项使用；由「战斗策略高级」标签页读写，不属于原生配置）",
     )
 
-    CustomGroups: JsonListString = Field(
+    custom_groups: Annotated[
+        JsonListString,
+        legacy(group="OneDragon", name="CustomGroups"),
+        legacy(group="Shared", name="CustomGroups"),
+    ] = Field(
         default_factory=lambda: "[]",
         description='自定义配置组列表：JSON 数组字符串，元素为 {"name": str, "enabled": bool}',
     )
 
-    DailyRewardPartyName: str = Field(
+    daily_reward_party_name: Annotated[
+        str,
+        legacy(group="OneDragon", name="DailyRewardPartyName"),
+        legacy(group="Shared", name="DailyRewardPartyName"),
+    ] = Field(
         default_factory=lambda: "",
         description="领取奖励队伍（对应 BetterGI 一条龙的 DailyRewardPartyName，留空不覆盖）",
     )
 
-    DefaultAdvancedStrategy: str = Field(
+    default_advanced_strategy: Annotated[
+        str,
+        legacy(group="OneDragon", name="DefaultAdvancedStrategy"),
+        legacy(group="Shared", name="DefaultAdvancedStrategy"),
+    ] = Field(
         default_factory=lambda: "默认高级策略",
         description="队伍配置默认项使用的固定高级策略名称，恒为「默认高级策略」；具体 AutoFight 覆盖项存于 AdvancedStrategies",
     )
 
-    Groups: list[str] = Field(
+    groups: Annotated[
+        list[str],
+        legacy(group="OneDragon", name="Groups"),
+        legacy(group="Shared", name="Groups"),
+    ] = Field(
         default_factory=lambda: [
             "领取邮件",
             "合成树脂",
@@ -167,37 +196,63 @@ class ShareableTaskFields(ConfigGroup):
         description="一条龙要执行的内置配置组（按组名，默认全部 8 组开启）",
     )
 
-    IfUseCustomGroups: bool = Field(
+    if_use_custom_groups: Annotated[
+        bool,
+        legacy(group="OneDragon", name="IfUseCustomGroups"),
+        legacy(group="Shared", name="IfUseCustomGroups"),
+    ] = Field(
         default_factory=lambda: False,
         description="是否管理自定义配置组（总开关；OFF 时沿 BetterGI 原生设置，自定义组原样保留）",
     )
 
-    IfUseTeams: bool = Field(
+    if_use_teams: Annotated[
+        bool,
+        legacy(group="OneDragon", name="IfUseTeams"),
+        legacy(group="Shared", name="IfUseTeams"),
+    ] = Field(
         default_factory=lambda: False,
         description="「队伍配置」总开关（胶囊开关）：ON 时表格内队伍参与运行时「战斗场景」选队； OFF 时数据保留但不参与匹配（通用队伍 PartyName/AutoBossStrategyName 照旧生效）。",
     )
 
-    PartyName: str = Field(
+    party_name: Annotated[
+        str,
+        legacy(group="OneDragon", name="PartyName"),
+        legacy(group="Shared", name="PartyName"),
+    ] = Field(
         default_factory=lambda: "",
         description="战斗队伍（对应 BetterGI 一条龙的通用 PartyName，留空不覆盖）",
     )
 
-    Plan: str = Field(
+    plan: Annotated[
+        str, legacy(group="OneDragon", name="Plan"), legacy(group="Shared", name="Plan")
+    ] = Field(
         default_factory=lambda: "",
         description="一条龙执行计划（Plan）JSON 字符串：{version, steps:[{uid,kind,name,enabled,settings}]}。 战斗 4 项（自动秘境/自动地脉花/自动幽境危战/自动首领讨伐）直连执行层时由本字段 承载其 per-任务参数；右栏对应设置仅写入本字段（不落原生一条龙配置）。",
     )
 
-    Queue: JsonListString = Field(
+    queue: Annotated[
+        JsonListString,
+        legacy(group="OneDragon", name="Queue"),
+        legacy(group="Shared", name="Queue"),
+    ] = Field(
         default_factory=lambda: "[]",
         description='一条龙队列（可视化编排）：JSON 数组字符串，按执行顺序存储，元素为 {"kind": str, "name": str}（kind ∈ builtin/js/pathing/scriptgroup/custom， 内置组名命中时后端强制 builtin）。仅表达顺序与成员（含同名重复实例）， 行启停仍由 Groups / CustomGroups 承载；为空或非法时回退旧行为 （按副本 TaskOrder 相对顺序，不重排）。',
     )
 
-    Teams: JsonListString = Field(
+    teams: Annotated[
+        JsonListString,
+        legacy(group="OneDragon", name="Teams"),
+        legacy(group="Shared", name="Teams"),
+    ] = Field(
         default_factory=lambda: "[]",
         description='队伍配置表：JSON 数组字符串，数组顺序即界面展示顺序（可拖拽重排），元素为 {"name": str,            # 队伍名称（游戏内队伍名） "strategy": str,        # 战斗策略名（留空 = 跟随通用策略 AutoBossStrategyName） "advancedStrategy": str, # 高级战斗策略名称，引用 AdvancedStrategies；留空或失效时回落「默认高级策略」 "scenes": {             # 战斗场景（可跨标签页任意叠加，空则本行不参与匹配） "domain": [{"region": str, "domain": str, "reward": str}],   # 秘境：地区/秘境名/奖励档 "leyline": [{"country": str, "type": str}],                  # 地脉花：地区/地脉类型 "boss": [{"region": str, "boss": str}]},                     # 首领讨伐：地区/首领名 "note": str,            # 备注 "enabled": bool}        # 启用状态 默认「通用队伍」固定首行不落本字段（名称/策略直绑 PartyName / AutoBossStrategyName，高级策略固定为 DefaultAdvancedStrategy）。 运行期由 team_resolver 按 L1 精确匹配 + 随机选取，写入 Plan 步骤的 masTeamOverride / masStrategyOverride（最高优先级，压过每周行与步骤级字段）；命中的队伍所选 AdvancedStrategies 再投影为战斗步骤/自定义配置组的 AutoFight 高级覆盖。',
     )
 
-    UseExecutionLayer: bool = Field(
+    use_execution_layer: Annotated[
+        bool,
+        legacy(group="OneDragon", name="UseExecutionLayer"),
+        legacy(group="Shared", name="UseExecutionLayer"),
+    ] = Field(
         default_factory=lambda: True,
         description="是否启用「直连执行层」：战斗 4 项由 MAS 自编排 Plan 驱动（按需求恒开，预留开关）。",
     )
@@ -210,7 +265,9 @@ class SharedTaskFields(ShareableTaskFields):
     （累计领奖次数按账号统计），并多一个 ``SeededAt`` 幂等标记。
     """
 
-    SeededAt: Annotated[str, ui(visibility=UiVisibility.HIDE)] = Field(
+    seeded_at: Annotated[
+        str, ui(visibility=UiVisibility.HIDE), legacy(group="Shared", name="SeededAt")
+    ] = Field(
         default_factory=lambda: "",
         description="共享配置首次播种时间（ISO 字符串，空=尚未播种；仅用于幂等，不参与运行）",
     )
@@ -221,7 +278,7 @@ class BetterGIUserConfig(UserEntry):
 
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""
-        if not check_visibility or "Queue" not in other.OneDragon.model_fields_set:
+        if not check_visibility or "queue" not in other.one_dragon.model_fields_set:
             async with config_manager.transaction():
                 await super().update(other, check_visibility=check_visibility)
             return
@@ -235,20 +292,20 @@ class BetterGIUserConfig(UserEntry):
             raise ValueError("找不到账号所属托管")
         async with config_manager.transaction():
             fields = {
-                name: other.OneDragon.__dict__[name]
-                for name in other.OneDragon.model_fields_set
+                name: other.one_dragon.__dict__[name]
+                for name in other.one_dragon.model_fields_set
             }
             normalize_user_queue(self, fields)
             patch = other.model_copy(
-                update={"OneDragon": type(other.OneDragon).model_validate(fields)}
+                update={"one_dragon": type(other.one_dragon).model_validate(fields)}
             )
             await super().update(patch, check_visibility=check_visibility)
-            root = script.Info.RootPath
+            root = script.info.root_path
             if root is not None:
-                queue = self.OneDragon.Queue
+                queue = self.one_dragon.queue
 
                 async def prepare_recordings() -> None:
-                    if self.deleted or self.OneDragon.Queue != queue:
+                    if self.deleted or self.one_dragon.queue != queue:
                         return
                     recordings = await run_in_worker(
                         partial(
@@ -263,8 +320,8 @@ class BetterGIUserConfig(UserEntry):
                         async with config_manager.execution_gate():
                             if (
                                 not self.deleted
-                                and self.OneDragon.Queue == queue
-                                and script.Info.RootPath == root
+                                and self.one_dragon.queue == queue
+                                and script.info.root_path == root
                             ):
                                 await run_in_worker(
                                     partial(write_keymouse_groups, recordings)
@@ -272,9 +329,29 @@ class BetterGIUserConfig(UserEntry):
 
                 config_manager.on_commit(prepare_recordings)
 
-    class DataFields(AccountRunFields, AccountRunStatusFields): ...
+    class DataFields(ConfigGroup):
+        last_proxy_date: Annotated[
+            datetime,
+            tz(_utils_constants.UTC4),
+            ui(format="date"),
+            legacy(group="Data", name="LastProxyDate"),
+        ] = Field(
+            description="上次代理日期",
+            default_factory=lambda: datetime(2000, 1, 1, tzinfo=_utils_constants.UTC4),
+        )
 
-    Data: DataFields = Field(default_factory=DataFields)
+        last_proxy_status: Annotated[
+            Literal["未知", "成功", "失败"],
+            legacy(group="Data", name="LastProxyStatus"),
+        ] = Field(
+            description="上次代理状态（未知/成功/失败）", default_factory=lambda: "未知"
+        )
+
+        proxy_times: Annotated[
+            int, Field(ge=0, le=9999), legacy(group="Data", name="ProxyTimes")
+        ] = Field(description="代理次数", default_factory=lambda: 0)
+
+    data: DataFields = Field(default_factory=DataFields)
 
     @model_validator(mode="before")
     @classmethod
@@ -398,48 +475,55 @@ class BetterGIUserConfig(UserEntry):
     class OneDragonFields(ShareableTaskFields):
         """账号侧任务字段：共享字段 + 账号私有的累计领奖次数。"""
 
-        BossClaimCounts: Annotated[JsonDictString, ui(visibility=UiVisibility.HIDE)] = (
-            Field(
-                default_factory=lambda: "{}",
-                description='首领讨伐累计成功领奖次数：JSON 对象，键为执行层步骤 uid（原生路径为 "native"）；'
-                "与 BGI 的 AutoBossCompletedRunCount 无关，由 MAS 维护",
-            )
+        boss_claim_counts: Annotated[
+            JsonDictString,
+            ui(visibility=UiVisibility.HIDE),
+            legacy(group="OneDragon", name="BossClaimCounts"),
+        ] = Field(
+            default_factory=lambda: "{}",
+            description='首领讨伐累计成功领奖次数：JSON 对象，键为执行层步骤 uid（原生路径为 "native"）；'
+            "与 BGI 的 AutoBossCompletedRunCount 无关，由 MAS 维护",
         )
 
-    OneDragon: OneDragonFields = Field(default_factory=OneDragonFields)
+    one_dragon: OneDragonFields = Field(default_factory=OneDragonFields)
 
     class SwitchFields(ConfigGroup):
-        GamePath: FilePath = Field(
+        game_path: Annotated[FilePath, legacy(group="Switch", name="GamePath")] = Field(
             default_factory=lambda: None,
             description="游戏客户端路径（账号级覆盖，可空）：官服/B服/国际服是三个互相隔离的客户端， B站账号只能登录B服客户端。留空 = 跟随 BetterGI 全局配置的游戏路径；填写后该账号运行时由 MAS 按此路径临时拉起游戏（不修改 BetterGI 配置），实现同托管 混服账号各用各的客户端",
         )
 
-        Resource: Literal["官服", "B服", "亚服", "欧服", "美服", "港澳台服"] = Field(
+        resource: Annotated[
+            Literal["官服", "B服", "亚服", "欧服", "美服", "港澳台服"],
+            legacy(group="Switch", name="Resource"),
+        ] = Field(
             default_factory=lambda: "官服",
             description="切换账号配置（BetterGI「切换账号多模式」脚本专项适配） 账号/密码复用 info.id / info.password（密码经 EncryptValidator 加密） 切换模式不再由账号配置，运行时按密码是否填写推断： 填密码 → 「账号+密码+OCR」，未填 → 「下拉列表」；B服 强制「B服切换另一个账号匹配+键鼠」。 游戏服务器（账号所在服务器：官服/B服/国际服各服务器）",
         )
 
-        Uid: str = Field(
+        uid: Annotated[str, legacy(group="Switch", name="Uid")] = Field(
             default_factory=lambda: "",
             description="账号 UID（可不填，切换前识别一致将不执行切换动作；仅 BetterGI 脚本方式生效）",
         )
 
-    Switch: SwitchFields = Field(default_factory=SwitchFields)
+    switch: SwitchFields = Field(default_factory=SwitchFields)
 
     class TaskFields(ConfigGroup):
-        OneDragonConfigName: str = Field(
+        one_dragon_config_name: Annotated[
+            str, legacy(group="Task", name="OneDragonConfigName")
+        ] = Field(
             default_factory=lambda: "",
             description="BetterGI「一条龙」配置名，对应脚本一条龙页面中已保存的配置名称",
         )
 
-    Task: TaskFields = Field(default_factory=TaskFields)
+    task: TaskFields = Field(default_factory=TaskFields)
     custom_webhooks: Annotated[
         ConfigCollection[Webhook], legacy(group="", name="Notify_CustomWebhooks")
     ] = collection(Webhook)
 
     def getTags(self) -> list[dict[str, str]]:
         tags = []
-        last_status = self.Data.LastProxyStatus
+        last_status = self.data.last_proxy_status
         tags.append(
             {
                 "text": f"上次：{_tag_last_status(last_status)}",
@@ -451,7 +535,7 @@ class BetterGIUserConfig(UserEntry):
 
             config_name = "MAS共享配置" if is_shared(self) else "MAS独立配置"
         else:
-            config_name = self.Task.OneDragonConfigName or "未设置"
+            config_name = self.task.one_dragon_config_name or "未设置"
         tags.append({"text": f"一条龙：{config_name}", "color": "orange"})
         tags.append(_tag_remained_days(self))
         tags.append(_tag_notes(self))
@@ -552,92 +636,115 @@ class BetterGIConfig(ScriptEntry):
     "BetterGI 配置（更好的原神，原生 GUI 原生来源 + 仅一条龙任务）"
 
     class UpdateFields(ConfigGroup):
-        TakeoverEnabled: bool = Field(
+        takeover_enabled: Annotated[
+            bool, legacy(group="Update", name="TakeoverEnabled")
+        ] = Field(
             default=False,
             description="运行前由 MAS 下载校验 BetterGI 官方安装包并静默更新，普通检查下载失败后沿用当前安装；运行期暂时屏蔽本体更新提示，结束恢复",
         )
-        Channel: Literal["stable", "beta"] = Field(
-            default="stable", description="BetterGI 正式版或公测版（上游 alpha）"
-        )
-        MirrorChyanCDK: Annotated[str, encrypted()] = Field(
+        channel: Annotated[
+            Literal["stable", "beta"], legacy(group="Update", name="Channel")
+        ] = Field(default="stable", description="BetterGI 正式版或公测版（上游 alpha）")
+        mirror_chyan_cdk: Annotated[
+            str, encrypted(), legacy(group="Update", name="MirrorChyanCDK")
+        ] = Field(
             default="",
             description="BetterGI Mirror 酱 CDK，留空使用全局 CDK，无 CDK 使用 GitHub",
         )
 
-    Update: UpdateFields = Field(default_factory=UpdateFields)
+    updates: UpdateFields = Field(default_factory=UpdateFields)
 
     class GameFields(ConfigGroup):
-        CloseOnFinish: bool = Field(
-            default_factory=lambda: True, description="任务结束后关闭游戏"
+        close_on_finish: Annotated[bool, legacy(group="Game", name="CloseOnFinish")] = (
+            Field(default_factory=lambda: True, description="任务结束后关闭游戏")
         )
 
-        Controller: Annotated[
+        controller: Annotated[
             Literal["电脑端-前台", "电脑端-云原神", "电脑端-桌面分身"],
             ui(visibility=UiVisibility.DISABLE),
+            legacy(group="Game", name="Controller"),
         ] = Field(
             default_factory=lambda: "电脑端-前台",
             description="控制器（游戏控制方式：电脑端-前台 / 电脑端-云原神 / 电脑端-桌面分身） ⚠️ 预留字段：当前运行时不读取（BetterGI 自行管理游戏控制），云原神 / 桌面分身 尚未开发。为将来支持而保留占位并持久化，恒为默认「电脑端-前台」，勿被判定死代码误删。",
         )
 
-        IfAutoUpdate: bool = Field(
-            default_factory=lambda: False,
-            description="是否在启动 BetterGI 前由 MAS 检查并接管原神客户端更新",
+        if_auto_update: Annotated[bool, legacy(group="Game", name="IfAutoUpdate")] = (
+            Field(
+                default_factory=lambda: False,
+                description="是否在启动 BetterGI 前由 MAS 检查并接管原神客户端更新",
+            )
         )
 
-    Game: GameFields = Field(default_factory=GameFields)
+    game_options: GameFields = Field(default_factory=GameFields)
 
-    class InfoFields(ConfigGroup):
-        Name: str = Field(
+    class InfoFields(ScriptEntry.Info):
+        name: Annotated[str, legacy(group="Info", name="Name")] = Field(
             description="托管名称", default_factory=lambda: "新 BetterGI 托管"
         )
 
-        RootPath: FolderPath = Field(
+        root_path: Annotated[FolderPath, legacy(group="Info", name="RootPath")] = Field(
             description="脚本根目录", default_factory=lambda: None
         )
 
-    Info: InfoFields = Field(default_factory=InfoFields)
+    info: InfoFields = Field(default_factory=InfoFields)
 
     # 托管级共享配置（`info.mode = shared` 的账号共用）：一段任务字段 + 一份
     # `data/{script_id}/Default` 副本目录。它是数据载体，界面由账号页按来源投影渲染，
     # 不单独出编辑页；首次切换来源时由 apply_config_source 播种。
-    Shared: SharedTaskFields = Field(default_factory=SharedTaskFields)
+    shared: SharedTaskFields = Field(default_factory=SharedTaskFields)
 
     class RunFields(ConfigGroup):
-        AccountSwitchMethod: Literal["BGI", "MAS"] = Field(
+        account_switch_method: Annotated[
+            Literal["BGI", "MAS"], legacy(group="Run", name="AccountSwitchMethod")
+        ] = Field(
             default_factory=lambda: "MAS",
-            description="账号切换方式（托管级，参考 MaaEnd Run.AccountSwitchMethod）： BGI = BetterGI「切换账号多模式」脚本执行（国际服请改用此方式）；MAS = MAS 侧 前台 OCR 直接操控游戏切号（官服/B服，游戏由 MAS 托管启动），官服/B服推荐。 默认值双轨：新建托管取类默认 MAS；既有托管（配置无该键）由 load 迁移固化 旧默认 BGI（见 _migrate_bgi_account_switch_default），保持升级前行为。",
+            description="账号切换方式（托管级，参考 MaaEnd Run.account_switch_method）： BGI = BetterGI「切换账号多模式」脚本执行（国际服请改用此方式）；MAS = MAS 侧 前台 OCR 直接操控游戏切号（官服/B服，游戏由 MAS 托管启动），官服/B服推荐。 默认值双轨：新建托管取类默认 MAS；既有托管（配置无该键）由 load 迁移固化 旧默认 BGI（见 _migrate_bgi_account_switch_default），保持升级前行为。",
         )
 
-        HardTimeLimit: Annotated[int, Field(ge=1, le=9999), none_as(1)] = Field(
+        hard_time_limit: Annotated[
+            int,
+            Field(ge=1, le=9999),
+            none_as(1),
+            legacy(group="Run", name="HardTimeLimit"),
+        ] = Field(
             default_factory=lambda: 120,
             description="单账号运行总时限（分钟），包含等待和全部重试",
         )
 
-        ProxyTimesLimit: Annotated[int, Field(ge=0, le=9999), none_as(0)] = Field(
-            description="每日代理次数限制", default_factory=lambda: 0
-        )
+        proxy_times_limit: Annotated[
+            int,
+            Field(ge=0, le=9999),
+            none_as(0),
+            legacy(group="Run", name="ProxyTimesLimit"),
+        ] = Field(description="每日代理次数限制", default_factory=lambda: 0)
 
-        RunTimeLimit: Annotated[int, Field(ge=1, le=9999), none_as(1)] = Field(
-            description="日志超时限制", default_factory=lambda: 10
-        )
+        run_time_limit: Annotated[
+            int,
+            Field(ge=1, le=9999),
+            none_as(1),
+            legacy(group="Run", name="RunTimeLimit"),
+        ] = Field(description="日志超时限制", default_factory=lambda: 10)
 
-        RunTimesLimit: Annotated[int, Field(ge=1, le=9999), none_as(1)] = Field(
-            description="重试次数限制", default_factory=lambda: 3
-        )
+        run_times_limit: Annotated[
+            int,
+            Field(ge=1, le=9999),
+            none_as(1),
+            legacy(group="Run", name="RunTimesLimit"),
+        ] = Field(description="重试次数限制", default_factory=lambda: 3)
 
-        UseAdmin: bool = Field(
+        use_admin: Annotated[bool, legacy(group="Run", name="UseAdmin")] = Field(
             default_factory=lambda: True,
             description="以管理员身份运行 MAS 时 BetterGI 也以管理员权限启动（子进程继承令牌）；MAS 未提权时以普通权限启动，并在调度日志提示。"
             "不会单独用 runas 提权 BGI——提权后的 BGI 无法被 MAS 接管（OpenProcess 拒绝访问）或可靠终止。",
         )
 
-        failure_replay_enabled: Annotated[bool, ui(span=8)] = Field(
-            default=False, description="OBS 失败回放"
-        )
+        failure_replay_enabled: Annotated[
+            bool, ui(span=8), legacy(group="Run", name="failure_replay_enabled")
+        ] = Field(default=False, description="OBS 失败回放")
 
-    Run: RunFields = Field(default_factory=RunFields)
+    run: RunFields = Field(default_factory=RunFields)
 
-    @ui_visibility("Run.failure_replay_enabled")
+    @ui_visibility("run.failure_replay_enabled")
     def _failure_replay_visibility(self) -> UiVisibility:
         return (
             UiVisibility.SHOW
@@ -646,16 +753,6 @@ class BetterGIConfig(ScriptEntry):
         )
 
     users: ConfigCollection[BetterGIUserConfig] = collection(BetterGIUserConfig)
-
-    class Metadata(ScriptEntry.Info):
-        name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    @virtual_field("info.name")
-    def plugin_name(self):
-        """向宿主提供已有托管名称。"""
-        return self.Info.Name
 
     @classmethod
     def normalize_payload(cls, data):
@@ -682,5 +779,5 @@ class BetterGIConfig(ScriptEntry):
 
 
 BetterGIConfig.connect(
-    BetterGIConfig.validate_root_path, phase="runtime", group="Info", field="RootPath"
+    BetterGIConfig.validate_root_path, phase="runtime", group="info", field="root_path"
 )

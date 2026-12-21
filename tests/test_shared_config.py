@@ -56,7 +56,7 @@ async def _script_with_user(monkeypatch, tmp_path):
     (installation / "User" / "OneDragon").mkdir(parents=True, exist_ok=True)
     (installation / "BetterGI.exe").touch()
     await script.update(
-        BetterGIConfig.model_validate({"Info": {"RootPath": installation}})
+        BetterGIConfig.model_validate({"info": {"root_path": installation}})
     )
     user_uid, user = await Config.add_user(str(script_uid))
     return script, user
@@ -82,7 +82,7 @@ async def test_shared_account_points_at_default_owner(monkeypatch, tmp_path):
     uid = str(user.uid)
     assert user.info.config_path == str(tmp_path / "data" / str(script.uid) / uid)
 
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
     assert user.info.config_path == str(tmp_path / "data" / str(script.uid) / "Default")
     # 来源派生开关保持旧语义（shared/independent=开、native=关）
     assert user.info.if_quick_config is True
@@ -95,7 +95,7 @@ async def test_switch_to_shared_seeds_fields_and_files_once(monkeypatch, tmp_pat
 
     await user.update(
         BetterGIUserConfig.model_validate(
-            {"OneDragon": {"Plan": '{"steps": []}', "Groups": ["自动秘境"]}}
+            {"one_dragon": {"plan": '{"steps": []}', "groups": ["自动秘境"]}}
         ),
         check_visibility=False,
     )
@@ -104,12 +104,12 @@ async def test_switch_to_shared_seeds_fields_and_files_once(monkeypatch, tmp_pat
         seed, {"TaskDefinitions": {"a": "自动秘境"}, "TaskOrder": ["a"]}
     )
 
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
 
-    shared = script.Shared
-    assert shared.Plan == '{"steps": []}'
-    assert shared.Groups == ["自动秘境"]
-    assert shared.SeededAt
+    shared = script.shared
+    assert shared.plan == '{"steps": []}'
+    assert shared.groups == ["自动秘境"]
+    assert shared.seeded_at
     copied = one_dragon.per_owner_one_dragon_path(
         sid, "Default", one_dragon.launch_slot_name()
     )
@@ -118,12 +118,12 @@ async def test_switch_to_shared_seeds_fields_and_files_once(monkeypatch, tmp_pat
     # 第二个账号切共享：已播种过 → 不覆盖（各自保留自己的独立字段，切回时还在）
     _, other = await Config.add_user(sid)
     await other.update(
-        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[1]}'}}),
+        BetterGIUserConfig.model_validate({"one_dragon": {"plan": '{"steps":[1]}'}}),
         check_visibility=False,
     )
-    await other.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
-    assert script.Shared.Plan == '{"steps": []}'
-    assert other.OneDragon.Plan == '{"steps":[1]}'
+    await other.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
+    assert script.shared.plan == '{"steps": []}'
+    assert other.one_dragon.plan == '{"steps":[1]}'
 
 
 async def test_materialize_shared_uses_default_copy_but_account_prefix(
@@ -166,7 +166,7 @@ async def test_runtime_backup_annotates_base_and_restores_to_owner(
     )
 
     backup_archive.archive_mas_runtime_backup(
-        sid, uid, {"Plan": "{}"}, owner="Default", base="shared"
+        sid, uid, {"plan": "{}"}, owner="Default", base="shared"
     )
     times = backup_archive.list_mas_backups(sid, uid)
     assert times
@@ -175,7 +175,7 @@ async def test_runtime_backup_annotates_base_and_restores_to_owner(
     assert base_file.read_text(encoding="utf-8") == "shared"
 
     # 预览必须讲清「恢复会作用到共享配置」
-    preview = backup_archive.build_mas_preview(backup_dir, {"Plan": "{}"})
+    preview = backup_archive.build_mas_preview(backup_dir, {"plan": "{}"})
     scope = next(item for item in preview["sections"] if item["name"] == "scope")
     assert "共享" in scope["rows"][0]["value"]
 
@@ -204,7 +204,7 @@ async def test_shared_right_pane_settings_write_default_copy(monkeypatch, tmp_pa
 
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
 
     await api_service.save_one_dragon_settings(
         sid,
@@ -217,7 +217,7 @@ async def test_shared_right_pane_settings_write_default_copy(monkeypatch, tmp_pa
         },
     )
 
-    assert "totalRunCountLimit" in script.Shared.Plan
+    assert "totalRunCountLimit" in script.shared.plan
     default_copy = one_dragon.per_owner_one_dragon_path(
         sid, "Default", one_dragon.launch_slot_name()
     )
@@ -235,7 +235,7 @@ async def test_shared_teapot_purchase_day_is_written_to_default_copy(
 
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
     purchase = ["星期四", "须臾树脂", "祝圣精华"]
 
     await api_service.save_one_dragon_settings(
@@ -280,7 +280,7 @@ async def test_unchanged_legacy_purchase_does_not_block_plan_or_other_settings(
 
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
     legacy = ["须臾树脂"]
     default_copy = one_dragon.per_owner_one_dragon_path(
         sid, "Default", one_dragon.launch_slot_name()
@@ -288,7 +288,7 @@ async def test_unchanged_legacy_purchase_does_not_block_plan_or_other_settings(
     seed = one_dragon.load_seed_template()
     seed["SecretTreasureObjects"] = legacy
     one_dragon.write_file(default_copy, seed)
-    plan_before = script.Shared.Plan
+    plan_before = script.shared.plan
 
     await api_service.save_one_dragon_settings(
         sid,
@@ -301,8 +301,8 @@ async def test_unchanged_legacy_purchase_does_not_block_plan_or_other_settings(
         },
     )
 
-    assert script.Shared.Plan != plan_before
-    assert "totalRunCountLimit" in script.Shared.Plan
+    assert script.shared.plan != plan_before
+    assert "totalRunCountLimit" in script.shared.plan
     saved = one_dragon.read_file(default_copy)
     assert saved["AutoBossTotalRunCountLimit"] == 9
     assert saved["SecretTreasureObjects"] == legacy
@@ -315,14 +315,14 @@ async def test_changed_invalid_purchase_blocks_plan_and_copy_writes(
 
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
     default_copy = one_dragon.per_owner_one_dragon_path(
         sid, "Default", one_dragon.launch_slot_name()
     )
     seed = one_dragon.load_seed_template()
     seed["SecretTreasureObjects"] = ["须臾树脂"]
     one_dragon.write_file(default_copy, seed)
-    plan_before = script.Shared.Plan
+    plan_before = script.shared.plan
     copy_before = default_copy.read_bytes()
 
     with pytest.raises(ValueError, match="缺少有效的购买日期"):
@@ -338,7 +338,7 @@ async def test_changed_invalid_purchase_blocks_plan_and_copy_writes(
             },
         )
 
-    assert script.Shared.Plan == plan_before
+    assert script.shared.plan == plan_before
     assert default_copy.read_bytes() == copy_before
 
 
@@ -347,16 +347,16 @@ async def test_save_shared_fields_requires_shared_source(monkeypatch, tmp_path):
     sid, uid = str(script.uid), str(user.uid)
 
     with pytest.raises(ValueError):
-        await api_service.save_shared_fields(sid, uid, {"Plan": "{}"})
+        await api_service.save_shared_fields(sid, uid, {"plan": "{}"})
 
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
     data = await api_service.save_shared_fields(
-        sid, uid, {"Plan": '{"steps":[1]}', "BossClaimCounts": "{}"}
+        sid, uid, {"plan": '{"steps":[1]}', "boss_claim_counts": "{}"}
     )
-    assert script.Shared.Plan == '{"steps":[1]}'
+    assert script.shared.plan == '{"steps":[1]}'
     # 白名单外字段（账号私有计数）不得写进共享配置
-    assert "BossClaimCounts" not in data
-    assert user.OneDragon.BossClaimCounts == "{}"
+    assert "boss_claim_counts" not in data
+    assert user.one_dragon.boss_claim_counts == "{}"
 
 
 async def test_ensure_shared_seed_backfills_unseeded_shared(monkeypatch, tmp_path):
@@ -364,27 +364,27 @@ async def test_ensure_shared_seed_backfills_unseeded_shared(monkeypatch, tmp_pat
 
     script, user = await _script_with_user(monkeypatch, tmp_path)
     await user.update(
-        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[7]}'}}),
+        BetterGIUserConfig.model_validate({"one_dragon": {"plan": '{"steps":[7]}'}}),
         check_visibility=False,
     )
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
 
     # 模拟「共享段为空且没有播种标记」的存量配置（如加载时钩子未跑）
-    script.Shared.SeededAt = ""
-    script.Shared.Plan = ""
+    script.shared.seeded_at = ""
+    script.shared.plan = ""
     await script.commit()
 
     await config_source.ensure_shared_seed(script, user)
-    assert script.Shared.SeededAt
-    assert script.Shared.Plan == '{"steps":[7]}'
+    assert script.shared.seeded_at
+    assert script.shared.plan == '{"steps":[7]}'
 
     # 幂等：已播种不覆盖
     await user.update(
-        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[8]}'}}),
+        BetterGIUserConfig.model_validate({"one_dragon": {"plan": '{"steps":[8]}'}}),
         check_visibility=False,
     )
     await config_source.ensure_shared_seed(script, user)
-    assert script.Shared.Plan == '{"steps":[7]}'
+    assert script.shared.plan == '{"steps":[7]}'
 
 
 async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
@@ -396,7 +396,7 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
     # 独立 → 共享
     await user.update(
         BetterGIUserConfig.model_validate(
-            {"OneDragon": {"Plan": '{"steps":[9]}', "Groups": ["自动秘境"]}}
+            {"one_dragon": {"plan": '{"steps":[9]}', "groups": ["自动秘境"]}}
         ),
         check_visibility=False,
     )
@@ -416,15 +416,15 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
             "files": 1,
         }
     )
-    assert script.Shared.Plan == '{"steps":[9]}'
-    assert script.Shared.Groups == ["自动秘境"]
-    assert script.Shared.SeededAt
+    assert script.shared.plan == '{"steps":[9]}'
+    assert script.shared.groups == ["自动秘境"]
+    assert script.shared.seeded_at
     default_dir = backup_archive.mas_owner_dir(sid, "Default")
     assert (default_dir / "ScriptGroup" / "g.json").is_file()
 
     # 共享 → 独立（先切来源，再改共享侧内容）
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
-    script.Shared.Plan = '{"steps":[2]}'
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
+    script.shared.plan = '{"steps":[2]}'
     await script.commit()
     (default_dir / "ScriptGroup" / "g.json").write_text(
         '{"name": "g2"}', encoding="utf-8"
@@ -432,17 +432,17 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
 
     stats = await api_service.copy_task_config(sid, uid)
     assert stats["source"] == "shared" and stats["target"] == "independent"
-    assert user.OneDragon.Plan == '{"steps":[2]}'
+    assert user.one_dragon.plan == '{"steps":[2]}'
     assert json.loads(
         (account_dir / "ScriptGroup" / "g.json").read_text(encoding="utf-8")
     ) == {"name": "g2"}
     # 账号私有计数不参与复制
-    assert user.OneDragon.BossClaimCounts == "{}"
+    assert user.one_dragon.boss_claim_counts == "{}"
 
 
 async def test_copy_task_config_rejects_native(monkeypatch, tmp_path):
     script, user = await _script_with_user(monkeypatch, tmp_path)
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "native"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "native"}}))
     with pytest.raises(ValueError):
         await api_service.copy_task_config(str(script.uid), str(user.uid))
 
@@ -453,7 +453,7 @@ async def test_copy_archives_target_side_before_overwrite(monkeypatch, tmp_path)
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
     await script.update(
-        BetterGIConfig.model_validate({"Shared": {"Plan": '{"steps":[3]}'}}),
+        BetterGIConfig.model_validate({"shared": {"plan": '{"steps":[3]}'}}),
         check_visibility=False,
     )
     default_dir = backup_archive.mas_owner_dir(sid, "Default")
@@ -462,7 +462,7 @@ async def test_copy_archives_target_side_before_overwrite(monkeypatch, tmp_path)
         '{"old": true}', encoding="utf-8"
     )
     await user.update(
-        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[9]}'}}),
+        BetterGIUserConfig.model_validate({"one_dragon": {"plan": '{"steps":[9]}'}}),
         check_visibility=False,
     )
 
@@ -476,7 +476,7 @@ async def test_copy_archives_target_side_before_overwrite(monkeypatch, tmp_path)
     assert (backup_dir / "OneDragon" / "marker.json").is_file()
     assert (backup_dir / "_mas_base").read_text(encoding="utf-8") == "shared"
     # 复制完成：共享已被来源覆盖
-    assert script.Shared.Plan == '{"steps":[9]}'
+    assert script.shared.plan == '{"steps":[9]}'
 
 
 async def test_copy_archives_account_side_when_shared_is_source(monkeypatch, tmp_path):
@@ -484,9 +484,9 @@ async def test_copy_archives_account_side_when_shared_is_source(monkeypatch, tmp
 
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
     await user.update(
-        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[4]}'}}),
+        BetterGIUserConfig.model_validate({"one_dragon": {"plan": '{"steps":[4]}'}}),
         check_visibility=False,
     )
     account_dir = backup_archive.mas_owner_dir(sid, uid)
@@ -494,7 +494,7 @@ async def test_copy_archives_account_side_when_shared_is_source(monkeypatch, tmp
     (account_dir / "ScriptGroup" / "old.json").write_text(
         '{"name": "old"}', encoding="utf-8"
     )
-    script.Shared.Plan = '{"steps":[7]}'
+    script.shared.plan = '{"steps":[7]}'
     await script.commit()
 
     await api_service.copy_task_config(sid, uid)
@@ -505,7 +505,7 @@ async def test_copy_archives_account_side_when_shared_is_source(monkeypatch, tmp
     assert overlay["Plan"] == '{"steps":[4]}'
     assert (backup_dir / "ScriptGroup" / "old.json").is_file()
     assert (backup_dir / "_mas_base").read_text(encoding="utf-8") == "independent"
-    assert user.OneDragon.Plan == '{"steps":[7]}'
+    assert user.one_dragon.plan == '{"steps":[7]}'
 
 
 async def test_copy_backup_restores_overwritten_autofight_defaults(
@@ -520,22 +520,22 @@ async def test_copy_backup_restores_overwritten_autofight_defaults(
     await user.update(
         BetterGIUserConfig.model_validate(
             {
-                "OneDragon": {
-                    "AutoFightDefaults": json.dumps(account_defaults),
-                    "Plan": '{"steps":[4]}',
+                "one_dragon": {
+                    "auto_fight_defaults": json.dumps(account_defaults),
+                    "plan": '{"steps":[4]}',
                 }
             }
         ),
         check_visibility=False,
     )
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
-    script.Shared.AutoFightDefaults = json.dumps(shared_defaults)
-    script.Shared.Plan = '{"steps":[7]}'
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
+    script.shared.auto_fight_defaults = json.dumps(shared_defaults)
+    script.shared.plan = '{"steps":[7]}'
     await script.commit()
 
     await api_service.copy_task_config(sid, uid)
 
-    assert json.loads(user.OneDragon.AutoFightDefaults) == shared_defaults
+    assert json.loads(user.one_dragon.auto_fight_defaults) == shared_defaults
     times = backup_archive.list_mas_backups(sid, uid)
     assert times
     backup_dir = backup_archive.get_mas_backup_dir(sid, uid, times[0])
@@ -551,8 +551,8 @@ async def test_copy_backup_restores_overwritten_autofight_defaults(
 
     await Config.restore_config_backup(sid, uid, times[0], "mas")
 
-    assert json.loads(user.OneDragon.AutoFightDefaults) == account_defaults
-    assert user.OneDragon.Plan == '{"steps":[4]}'
+    assert json.loads(user.one_dragon.auto_fight_defaults) == account_defaults
+    assert user.one_dragon.plan == '{"steps":[4]}'
 
 
 async def test_copy_aborts_when_target_backup_fails(monkeypatch, tmp_path):
@@ -561,11 +561,11 @@ async def test_copy_aborts_when_target_backup_fails(monkeypatch, tmp_path):
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
     await script.update(
-        BetterGIConfig.model_validate({"Shared": {"Plan": '{"steps":[1]}'}}),
+        BetterGIConfig.model_validate({"shared": {"plan": '{"steps":[1]}'}}),
         check_visibility=False,
     )
     await user.update(
-        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[2]}'}}),
+        BetterGIUserConfig.model_validate({"one_dragon": {"plan": '{"steps":[2]}'}}),
         check_visibility=False,
     )
 
@@ -575,22 +575,22 @@ async def test_copy_aborts_when_target_backup_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(backup_archive, "archive_mas_backup", boom)
     with pytest.raises(ValueError, match="存底失败"):
         await api_service.copy_task_config(sid, uid)
-    assert script.Shared.Plan == '{"steps":[1]}'
+    assert script.shared.plan == '{"steps":[1]}'
 
 
 async def test_restore_entry_reads_back_account_server_and_config_name(
     monkeypatch, tmp_path
 ):
-    """恢复入口回填的 Switch.Resource / Task.OneDragonConfigName 必须能读回。"""
+    """恢复入口回填的 Switch.resource / Task.one_dragon_config_name 必须能读回。"""
 
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)
     await user.update(
         BetterGIUserConfig.model_validate(
             {
-                "OneDragon": {"Plan": '{"steps":[5]}'},
-                "Switch": {"Resource": "B服"},
-                "Task": {"OneDragonConfigName": "旧配置"},
+                "one_dragon": {"plan": '{"steps":[5]}'},
+                "switch": {"resource": "B服"},
+                "task": {"one_dragon_config_name": "旧配置"},
             }
         ),
         check_visibility=False,
@@ -603,15 +603,15 @@ async def test_restore_entry_reads_back_account_server_and_config_name(
     await user.update(
         BetterGIUserConfig.model_validate(
             {
-                "OneDragon": {"Plan": '{"steps":[6]}'},
-                "Switch": {"Resource": "亚服"},
-                "Task": {"OneDragonConfigName": "新配置"},
+                "one_dragon": {"plan": '{"steps":[6]}'},
+                "switch": {"resource": "亚服"},
+                "task": {"one_dragon_config_name": "新配置"},
             }
         ),
         check_visibility=False,
     )
     await Config.restore_config_backup(sid, uid, ts, "mas")
 
-    assert user.Switch.Resource == "B服"
-    assert user.Task.OneDragonConfigName == "旧配置"
-    assert user.OneDragon.Plan == '{"steps":[5]}'
+    assert user.switch.resource == "B服"
+    assert user.task.one_dragon_config_name == "旧配置"
+    assert user.one_dragon.plan == '{"steps":[5]}'

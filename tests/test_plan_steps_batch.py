@@ -18,7 +18,7 @@ from bettergi_adapter.tools import one_dragon_plan
 class _FakeConfig:
     """替身：记录 update 调用次数，Plan 由 monkeypatch 的解析/序列化处理。"""
 
-    OneDragon = SimpleNamespace(Plan="")
+    one_dragon = SimpleNamespace(plan="")
 
     def __init__(self) -> None:
         self.updates: list[dict] = []
@@ -70,7 +70,7 @@ async def test_batch_steps_written_once(fake_plan: _FakeConfig) -> None:
     assert applied == 2
     # 关键：整批只提交一次，不存在"第一条成功、第二条失败"的中间态
     assert len(fake_plan.updates) == 1
-    plan = json.loads(fake_plan.updates[0]["OneDragon"]["Plan"])
+    plan = json.loads(fake_plan.updates[0]["one_dragon"]["plan"])
     assert {step["name"]: step["enabled"] for step in plan} == {
         "自动秘境": False,
         "自动地脉花": False,
@@ -84,7 +84,7 @@ async def test_batch_steps_creates_missing_step(fake_plan: _FakeConfig) -> None:
 
     assert applied == 1
     assert len(fake_plan.updates) == 1
-    plan = json.loads(fake_plan.updates[0]["OneDragon"]["Plan"])
+    plan = json.loads(fake_plan.updates[0]["one_dragon"]["plan"])
     added = next(step for step in plan if step["name"] == "自动秘境-3")
     assert added["enabled"] is True and added["kind"] == "builtin" and added["uid"]
 
@@ -95,7 +95,7 @@ async def test_single_step_entry_uses_same_write_path(fake_plan: _FakeConfig) ->
     )
 
     assert len(fake_plan.updates) == 1
-    plan = json.loads(fake_plan.updates[0]["OneDragon"]["Plan"])
+    plan = json.loads(fake_plan.updates[0]["one_dragon"]["plan"])
     assert {step["name"]: step["enabled"] for step in plan}["自动秘境"] is False
 
 

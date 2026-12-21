@@ -19,7 +19,7 @@
 """BetterGI 的原神客户端更新。
 
 原神客户端由 BetterGI 自己启停，MAS 这边只经 ``game_info`` 拿到生效的游戏程序路径
-（账号级 ``Switch.GamePath`` 优先，否则透传 BGI 全局配置），**不读 BGI 的其他私有
+（账号级 ``Switch.game_path`` 优先，否则透传 BGI 全局配置），**不读 BGI 的其他私有
 状态**。
 
 本文件只做「取生效路径 → 判渠道 → 推调度台 → 决定本次任务是否继续」，查版本、下载、
@@ -27,7 +27,7 @@
 写进 app.log**，这里只把影响本轮任务命运的少数几行推到调度台，免得刷掉专项自己的日志。
 两种入口共用同一条判定链：
 
-- **自动入口**（:func:`ensure_game_updated` 默认）：任务启动游戏前按 ``Game.IfAutoUpdate``
+- **自动入口**（:func:`ensure_game_updated` 默认）：任务启动游戏前按 ``Game.if_auto_update``
   开关检查，查不到 / 环境不允许就放行，确知需要更新却做不了才阻断；
 - **手动入口**（``manual=True``）：账号页「检查更新」由用户主动触发，跳过开关，凡 MAS
   无法自动完成的都直接抛错，由用户自己决定后续处理。
@@ -98,7 +98,7 @@ async def ensure_game_updated(
 
     Args:
         manual: 是否为账号页「检查更新」手动触发。``True`` 时忽略
-            ``Game.IfAutoUpdate`` 开关，且凡 MAS 无法自动完成的都抛
+            ``Game.if_auto_update`` 开关，且凡 MAS 无法自动完成的都抛
             ``RuntimeError``——用户主动发起就该得到明确的失败原因，而不是像自动
             流程那样静默放行。
     Returns:
@@ -110,11 +110,11 @@ async def ensure_game_updated(
         RuntimeError: ``manual=True`` 且无法自动完成时（路径 / 渠道不可用、游戏运行中、
             问不出结论、只能全量更新、更新失败）。
     """
-    if not manual and (not script_config.Game.IfAutoUpdate):
+    if not manual and (not script_config.game_options.if_auto_update):
         # 开关没开是常态，什么都不写：否则每次无关任务都要刷一行
         return True
 
-    root_path = Path(str(script_config.Info.RootPath or "."))
+    root_path = Path(str(script_config.info.root_path or "."))
     user_game_path = str(client_executable_path(user_config) or "")
     try:
         game_exe = game_info.resolve_game_exe(root_path, user_game_path)

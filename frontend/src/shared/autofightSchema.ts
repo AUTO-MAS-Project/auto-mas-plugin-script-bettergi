@@ -190,7 +190,7 @@ const bossFinishDetect: DragonSettingField[] = [
   }),
 ]
 
-// 以下任务自身的高级项仍走一条龙 Plan，不是四组共享 AutoFight 默认值。
+// 以下任务自身的高级项仍走一条龙 plan，不是四组共享 AutoFight 默认值。
 // 它们从各组原来的「刷取设置」/「每日讨伐」页移入本页，字段 key、存储和运行时映射不变。
 const bossTaskAdvanced: DragonSettingField[] = [
   groupField('AutoBossReviveRetryCount', '角色死亡后重试次数', 'number', {

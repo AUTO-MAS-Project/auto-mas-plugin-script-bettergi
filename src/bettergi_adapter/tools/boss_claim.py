@@ -148,7 +148,7 @@ def collect_boss_claims(log: str) -> dict[str, int]:
 
 
 def decode_claim_counts(raw: Any) -> dict[str, int]:
-    """把 ``OneDragon.BossClaimCounts`` 的 JSON 字符串解码为 ``{键: 次数}``。
+    """把 ``OneDragon.boss_claim_counts`` 的 JSON 字符串解码为 ``{键: 次数}``。
 
     非法 JSON、非对象、非正整数一律忽略，保证坏数据不会让任务起不来。
     """

@@ -21,12 +21,12 @@ export function defaultTeamAdvanced(raw: unknown): string {
   return raw == null ? DEFAULT_TEAM_ADVANCED_STRATEGY : String(raw)
 }
 
-/** 默认行三个输入分别直绑 OneDragon 字段，不写入 Teams JSON。 */
+/** 默认行三个输入分别直绑 one_dragon 字段，不写入 teams JSON。 */
 export function defaultTeamFieldPatch(
   field: DefaultTeamField,
   value: string
 ): Record<string, string> {
-  if (field === 'name') return { PartyName: value }
-  if (field === 'strategy') return { AutoBossStrategyName: value }
-  return { DefaultAdvancedStrategy: value }
+  if (field === 'name') return { party_name: value }
+  if (field === 'strategy') return { auto_boss_strategy_name: value }
+  return { default_advanced_strategy: value }
 }

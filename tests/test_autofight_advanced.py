@@ -671,14 +671,14 @@ def _scope_worker(tmp_path, queue, *, execution_layer, groups=None, plan=None):
     worker.script_info = SimpleNamespace(script_id=sid)
     worker.cur_user_item = SimpleNamespace(user_id=uid, name="scope")
     worker.cur_user_config = SimpleNamespace(
-        OneDragon=SimpleNamespace(
-            PartyName="",
-            DailyRewardPartyName="",
-            AutoBossStrategyName="",
-            AutoFightDefaults='{"enabled":true,"lockLostWaitTime":0.9}',
+        one_dragon=SimpleNamespace(
+            party_name="",
+            daily_reward_party_name="",
+            auto_boss_strategy_name="",
+            auto_fight_defaults='{"enabled":true,"lockLostWaitTime":0.9}',
         )
     )
-    worker.od_fields = worker.cur_user_config.OneDragon
+    worker.od_fields = worker.cur_user_config.one_dragon
     worker.config_owner = uid
     worker.use_mas_config = True
     worker.use_execution_layer = execution_layer
@@ -806,13 +806,13 @@ def test_shareable_model_contains_hidden_defaults_field(tmp_path):
     from bettergi_adapter.config import BetterGIUserConfig
     from bettergi_adapter.tools import config_source
 
-    fields = BetterGIUserConfig.model_fields["OneDragon"].annotation.model_fields
-    assert "AutoFightDefaults" in fields
-    assert fields["AutoFightDefaults"].default_factory() == "{}"
-    assert fields["DefaultAdvancedStrategy"].default_factory() == "默认高级策略"
-    assert fields["AdvancedStrategies"].default_factory() == "[]"
-    assert "DefaultAdvancedStrategy" in config_source.SHARED_TASK_FIELDS
-    assert "AdvancedStrategies" in config_source.SHARED_TASK_FIELDS
+    fields = BetterGIUserConfig.model_fields["one_dragon"].annotation.model_fields
+    assert "auto_fight_defaults" in fields
+    assert fields["auto_fight_defaults"].default_factory() == "{}"
+    assert fields["default_advanced_strategy"].default_factory() == "默认高级策略"
+    assert fields["advanced_strategies"].default_factory() == "[]"
+    assert "default_advanced_strategy" in config_source.SHARED_TASK_FIELDS
+    assert "advanced_strategies" in config_source.SHARED_TASK_FIELDS
 
 
 def test_plugin_styles_not_double_scoped():
@@ -884,12 +884,12 @@ async def test_shared_defaults_roundtrip_through_api_service(monkeypatch, tmp_pa
     (installation / "User" / "OneDragon").mkdir(parents=True)
     (installation / "BetterGI.exe").touch()
     await script.update(
-        BetterGIConfig.model_validate({"Info": {"RootPath": str(installation)}})
+        BetterGIConfig.model_validate({"info": {"root_path": str(installation)}})
     )
     uid, user = await Config.add_user(sid)
     uid = str(uid)
     await user.update(
-        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[]}'}}),
+        BetterGIUserConfig.model_validate({"one_dragon": {"plan": '{"steps":[]}'}}),
         check_visibility=False,
     )
 
@@ -910,23 +910,23 @@ async def test_shared_defaults_roundtrip_through_api_service(monkeypatch, tmp_pa
     assert saved["damageNumberRecognitionMode"] == 1
     assert saved["finishDetectConfig.rotaryFactor"] == 8
     assert api_service.read_autofight_defaults(sid, uid) == saved
-    assert user.OneDragon.Plan == '{"steps":[]}'  # 写独立适配层字段，不碰 Plan
+    assert user.one_dragon.plan == '{"steps":[]}'  # 写独立适配层字段，不碰 Plan
 
     # shared：字段转由托管 Shared 承载，同一份记录供共享账号读取。
-    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(BetterGIUserConfig.model_validate({"info": {"mode": "shared"}}))
     shared_saved = await api_service.save_autofight_defaults(
         sid, uid, {"enabled": True, "swimmingEnabled": False}
     )
-    assert script.Shared.AutoFightDefaults
+    assert script.shared.auto_fight_defaults
     assert api_service.read_autofight_defaults(sid, uid)["swimmingEnabled"] is False
     assert shared_saved["swimmingEnabled"] is False
     # 原 independent 字段不被 shared 覆盖时改动。
-    assert user.OneDragon.AutoFightDefaults != script.Shared.AutoFightDefaults
+    assert user.one_dragon.auto_fight_defaults != script.shared.auto_fight_defaults
 
     # 非法保存不落盘。
-    before = script.Shared.AutoFightDefaults
+    before = script.shared.auto_fight_defaults
     with pytest.raises(ValueError):
         await api_service.save_autofight_defaults(
             sid, uid, {"enabled": True, "damageNumberRecognitionMode": "bad"}
         )
-    assert script.Shared.AutoFightDefaults == before
+    assert script.shared.auto_fight_defaults == before

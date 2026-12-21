@@ -4,7 +4,7 @@
 需求定稿要点：
 
 1. **四层选队优先级**
-   队伍表场景命中（非通用行） > 右栏 per-任务队伍 > 通用队伍（``OneDragon.PartyName``）
+   队伍表场景命中（非通用行） > 右栏 per-任务队伍 > 通用队伍（``OneDragon.party_name``）
    > 通用队伍留空则不设置（交由 BGI 沿用自身值）。本模块只负责第 1 层，第 2~4 层
    由 ``AutoProxy`` 既有逻辑与执行层 ``main.js`` 的取值链承担。
 
@@ -59,7 +59,7 @@ def _clean(value: Any) -> str:
 
 
 def parse_teams(raw: Any) -> list[dict[str, Any]]:
-    """解析 ``OneDragon.Teams``。
+    """解析 ``OneDragon.teams``。
 
     非法 JSON、非数组、结构异常项一律跳过（仅告警，不抛错），保证一条坏数据不会
     阻断整条一条龙。队伍名为空的条目直接剔除（无法用于切队，且会让 BGI 崩）。

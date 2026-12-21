@@ -1484,7 +1484,7 @@ def account_switch(
             面板显示的昵称匹配选号）。
         password: 账号密码；官服非空时走「登录其他账号 + 剪贴板输入账密」
             版本。B服暂不支持账密登录（验证码无法自动完成），填了也忽略。
-        resource: 目标服务器（账号配置 Switch.Resource），决定走哪套登录 UI；
+        resource: 目标服务器（账号配置 Switch.resource），决定走哪套登录 UI；
             暂仅接受「官服/B服」，其余（国际服各服）响亮失败。
         on_log: 流程进度回调（供 MAS 推送调度台日志），默认仅写日志。
 

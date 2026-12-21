@@ -20,13 +20,13 @@
 
 """BetterGI 配置来源（shared / independent / native）的唯一解析入口。
 
-BetterGI 的「配置」被劈成两半：一半是 ``UserData.<user>.OneDragon.*`` 字段，
+BetterGI 的「配置」被劈成两半：一半是 ``UserData.<user>.one_dragon.*`` 字段，
 一半是 ``data/{script}/{owner}/**`` 副本文件。共享配置要求两者同时共享，因此
 本模块同时回答三个问题，其它模块不得各自判断来源：
 
 - :func:`config_base`：该账号当前来源（三态）；
 - :func:`config_owner`：配置存储 owner（``Default`` 或账号 UUID）；
-- :func:`task_fields`：任务字段所在的配置组（``script.Shared`` 或 ``user.OneDragon``）。
+- :func:`task_fields`：任务字段所在的配置组（``script.shared`` 或 ``user.one_dragon``）。
 
 **owner 与 account 是两个概念**：owner 只用于副本目录与备份归档（共享=``Default``）；
 物化组名 ``MAS-{短id}-*``、槽位标记、日志、账号状态一律用真实账号 UUID。
@@ -57,20 +57,20 @@ SHARED_SUB_DIRS = ("OneDragon", "ScriptGroup", "GlobalDomain", "GlobalStygian")
 """会被共享的副本子目录（与 ``backup_archive._PER_USER_SUB_DIRS`` 同源）。"""
 
 SHARED_TASK_FIELDS = (
-    "AdvancedStrategies",
-    "AutoBossStrategyName",
-    "AutoFightDefaults",
-    "CustomGroups",
-    "DailyRewardPartyName",
-    "DefaultAdvancedStrategy",
-    "Groups",
-    "IfUseCustomGroups",
-    "IfUseTeams",
-    "PartyName",
-    "Plan",
-    "Queue",
-    "Teams",
-    "UseExecutionLayer",
+    "advanced_strategies",
+    "auto_boss_strategy_name",
+    "auto_fight_defaults",
+    "custom_groups",
+    "daily_reward_party_name",
+    "default_advanced_strategy",
+    "groups",
+    "if_use_custom_groups",
+    "if_use_teams",
+    "party_name",
+    "plan",
+    "queue",
+    "teams",
+    "use_execution_layer",
 )
 """可被 shared 账号共用的 OneDragon 字段。
 
@@ -138,15 +138,15 @@ def account_data_dir(script: Any, user: Any) -> Path:
 
 
 def task_fields(script: Any, user: Any) -> Any:
-    """任务字段所在的配置组：shared 取 ``script.Shared``，否则取 ``user.OneDragon``。
+    """任务字段所在的配置组：shared 取 ``script.shared``，否则取 ``user.one_dragon``。
 
     调用方只依赖两侧同名的字段（见 :data:`SHARED_TASK_FIELDS`），
     因此可以鸭子类型地读写，不需要分支。
     """
 
     if is_shared(user):
-        return script.Shared
-    return user.OneDragon
+        return script.shared
+    return user.one_dragon
 
 
 def copy_tree(src: Path, dst: Path, *, overwrite: bool = False) -> int:
@@ -185,10 +185,10 @@ def _has_files(directory: Path) -> bool:
 
 
 def _shared_payload(script: Any) -> dict[str, Any]:
-    """构造写入 ``script.Shared`` 的载荷（只取共享字段，便于 ``model_validate``）。"""
+    """构造写入 ``script.shared`` 的载荷（只取共享字段，便于 ``model_validate``）。"""
 
     payload: dict[str, Any] = {}
-    shared = script.Shared
+    shared = script.shared
     for key in SHARED_TASK_FIELDS:
         if hasattr(shared, key):
             payload[key] = getattr(shared, key)
@@ -198,22 +198,22 @@ def _shared_payload(script: Any) -> dict[str, Any]:
 async def seed_shared_from_user(script: Any, user: Any) -> bool:
     """首次切到 shared 时，把该账号的任务字段与副本「只补缺」地搬进共享配置。
 
-    幂等：``Shared.SeededAt`` 非空即跳过（共享配置已由别的账号 / 上次切换播种）。
+    幂等：``Shared.seeded_at`` 非空即跳过（共享配置已由别的账号 / 上次切换播种）。
     失败只记日志、不抛出——切来源不能被一次 IO 错误挡住。
     返回是否真的播种了。
     """
 
     try:
-        if str(getattr(script.Shared, "SeededAt", "") or "").strip():
+        if str(getattr(script.shared, "seeded_at", "") or "").strip():
             return False
         payload = {
-            key: getattr(user.OneDragon, key)
+            key: getattr(user.one_dragon, key)
             for key in SHARED_TASK_FIELDS
-            if hasattr(user.OneDragon, key)
+            if hasattr(user.one_dragon, key)
         }
-        payload["SeededAt"] = datetime.now().isoformat(timespec="seconds")
+        payload["seeded_at"] = datetime.now().isoformat(timespec="seconds")
         await script.update(
-            type(script).model_validate({"Shared": payload}), check_visibility=False
+            type(script).model_validate({"shared": payload}), check_visibility=False
         )
         copied = await asyncio.to_thread(
             _copy_shared_dirs, account_data_dir(script, user), shared_data_dir(script)
@@ -238,7 +238,7 @@ async def ensure_shared_seed(script: Any, user: Any) -> None:
 
     if not is_shared(user):
         return
-    if str(getattr(script.Shared, "SeededAt", "") or "").strip():
+    if str(getattr(script.shared, "seeded_at", "") or "").strip():
         return
     await seed_shared_from_user(script, user)
 
@@ -296,12 +296,12 @@ async def copy_task_config(script: Any, user: Any) -> dict[str, Any]:
         raise ValueError("原生来源没有可复制的 MAS 配置，请先切换到共享或独立配置")
     if base == BASE_SHARED:
         fields = {
-            key: getattr(script.Shared, key)
+            key: getattr(script.shared, key)
             for key in SHARED_TASK_FIELDS
-            if hasattr(script.Shared, key)
+            if hasattr(script.shared, key)
         }
         await user.update(
-            type(user).model_validate({"OneDragon": fields}), check_visibility=False
+            type(user).model_validate({"one_dragon": fields}), check_visibility=False
         )
         copied = await asyncio.to_thread(
             _copy_shared_dirs,
@@ -321,13 +321,13 @@ async def copy_task_config(script: Any, user: Any) -> dict[str, Any]:
         }
 
     fields = {
-        key: getattr(user.OneDragon, key)
+        key: getattr(user.one_dragon, key)
         for key in SHARED_TASK_FIELDS
-        if hasattr(user.OneDragon, key)
+        if hasattr(user.one_dragon, key)
     }
-    fields["SeededAt"] = datetime.now().isoformat(timespec="seconds")
+    fields["seeded_at"] = datetime.now().isoformat(timespec="seconds")
     await script.update(
-        type(script).model_validate({"Shared": fields}), check_visibility=False
+        type(script).model_validate({"shared": fields}), check_visibility=False
     )
     copied = await asyncio.to_thread(
         _copy_shared_dirs,
@@ -351,7 +351,7 @@ def shared_field_payload(shared: Any) -> dict[str, Any]:
     """把共享配置组序列化为前端可消费的扁平 dict（含 ``SeededAt``）。"""
 
     payload: dict[str, Any] = {}
-    for key in (*SHARED_TASK_FIELDS, "SeededAt"):
+    for key in (*SHARED_TASK_FIELDS, "seeded_at"):
         if hasattr(shared, key):
             value = getattr(shared, key)
             if value is not None:

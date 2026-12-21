@@ -77,14 +77,14 @@ const t = props.t
 const editor = props.editor
 const disabled = computed(() => props.disabled)
 
-const oneDragon = computed(() => config.value.OneDragon ?? {})
-const rows = computed(() => parseList<Team>(oneDragon.value.Teams))
-/** 默认项是虚拟固定行：不落入 Teams 数组，因此拖拽/删除索引永远只针对自定义行。 */
+const oneDragon = computed(() => config.value.one_dragon ?? {})
+const rows = computed(() => parseList<Team>(oneDragon.value.teams))
+/** 默认项是虚拟固定行：不落入 teams 数组，因此拖拽/删除索引永远只针对自定义行。 */
 const DEFAULT_ROW = -1
-const generalTeamName = computed(() => defaultTeamName(oneDragon.value.PartyName))
+const generalTeamName = computed(() => defaultTeamName(oneDragon.value.party_name))
 /** 与顶部通用策略同口径：原生空值回显候选首项「根据队伍自动选择」。 */
 const generalStrategyValue = computed(() =>
-  defaultTeamStrategy(oneDragon.value.AutoBossStrategyName, props.strategies)
+  defaultTeamStrategy(oneDragon.value.auto_boss_strategy_name, props.strategies)
 )
 /**
  * 当前账号的全部高级策略。旧版自由文本引用会补成空策略；
@@ -92,7 +92,7 @@ const generalStrategyValue = computed(() =>
  */
 const advancedStrategies = computed<AdvancedStrategy[]>(() =>
   normalizeAdvancedStrategies(
-    oneDragon.value.AdvancedStrategies,
+    oneDragon.value.advanced_strategies,
     rows.value.map(row => row.advancedStrategy)
   )
 )
@@ -213,7 +213,7 @@ function selectTeamStrategy(value: string) {
     setRowStrategy(target.index, value)
   } else if (target?.kind === 'default') {
     // 默认行没有独立存储：直接写顶部通用战斗策略，两边由同一字段实时回显。
-    if (String(oneDragon.value.AutoBossStrategyName ?? '') !== value) {
+    if (String(oneDragon.value.auto_boss_strategy_name ?? '') !== value) {
       update(defaultTeamFieldPatch('strategy', value))
     }
   }
@@ -287,7 +287,7 @@ function update(fields: Record<string, Value>) {
 }
 
 function persist(next: Team[]) {
-  update({ Teams: JSON.stringify(next) })
+  update({ teams: JSON.stringify(next) })
 }
 
 /** 队伍当前生效的高级策略名：默认行固定为内置默认，其余空值/失效引用回落默认。 */
@@ -319,9 +319,9 @@ async function saveAdvancedStrategies(payload: AdvancedStrategySavePayload) {
         ),
       }))
       await saveTaskFields(editor, {
-        AdvancedStrategies: JSON.stringify(payload.strategies),
-        Teams: JSON.stringify(nextTeams),
-        DefaultAdvancedStrategy: DEFAULT_ADVANCED_STRATEGY_NAME,
+        advanced_strategies: JSON.stringify(payload.strategies),
+        teams: JSON.stringify(nextTeams),
+        default_advanced_strategy: DEFAULT_ADVANCED_STRATEGY_NAME,
       })
       advancedModalOpen.value = false
     })
@@ -408,7 +408,7 @@ function submit() {
       ? [...rows.value, team]
       : rows.value.map((row, at) => (at === editing ? team : row))
   void runOperation(async () => {
-    await saveTaskFields(editor, { Teams: JSON.stringify(next) })
+    await saveTaskFields(editor, { teams: JSON.stringify(next) })
     // 只有落库成功才关弹窗：失败时保留草稿让用户接着改
     closeModal()
   })
@@ -460,13 +460,13 @@ const bossesInRegion = (region?: string): Option[] =>
     <div class="bgi-stack">
       <SwitchTile
         :title="t('bettergiTeamConfig')"
-        :description="t(oneDragon.IfUseTeams ? 'bettergiTeamGeneralHint' : 'bettergiTeamOffTip')"
-        :checked="!!oneDragon.IfUseTeams"
+        :description="t(oneDragon.if_use_teams ? 'bettergiTeamGeneralHint' : 'bettergiTeamOffTip')"
+        :checked="!!oneDragon.if_use_teams"
         :disabled="disabled"
-        @update:checked="(checked: boolean) => update({ IfUseTeams: checked })"
+        @update:checked="(checked: boolean) => update({ if_use_teams: checked })"
       />
 
-      <div v-if="oneDragon.IfUseTeams" class="bgi-stack">
+      <div v-if="oneDragon.if_use_teams" class="bgi-stack">
         <div class="bgi-team-toolbar">
           <a-button type="primary" :disabled="disabled" @click="edit()">
             <template #icon><PlusOutlined /></template>
@@ -489,7 +489,7 @@ const bossesInRegion = (region?: string): Option[] =>
             <span role="columnheader">{{ t('bettergiTeamSceneColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamActionsColumn') }}</span>
           </div>
-          <!-- 通用队伍固定首行：不存 Teams，不参与拖拽/删除；名称、策略、高级策略直绑 OneDragon。 -->
+          <!-- 通用队伍固定首行：不存 teams，不参与拖拽/删除；名称、策略、高级策略直绑 one_dragon。 -->
           <div class="bgi-team-row bgi-team-row--default" role="row">
             <span class="bgi-team-drag bgi-team-drag--empty" role="cell" aria-hidden="true" />
             <span class="bgi-team-enabled" role="cell">

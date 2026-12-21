@@ -18,8 +18,8 @@ test('默认队伍的名称与通用战斗队伍同源，包括空值', () => {
   assert.equal(defaultTeamName('主队'), '主队')
   assert.equal(defaultTeamName(''), '')
   assert.equal(defaultTeamName(undefined), '')
-  assert.deepEqual(defaultTeamFieldPatch('name', '新主队'), { PartyName: '新主队' })
-  assert.deepEqual(defaultTeamFieldPatch('name', ''), { PartyName: '' })
+  assert.deepEqual(defaultTeamFieldPatch('name', '新主队'), { party_name: '新主队' })
+  assert.deepEqual(defaultTeamFieldPatch('name', ''), { party_name: '' })
 })
 
 test('默认队伍的普通策略与顶部通用策略同口径，空值回显首项', () => {
@@ -27,8 +27,8 @@ test('默认队伍的普通策略与顶部通用策略同口径，空值回显�
   assert.equal(defaultTeamStrategy('雷电将军-班尼特-行秋-香菱', STRATEGIES), '雷电将军-班尼特-行秋-香菱')
   assert.equal(defaultTeamStrategy(undefined, []), '')
   const explicit = defaultTeamFieldPatch('strategy', '雷电将军-班尼特-行秋-香菱')
-  assert.deepEqual(explicit, { AutoBossStrategyName: '雷电将军-班尼特-行秋-香菱' })
-  assert.deepEqual(defaultTeamFieldPatch('strategy', ''), { AutoBossStrategyName: '' })
+  assert.deepEqual(explicit, { auto_boss_strategy_name: '雷电将军-班尼特-行秋-香菱' })
+  assert.deepEqual(defaultTeamFieldPatch('strategy', ''), { auto_boss_strategy_name: '' })
 })
 
 test('默认高级策略有独立字段与默认值，清空后保持为空', () => {
@@ -38,16 +38,16 @@ test('默认高级策略有独立字段与默认值，清空后保持为空', ()
   assert.equal(defaultTeamAdvanced(''), '')
   assert.equal(defaultTeamAdvanced('自定义默认文本'), '自定义默认文本')
   assert.deepEqual(defaultTeamFieldPatch('advancedStrategy', '自定义默认文本'), {
-    DefaultAdvancedStrategy: '自定义默认文本',
+    default_advanced_strategy: '自定义默认文本',
   })
 })
 
-test('三个默认行字段映射到互不相同的 OneDragon 字段', () => {
+test('三个默认行字段映射到互不相同的 one_dragon 字段', () => {
   const fields = [
     defaultTeamFieldPatch('name', 'x'),
     defaultTeamFieldPatch('strategy', 'x'),
     defaultTeamFieldPatch('advancedStrategy', 'x'),
   ].map(patch => Object.keys(patch)[0])
-  assert.deepEqual(fields, ['PartyName', 'AutoBossStrategyName', 'DefaultAdvancedStrategy'])
-  assert.equal(fields.includes('Teams'), false)
+  assert.deepEqual(fields, ['party_name', 'auto_boss_strategy_name', 'default_advanced_strategy'])
+  assert.equal(fields.includes('teams'), false)
 })
