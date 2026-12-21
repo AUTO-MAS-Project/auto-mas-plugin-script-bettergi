@@ -58,6 +58,11 @@ def _render_one_dragon_steps(steps: list[dict]) -> str:
         if s["ok"] and s.get("skipped"):
             reason = f" · {s['skip_text']}" if s.get("skip_text") else ""
             lines.append(f"⏭ {tag} {s['task']} 已跳过{reason} {span}")
+        elif s["ok"] and s.get("outcome") == "partial":
+            detail = str(s.get("warning_text") or "目标已达成，但路径未完全走完")
+            if detail.startswith("部分完成："):
+                detail = detail[len("部分完成：") :]
+            lines.append(f"◐ {tag} {s['task']} 部分完成 · {detail} {span}")
         elif s["ok"] and s.get("warning_text"):
             lines.append(f"⚠ {tag} {s['task']} 需关注 · {s['warning_text']} {span}")
         elif s["ok"] and not s["issue_count"]:
@@ -88,8 +93,10 @@ def build_statistics_payload(*, title: str, message: dict) -> NotifyPayload:
     """构造专项统计正文，投递由注入的通知服务负责。"""
 
     notices = _render_one_dragon_notices(message.get("one_dragon_steps") or [])
-    if notices:
-        message = {**message, "user_result": f"{message['user_result']}\n{notices}"}
+    route_text = str(message.get("route_report_text") or "").strip()
+    if notices or route_text:
+        extra = "\n".join(part for part in (route_text, notices) if part)
+        message = {**message, "user_result": f"{message['user_result']}\n{extra}"}
     # 简略渠道也必须带具体问题，不能只剩失败/警告数量。
     message_text = user_statistics_text(message)
     steps_text = (

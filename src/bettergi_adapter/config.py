@@ -469,6 +469,17 @@ class BetterGIUserConfig(UserEntry):
             default_factory=lambda: "汇总",
             description="任务报告节点详情的推送模式（一条龙/执行层分步表）： 关闭 = 不注入；逐条 = 逐条带回时间戳；汇总 = 按状态聚合",
         )
+        error_screenshot_mode: Literal["关闭", "仅保存", "保存并推送"] = Field(
+            default_factory=lambda: "仅保存",
+            description="任务报错截图：关闭 = 不抓取；仅保存 = 仅保存到本地 debug/bgi-task-errors；"
+            "保存并推送 = 保存后随最终代理结果通知附带截图（实际展示取决于渠道能力）。默认仅保存，不对外发送",
+        )
+        route_report_mode: Literal["跟随通用", "无", "简洁", "详细"] = Field(
+            default_factory=lambda: "跟随通用",
+            description="大地图路线任务（锄大地）专用播报：跟随通用 = 保持现有通用分步表；"
+            "无 = 两类报告都隐藏路线节点但保留真实成败；简洁 = 按材料类别汇总本次运行成功/尝试路线数；"
+            "详细 = 逐条展示材料类别、路线、状态、耗时、原因",
+        )
 
     notify: NotifyFields = Field(default_factory=NotifyFields)
 

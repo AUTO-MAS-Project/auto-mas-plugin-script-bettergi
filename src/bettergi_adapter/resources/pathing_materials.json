@@ -1,0 +1,526 @@
+{
+  "version": "2026.12.21.1",
+  "description": "受控材料词表：规范展示名与目录别名，仅用于 MAS 路线播报分类。",
+  "materials": [
+    {
+      "name": "万相石",
+      "aliases": []
+    },
+    {
+      "name": "久雨莲",
+      "aliases": []
+    },
+    {
+      "name": "云岩裂叶",
+      "aliases": []
+    },
+    {
+      "name": "便携轴承",
+      "aliases": []
+    },
+    {
+      "name": "兽肉",
+      "aliases": []
+    },
+    {
+      "name": "冬凌草",
+      "aliases": []
+    },
+    {
+      "name": "冰醋栗",
+      "aliases": []
+    },
+    {
+      "name": "冰雾花花朵",
+      "aliases": []
+    },
+    {
+      "name": "冷鲜肉",
+      "aliases": []
+    },
+    {
+      "name": "初露之源",
+      "aliases": []
+    },
+    {
+      "name": "劫波莲",
+      "aliases": []
+    },
+    {
+      "name": "卷心菜",
+      "aliases": []
+    },
+    {
+      "name": "发光髓",
+      "aliases": []
+    },
+    {
+      "name": "嘟嘟莲",
+      "aliases": []
+    },
+    {
+      "name": "圣金虫",
+      "aliases": []
+    },
+    {
+      "name": "堇瓜",
+      "aliases": []
+    },
+    {
+      "name": "塞西莉亚花",
+      "aliases": [
+        "塞西莉亚"
+      ]
+    },
+    {
+      "name": "墩墩桃",
+      "aliases": []
+    },
+    {
+      "name": "夏槲果",
+      "aliases": []
+    },
+    {
+      "name": "夜泊石",
+      "aliases": []
+    },
+    {
+      "name": "天云草实",
+      "aliases": []
+    },
+    {
+      "name": "奇异的「牙齿」",
+      "aliases": []
+    },
+    {
+      "name": "子探测单元",
+      "aliases": []
+    },
+    {
+      "name": "宿影花",
+      "aliases": []
+    },
+    {
+      "name": "寒涌石",
+      "aliases": []
+    },
+    {
+      "name": "小灯草",
+      "aliases": []
+    },
+    {
+      "name": "帕蒂沙兰",
+      "aliases": []
+    },
+    {
+      "name": "帕蒂莎兰",
+      "aliases": []
+    },
+    {
+      "name": "幽光星星",
+      "aliases": []
+    },
+    {
+      "name": "幽灯蕈",
+      "aliases": []
+    },
+    {
+      "name": "微光角菌",
+      "aliases": []
+    },
+    {
+      "name": "悼灵花",
+      "aliases": []
+    },
+    {
+      "name": "慕风蘑菇",
+      "aliases": []
+    },
+    {
+      "name": "日落果",
+      "aliases": []
+    },
+    {
+      "name": "星螺",
+      "aliases": []
+    },
+    {
+      "name": "星银矿石",
+      "aliases": []
+    },
+    {
+      "name": "晶化骨髓",
+      "aliases": []
+    },
+    {
+      "name": "晶蝶",
+      "aliases": []
+    },
+    {
+      "name": "月莲",
+      "aliases": []
+    },
+    {
+      "name": "月落银",
+      "aliases": []
+    },
+    {
+      "name": "松果",
+      "aliases": []
+    },
+    {
+      "name": "松珀香",
+      "aliases": []
+    },
+    {
+      "name": "松茸",
+      "aliases": []
+    },
+    {
+      "name": "枣椰",
+      "aliases": [
+        "椰枣"
+      ]
+    },
+    {
+      "name": "枯叶紫英",
+      "aliases": []
+    },
+    {
+      "name": "柔灯铃",
+      "aliases": []
+    },
+    {
+      "name": "树王圣体菇",
+      "aliases": []
+    },
+    {
+      "name": "树莓",
+      "aliases": []
+    },
+    {
+      "name": "植绒草",
+      "aliases": []
+    },
+    {
+      "name": "毗波耶",
+      "aliases": []
+    },
+    {
+      "name": "水晶块",
+      "aliases": []
+    },
+    {
+      "name": "汐藻",
+      "aliases": []
+    },
+    {
+      "name": "沉玉仙茗",
+      "aliases": []
+    },
+    {
+      "name": "沙脂蛹",
+      "aliases": []
+    },
+    {
+      "name": "泡泡桔",
+      "aliases": []
+    },
+    {
+      "name": "浪沫羽鳃",
+      "aliases": []
+    },
+    {
+      "name": "海灵芝",
+      "aliases": []
+    },
+    {
+      "name": "海草",
+      "aliases": []
+    },
+    {
+      "name": "海露花",
+      "aliases": []
+    },
+    {
+      "name": "清心",
+      "aliases": []
+    },
+    {
+      "name": "清水玉",
+      "aliases": []
+    },
+    {
+      "name": "湖光铃兰",
+      "aliases": []
+    },
+    {
+      "name": "澄晶实",
+      "aliases": []
+    },
+    {
+      "name": "澄晶石",
+      "aliases": []
+    },
+    {
+      "name": "灼灼彩菊",
+      "aliases": []
+    },
+    {
+      "name": "烈焰花花蕊",
+      "aliases": []
+    },
+    {
+      "name": "烛伞蘑菇",
+      "aliases": []
+    },
+    {
+      "name": "烬芯花",
+      "aliases": []
+    },
+    {
+      "name": "珊瑚真珠",
+      "aliases": []
+    },
+    {
+      "name": "琉璃百合",
+      "aliases": []
+    },
+    {
+      "name": "琉璃袋",
+      "aliases": []
+    },
+    {
+      "name": "琉鳞石",
+      "aliases": []
+    },
+    {
+      "name": "甜甜花",
+      "aliases": []
+    },
+    {
+      "name": "电气水晶",
+      "aliases": []
+    },
+    {
+      "name": "白灵果",
+      "aliases": []
+    },
+    {
+      "name": "白萝卜",
+      "aliases": []
+    },
+    {
+      "name": "白铁块",
+      "aliases": []
+    },
+    {
+      "name": "石珀",
+      "aliases": []
+    },
+    {
+      "name": "神秘的肉",
+      "aliases": []
+    },
+    {
+      "name": "禽肉",
+      "aliases": []
+    },
+    {
+      "name": "空羽蛾",
+      "aliases": []
+    },
+    {
+      "name": "竹笋",
+      "aliases": []
+    },
+    {
+      "name": "紫晶块",
+      "aliases": []
+    },
+    {
+      "name": "红果果菇",
+      "aliases": []
+    },
+    {
+      "name": "红甜菜",
+      "aliases": []
+    },
+    {
+      "name": "绝云椒椒",
+      "aliases": []
+    },
+    {
+      "name": "绯樱绣球",
+      "aliases": []
+    },
+    {
+      "name": "肉龙掌",
+      "aliases": []
+    },
+    {
+      "name": "胡萝卜",
+      "aliases": []
+    },
+    {
+      "name": "苍晶螺",
+      "aliases": []
+    },
+    {
+      "name": "苦种",
+      "aliases": []
+    },
+    {
+      "name": "苹果",
+      "aliases": []
+    },
+    {
+      "name": "茉洁草",
+      "aliases": []
+    },
+    {
+      "name": "莲蓬",
+      "aliases": []
+    },
+    {
+      "name": "萃凝晶",
+      "aliases": []
+    },
+    {
+      "name": "落落莓",
+      "aliases": []
+    },
+    {
+      "name": "蒲公英籽",
+      "aliases": [
+        "蒲公英"
+      ]
+    },
+    {
+      "name": "薄荷",
+      "aliases": []
+    },
+    {
+      "name": "蘑菇",
+      "aliases": []
+    },
+    {
+      "name": "虹彩蔷薇",
+      "aliases": []
+    },
+    {
+      "name": "虹滴晶",
+      "aliases": []
+    },
+    {
+      "name": "蜥蜴尾巴",
+      "aliases": []
+    },
+    {
+      "name": "螃蟹",
+      "aliases": []
+    },
+    {
+      "name": "血斛",
+      "aliases": []
+    },
+    {
+      "name": "赤念果",
+      "aliases": []
+    },
+    {
+      "name": "金蕨",
+      "aliases": []
+    },
+    {
+      "name": "金鱼草",
+      "aliases": []
+    },
+    {
+      "name": "钩钩果",
+      "aliases": []
+    },
+    {
+      "name": "铁块",
+      "aliases": []
+    },
+    {
+      "name": "雪球花",
+      "aliases": []
+    },
+    {
+      "name": "霓裳花",
+      "aliases": []
+    },
+    {
+      "name": "霜仙花",
+      "aliases": []
+    },
+    {
+      "name": "霜盏花",
+      "aliases": []
+    },
+    {
+      "name": "青蛙",
+      "aliases": []
+    },
+    {
+      "name": "青蜜莓",
+      "aliases": []
+    },
+    {
+      "name": "须弥蔷薇",
+      "aliases": []
+    },
+    {
+      "name": "颗粒果",
+      "aliases": []
+    },
+    {
+      "name": "风息花",
+      "aliases": []
+    },
+    {
+      "name": "风车菊",
+      "aliases": []
+    },
+    {
+      "name": "香辛果",
+      "aliases": []
+    },
+    {
+      "name": "马尾",
+      "aliases": []
+    },
+    {
+      "name": "鬼兜虫",
+      "aliases": []
+    },
+    {
+      "name": "魔晶矿",
+      "aliases": [
+        "魔晶块"
+      ]
+    },
+    {
+      "name": "鱼肉",
+      "aliases": []
+    },
+    {
+      "name": "鳅鳅宝玉",
+      "aliases": []
+    },
+    {
+      "name": "鳗肉",
+      "aliases": []
+    },
+    {
+      "name": "鸟蛋",
+      "aliases": []
+    },
+    {
+      "name": "鸣草",
+      "aliases": []
+    }
+  ]
+}
