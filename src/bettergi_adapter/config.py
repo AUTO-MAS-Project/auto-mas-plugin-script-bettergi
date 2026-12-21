@@ -341,7 +341,7 @@ class BetterGIUserConfig(UserEntry):
         )
 
         last_proxy_status: Annotated[
-            Literal["未知", "成功", "失败"],
+            Literal["未知", "成功", "失败", "维护中", "运行中"],
             legacy(group="Data", name="LastProxyStatus"),
         ] = Field(
             description="上次代理状态（未知/成功/失败）", default_factory=lambda: "未知"
