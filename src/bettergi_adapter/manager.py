@@ -22,6 +22,10 @@ import auto_mas_core.host.core_notify_report as _node_report
 from auto_mas_core import TaskMode, UserExpander
 from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
+from auto_mas_core.host.core_notify_task_content import (
+    prepare_screenshot_images,
+    screenshot_entries,
+)
 from auto_mas_core.host.core_script_update import ScriptUpdateRequest, run_script_update
 from auto_mas_core.host.models_notification_report import (
     TaskResultReport,
@@ -34,6 +38,7 @@ from auto_mas_core.host.utils import LOG_TYPE_ERROR, get_logger, log_box
 from auto_mas_core.host.utils_common_fluxdown_cli import FluxdownCancelUnconfirmed
 
 from .tools import archive_native_backup, program_update
+from .tools.error_screenshots import ERROR_SCREENSHOT_LIMIT
 
 logger = get_logger("BetterGI 调度器")
 
@@ -113,6 +118,8 @@ class BetterGIExpander(UserExpander):
         self._update_root = None
         self._ran_account = False
         self._reports = {}
+        self._error_screenshot_reports = {}
+        self._route_reports = {}
         self._failed_execution_users = set()
         self.begin_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -187,6 +194,12 @@ class BetterGIExpander(UserExpander):
                     child.push_log_mode,
                     child.push_log,
                 )
+                self._error_screenshot_reports[child.user_info.uid] = list(
+                    child.pushable_error_screenshots
+                )
+                self._route_reports[child.user_info.uid] = list(
+                    getattr(child, "route_report_lines", ()) or ()
+                )
         else:
             await super().spawn(child)
 
@@ -234,20 +247,25 @@ class BetterGIExpander(UserExpander):
                         f"{self.script_info.log}\n{result}".strip()
                     )
                 title = f"{datetime.now():%m-%d} | {self.script_info.name or '空白'}的自动代理任务报告"
-                report = TaskResultReport.from_message(
-                    {
-                        "title": "自动代理任务报告",
-                        "script_name": self.script_info.name or "空白",
-                        "start_time": self.begin_time,
-                        "end_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                        "completed_count": completed,
-                        "uncompleted_count": failed,
-                        "result": result,
-                    }
-                )
+                images, screenshots = await self._prepare_error_screenshot_images()
+                message = {
+                    "title": "自动代理任务报告",
+                    "script_name": self.script_info.name or "空白",
+                    "start_time": self.begin_time,
+                    "end_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "completed_count": completed,
+                    "uncompleted_count": failed,
+                    "result": result,
+                }
+                if screenshots:
+                    message["screenshots"] = screenshots
+                report = TaskResultReport.from_message(message)
                 try:
                     delivery = await Notify.push_proxy_result(
-                        title=title, report=report, task_info=self.task_info
+                        title=title,
+                        report=report,
+                        task_info=self.task_info,
+                        images=images,
                     )
                     if delivery.attempted == 0:
                         logger.debug("BetterGI 代理结果没有可投递的目标")
@@ -265,6 +283,26 @@ class BetterGIExpander(UserExpander):
                     program_update.recover_update_notice(self._update_root)
             finally:
                 self._install_access.close()
+
+    async def _prepare_error_screenshot_images(self):
+        """把各账号选择外发的失败截图交给宿主压图；读取失败不阻塞报告。"""
+
+        by_user = getattr(self, "_error_screenshot_reports", {})
+        shots = [
+            (record.label, record.path)
+            for user in self.script_info.user_list
+            for record in by_user.get(user.uid, ())
+        ][-ERROR_SCREENSHOT_LIMIT:]
+        if not shots:
+            return (), []
+        try:
+            prepared = await prepare_screenshot_images(
+                shots, image_id_prefix="bettergi-error"
+            )
+            return tuple(image for _, image in prepared), screenshot_entries(prepared)
+        except Exception as error:
+            logger.opt(exception=True).warning(f"准备报错截图通知失败: {error}")
+            return (), []
 
     def _render_user_results(self, *, has_uncompleted: bool) -> str:
         """本专项选择报告条目和展示模式，公共服务只负责排版。"""
@@ -286,6 +324,12 @@ class BetterGIExpander(UserExpander):
                 _details = _node_report.render_aggregate_push_log(_entries)
             else:
                 _details = _node_report.render_scatter_push_log(_entries)
+            # 路线专区是独立区块：其详略由账号级 route_report_mode 决定，
+            # 不受通用 push_log_mode（尤其“关闭”）裁剪。
+            _details = [
+                *_details,
+                *getattr(self, "_route_reports", {}).get(_report_user.uid, ()),
+            ]
             _report_user._completion_details = tuple(_details)
             _report_rows.append(
                 UserReportText(

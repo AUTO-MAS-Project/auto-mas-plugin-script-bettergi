@@ -60,6 +60,7 @@ from auto_mas_core.host.utils_common_process_runner import (
 
 import bettergi_adapter.report as _format_bettergi
 
+from .constants import _BGI_BUILTIN_ONE_DRAGON_GROUPS
 from .history import FailureReplay, save_history
 from .tools import (
     account_switch,
@@ -75,6 +76,11 @@ from .tools import (
     team_resolver,
 )
 from .tools.drop_statistics import parse_drop_lines
+from .tools.error_screenshots import (
+    ErrorScreenshot,
+    ErrorScreenshotCollector,
+    scan_error_signals,
+)
 from .tools.game_update import ensure_game_updated, task_stopped
 from .tools.one_dragon_plan import (
     build_combat_steps,
@@ -86,6 +92,13 @@ from .tools.one_dragon_plan import (
 from .tools.one_dragon_report import (
     parse_execution_layer_report,
     parse_one_dragon_report,
+)
+from .tools.pathing_routes import (
+    DEFAULT_ROUTE_REPORT_MODE,
+    RouteCatalog,
+    enrich_route_steps,
+    route_report_lines,
+    select_route_reporting,
 )
 from .tools.push_log import step_state, steps_to_push_log
 
@@ -387,6 +400,12 @@ class AutoProxyTask(AutoProxyWorker):
         self.cur_user_config = config
         self.push_log_mode = config.notify.push_log_mode
         self.push_log = []
+        self.error_screenshot_mode = "关闭"
+        self._error_screenshots = ErrorScreenshotCollector(mode="关闭")
+        self._reset_error_screenshots()
+        self.route_report_mode = DEFAULT_ROUTE_REPORT_MODE
+        self.route_report_lines = []
+        self._reset_route_reporting()
         self._log_progress = {}
         self._ready = False
         self._user_scripts_started = False
@@ -530,6 +549,8 @@ class AutoProxyTask(AutoProxyWorker):
         return "Pass"
 
     async def prepare_account(self):
+        self._reset_error_screenshots()
+        self._reset_route_reporting()
         self.bettergi_process_manager = ProcessManager(reseek_target=True)
         self.wait_event = asyncio.Event()
 
@@ -753,6 +774,113 @@ class AutoProxyTask(AutoProxyWorker):
         # 执行层「部分失败」的步数：单步失败已跳过继续、不判负，但状态/通知要标出来
         self.partial_failed_steps = 0
         self.warning_steps = 0
+
+    def _reset_error_screenshots(self) -> None:
+        """每个账号重新建立采集器；新配置缺省时保持关闭，不意外抓屏。"""
+
+        notify = getattr(self.cur_user_config, "notify", None)
+        self.error_screenshot_mode = str(
+            getattr(notify, "error_screenshot_mode", "关闭") or "关闭"
+        )
+        self._error_screenshots = ErrorScreenshotCollector(
+            mode=self.error_screenshot_mode,
+            account=str(getattr(self.cur_user_item, "name", "") or ""),
+        )
+
+    async def _capture_error_signals(self, lines: list[str]) -> int:
+        """按新增日志逐条留图；任何诊断失败都不能打断日志监控。"""
+
+        collector = getattr(self, "_error_screenshots", None)
+        if collector is None or not collector.enabled or not lines:
+            return 0
+        captured = 0
+        for signal in scan_error_signals(lines):
+            if await collector.capture(signal):
+                captured += 1
+        return captured
+
+    async def _capture_error_screenshot(self, trigger: str) -> bool:
+        collector = getattr(self, "_error_screenshots", None)
+        if collector is None or not collector.enabled:
+            return False
+        return await collector.capture(trigger)
+
+    def _reset_route_reporting(self) -> None:
+        notify = getattr(self.cur_user_config, "notify", None)
+        mode = str(
+            getattr(notify, "route_report_mode", DEFAULT_ROUTE_REPORT_MODE)
+            or DEFAULT_ROUTE_REPORT_MODE
+        )
+        self.route_report_mode = (
+            mode
+            if mode in ("跟随通用", "无", "简洁", "详细")
+            else DEFAULT_ROUTE_REPORT_MODE
+        )
+        self.route_report_lines = []
+
+    def _build_route_catalog(self) -> RouteCatalog:
+        """登记本次执行层/原生配置实际引用的 ScriptGroup，离线解析路线文件。"""
+
+        root = getattr(self, "script_root_path", None)
+        if root is None:
+            return RouteCatalog()
+        files: list[Path] = []
+        seen: set[str] = set()
+
+        def add(path: Path) -> None:
+            key = str(path).casefold()
+            if key not in seen and path.is_file():
+                seen.add(key)
+                files.append(path)
+
+        for path in list(getattr(self, "_materialized_exec_groups", ()) or ()) + list(
+            getattr(self, "_materialized_script_groups", ()) or ()
+        ):
+            add(Path(path))
+        config_name = str(
+            getattr(self, "launch_config_name", "")
+            or getattr(self, "one_dragon_config", "")
+            or ""
+        )
+        if config_name:
+            config = one_dragon.load_one_dragon(Path(root), config_name)
+            definitions = config.get("TaskDefinitions") or {}
+            for uid in config.get("TaskOrder") or []:
+                name = str(definitions.get(uid) or "")
+                if not name or name in _BGI_BUILTIN_ONE_DRAGON_GROUPS:
+                    continue
+                add(Path(root) / "User" / "ScriptGroup" / f"{name}.json")
+        return RouteCatalog(files, root=root)
+
+    def _collect_route_attempts(self, runs: list[Any]) -> list[dict[str, Any]]:
+        """汇总本次账号运行所有轮次中实际进入执行的地图追踪项目。
+
+        通用分步表为了不把重试重复列给用户，只取一轮；路线专区按“尝试”计数，
+        因而另行遍历全部运行记录，并让同名路线在每个新轮次重新从目录登记首项解析。
+        """
+
+        catalog = self._build_route_catalog()
+        attempts: list[dict[str, Any]] = []
+        for item in runs:
+            catalog.reset_resolution()
+            parsed = parse_execution_layer_report("".join(item.content)) or []
+            attempts.extend(
+                step for step in parsed if step.get("project_kind") == "pathing"
+            )
+        return enrich_route_steps(attempts, catalog=catalog)
+
+    def _error_screenshot_count(self) -> int:
+        collector = getattr(self, "_error_screenshots", None)
+        return len(collector.records) if collector is not None else 0
+
+    @property
+    def pushable_error_screenshots(self) -> list[ErrorScreenshot]:
+        """仅“保存并推送”模式的截图进入外部通知；仅保存的一律不外发。"""
+
+        collector = getattr(self, "_error_screenshots", None)
+        if collector is None or not collector.should_push:
+            return []
+        return list(collector.records)
 
     def _resolve_log_file_path(self) -> Path:
         """构造 BetterGI 当日滚动日志路径（better-genshin-impact{yyyyMMdd}.log）。"""
@@ -1594,6 +1722,7 @@ class AutoProxyTask(AutoProxyWorker):
             )
             self.cur_user_log = self.cur_user_item.log_record[self.log_start_time]
             await self.script_info.set_log("")
+            self._native_error_capture_seen = 0
 
             # 重试前同样确认没有杀不掉的旧实例：BGI 单实例下带参启动会被它吞掉，重试毫无意义
             # （2026-09-15 实机：3 次重试全打在同一个无法终止的实例上）
@@ -1983,9 +2112,11 @@ class AutoProxyTask(AutoProxyWorker):
                 f"账号 {self.cur_user_item.name} 执行层未启动：{failure_reason}"
             )
             await self._push_dispatch_log(f"执行层未启动：{failure_reason}")
+            await self._capture_error_screenshot(f"执行层未启动：{failure_reason}")
             return False
 
         result: dict[str, bool] = {"success": False, "started": False}
+        screenshots_before = self._error_screenshot_count()
         done_event = asyncio.Event()
         done_groups: set[str] = set()
         # [ERR]/任务执行异常 是 TaskRunner 在每个子任务 catch 里打印的「任务级」可恢复异常，
@@ -2017,9 +2148,13 @@ class AutoProxyTask(AutoProxyWorker):
             nonlocal last_activity, seen_lines, step_failed, partial_failed, done_groups
             nonlocal failure_reason
             # LogMonitor 累计日志行，文件轮转时也保留；空回调不代表还有输出。
+            new_lines: list[str] = []
             if len(log_content) > seen_lines:
+                new_lines = log_content[seen_lines:]
                 seen_lines = len(log_content)
                 last_activity = time.monotonic()
+            # 报错截图必须在进程被结束前按增量日志触发，不能等收尾解析分步表。
+            await self._capture_error_signals(new_lines)
             log = "".join(log_content)
             # 与原生一条龙的 check_log 同构：把执行层日志写进本次运行记录，
             # 历史日志、统计通知与掉落统计都从这条记录取数据
@@ -2107,6 +2242,13 @@ class AutoProxyTask(AutoProxyWorker):
             failure_reason = f"执行层执行异常: {e}"
         finally:
             await monitor.stop()
+            if (
+                not result["success"]
+                and self._error_screenshot_count() == screenshots_before
+            ):
+                # 超时、提前退出、必填配置缺失等不一定伴随新的 [ERR] 行，
+                # 结束进程前补一张当前画面；本轮已有截图则不重复抓取。
+                await self._capture_error_screenshot(f"执行层失败：{failure_reason}")
             # 执行层结束后还可能运行一条龙，账号终态由后续调度与收尾确认。
             await self.kill_managed_process()
             # 「段」组文件由 _restore_one_dragon_config 统一删除（含异常路径）
@@ -2503,6 +2645,13 @@ class AutoProxyTask(AutoProxyWorker):
     async def check_log(self, log_content: list[str], latest_time: datetime) -> None:
         """按内置日志判定结果，未见成功日志便退出则视为异常。"""
         log = "".join(log_content)
+        seen = getattr(self, "_native_error_capture_seen", 0)
+        if len(log_content) < seen:
+            seen = 0
+        new_lines = log_content[seen:] if len(log_content) > seen else []
+        self._native_error_capture_seen = len(log_content)
+        # 原生一条龙与执行层同口径：新增的错误信号到达时立即抓屏，不等收尾解析。
+        captured = await self._capture_error_signals(new_lines)
         await self.cur_user_log.set_state(content=log_content)
         await self.script_info.set_log(log)
 
@@ -2566,6 +2715,9 @@ class AutoProxyTask(AutoProxyWorker):
                     log_status = "BetterGI 运行超时"
                     user_item_status = "异常"
 
+        if user_item_status == "异常" and not captured:
+            # 提前退出、卡死、超时、切队配置错误等未必伴随新的 ERR 行，仍留当前画面。
+            await self._capture_error_screenshot(f"运行异常：{log_status}")
         await self.cur_user_log.set_state(status=log_status)
         if user_item_status is not None:
             await self.cur_user_item.set_state(status=user_item_status)
@@ -2593,6 +2745,19 @@ class AutoProxyTask(AutoProxyWorker):
         )
 
     async def finish_account(self):
+        collector = getattr(self, "_error_screenshots", None)
+        if (
+            collector is not None
+            and collector.enabled
+            and not self._error_screenshot_count()
+            and not getattr(self, "run_complete", False)
+            and not getattr(self, "cancelled", False)
+        ):
+            # 兜底：内部异常/总时限等可能没有经过日志错误行，趁窗口还在补一张。
+            status = getattr(getattr(self, "cur_user_log", None), "status", "")
+            await self._capture_error_screenshot(
+                f"运行未完成：{status or '未给出结果'}"
+            )
 
         # 结束时先清理进程与监控
         if self.log_monitor is not None:
@@ -2731,6 +2896,20 @@ class AutoProxyTask(AutoProxyWorker):
             exec_steps = combined_exec or None
         native_steps = _phase_steps(_native_steps, phase="一条龙")
         one_dragon_report = _merge_one_dragon_reports(exec_steps, native_steps)
+        # ── 大地图路线归类与专用播报 ──
+        # 路线专区按“尝试”统计本次账号全部轮次；通用分步表仍只取选定的一轮。
+        # 无论用户选择哪个播报模式，路线失败仍通过最终分步表的 ok/warning 参与整体状态。
+        self.route_report_lines = []
+        route_attempts: list[dict[str, Any]] = []
+        try:
+            route_attempts = self._collect_route_attempts(runs)
+        except Exception as error:
+            logger.opt(exception=True).warning(
+                f"路线材料归类失败，按未分类处理: {error}"
+            )
+        route_mode = str(getattr(self, "route_report_mode", DEFAULT_ROUTE_REPORT_MODE))
+        display_steps, _ = select_route_reporting(one_dragon_report, route_mode)
+        self.route_report_lines = route_report_lines(route_attempts, route_mode)
         self.warning_steps = sum(
             bool(step.get("warning_text")) for step in one_dragon_report or []
         )
@@ -2757,8 +2936,8 @@ class AutoProxyTask(AutoProxyWorker):
         # 合并分步表在专项内转换并交付，manager.final_task 选择条目并调用公共报告排版。
         # 开关关闭时不注入，push_log 保持为空；on_crash 后 final_task
         # 仍会执行，崩溃前能解析出的步骤同样进报告。
-        if self.push_log_mode != "关闭" and one_dragon_report:
-            await self._append_step_details(one_dragon_report)
+        if self.push_log_mode != "关闭" and display_steps:
+            await self._append_step_details(display_steps)
 
         # 掉落统计：解析各轮日志里的「本轮奖励识别结果」（BGI 奖励识别打印的行），
         # 按物品跨轮跨来源累加。与分步报告不同——掉落是逐轮产出，必须合并全部轮次，
@@ -2791,8 +2970,10 @@ class AutoProxyTask(AutoProxyWorker):
                         ]
                     ).data.items()
                 }
-                if one_dragon_report:
-                    statistics["one_dragon_steps"] = one_dragon_report
+                if display_steps:
+                    statistics["one_dragon_steps"] = display_steps
+                if self.route_report_lines:
+                    statistics["route_report_text"] = "\n".join(self.route_report_lines)
                 if drop_statistics:
                     statistics["drop_statistics"] = drop_statistics
                 statistics["user_info"] = self.cur_user_item.name
@@ -2904,6 +3085,7 @@ class AutoProxyTask(AutoProxyWorker):
                     message=f"BetterGI 自动代理任务出现异常: {e}",
                 ),
             )
+        await self._capture_error_screenshot(f"运行异常：{e}")
         with suppress(Exception):
             async with self._replay_before_stop():
                 await self.kill_managed_process()

@@ -90,6 +90,63 @@ _BGI_PROJECT_BEGIN_RE = re.compile(
 )
 _BGI_PROJECT_END_RE = re.compile(r'^→\s*脚本执行结束:\s*"(?P<name>[^"]+)"')
 
+# ScriptService 的项目类型（日志中文）→ 内部稳定类型。当前只消费 Pathing，
+# 其余类型仍按原逻辑进入通用分步表。
+_BGI_PROJECT_KINDS = {
+    "JS脚本": "js",
+    "地图追踪任务": "pathing",
+    "键鼠脚本": "keymouse",
+    "shell": "shell",
+}
+_BGI_PROJECT_BEGIN_RE = re.compile(
+    r'^→\s*开始执行(?P<kind>JS脚本|地图追踪任务|键鼠脚本|shell):\s*"(?P<name>[^"]+)"'
+)
+
+
+def _note_pathing_line(project: dict, line: str) -> None:
+    """记录地图追踪专用终态；普通警告级失败不能再被收尾行洗成成功。"""
+
+    if "此追踪脚本未正常走完" in line:
+        project["path_incomplete"] = True
+        project.setdefault("route_reason", line)
+    elif "判定失败" in line and "实际战斗次数" in line:
+        project["combat_shortfall"] = True
+        project["route_reason"] = line
+    elif "锄地进度:" in line:
+        # BGI 只在 successFight 为真时调用 RecordFarmingSession 并打印进度。
+        project["farming_target_met"] = True
+
+
+def _finalize_project(project: dict, *, closed_ok: bool) -> None:
+    """统一收尾项目：完整成功、部分完成、失败三态分离。"""
+
+    raw_ok = bool(closed_ok and not project["issue"])
+    if project.get("project_kind") != "pathing":
+        project["ok"] = raw_ok
+        project["outcome"] = "success" if raw_ok else "failed"
+        return
+
+    incomplete = bool(project.get("path_incomplete") or project.get("combat_shortfall"))
+    if raw_ok and incomplete:
+        target_met = bool(project.get("farming_target_met"))
+        if target_met and not project.get("combat_shortfall"):
+            # BGI 可能把战斗次数达标的路线纳入锄地统计，但 SuccessEnd 仍为 false；
+            # 对报告而言这是部分完成，不算完整成功，也不算彻底失败。
+            project["ok"] = True
+            project["outcome"] = "partial"
+            project["warning_text"] = "部分完成：战斗次数已达标，但路径未完全走完"
+        else:
+            project["ok"] = False
+            project["outcome"] = "failed"
+            if not project["issue"]:
+                project["issue"].append(
+                    str(project.get("route_reason") or "地图追踪路线未正常走完")
+                )
+        return
+
+    project["ok"] = raw_ok
+    project["outcome"] = "success" if raw_ok else "failed"
+
 
 def _clean_step_task(line: str) -> str:
     """把日志里的一步描述提炼成简短任务名。
@@ -502,7 +559,7 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
             return
         if not project_has_mas:
             project["end"] = project["end"] or last_time
-            project["ok"] = bool(ok and not project["issue"])
+            _finalize_project(project, closed_ok=ok)
             steps.append(
                 {
                     **project,
@@ -542,6 +599,8 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
             continue
 
         target = cur if cur is not None else project
+        if project is not None and project.get("project_kind") == "pathing":
+            _note_pathing_line(project, line)
         if target is not None and _note_step_warning_or_skip(
             step=target, line=line, logger_name=logger_name
         ):
@@ -619,7 +678,12 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
                 "log_line": line_index,
                 "end": "",
                 "ok": True,
+                "outcome": "success",
                 "issue": [],
+                "project_kind": _BGI_PROJECT_KINDS.get(pm.group("kind"), "other"),
+                "path_incomplete": False,
+                "combat_shortfall": False,
+                "farming_target_met": False,
                 # 自定义项失败单独计数；其子操作无需合成，不代表整个项目已跳过。
                 "bgi_project": True,
             }
@@ -642,4 +706,8 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
         step["total"] = total
         step.pop("issue", None)
         step.pop("fatal", None)
+        step.pop("path_incomplete", None)
+        step.pop("combat_shortfall", None)
+        step.pop("farming_target_met", None)
+        step.pop("route_reason", None)
     return steps
