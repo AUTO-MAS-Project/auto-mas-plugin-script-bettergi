@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node scripts/locales.mjs && node --experimental-strip-types --test scripts/test-editor-locales.mjs scripts/test-domain-locales.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs && npm run test:purchase && npm run test:autofight && npm run test:walking && npm run test:autosave && npm run test:team && npm run test:team-defaults && npm run test:queue && npm run test:advanced",
+    "test": "node scripts/locales.mjs && node --experimental-strip-types --test scripts/test-editor-locales.mjs scripts/test-domain-locales.mjs && node --test scripts/test-boss-consumers.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs && npm run test:purchase && npm run test:autofight && npm run test:walking && npm run test:autosave && npm run test:team && npm run test:team-defaults && npm run test:queue && npm run test:advanced",
     "build": "node build.mjs",
     "test:purchase": "node --experimental-strip-types scripts/test-serenitea-purchase.mjs",
     "test:autofight": "node --experimental-strip-types scripts/test-autofight-groups.mjs",
@@ -26,6 +26,7 @@
     "@ant-design/icons-vue": "^7.0.1",
     "@vitejs/plugin-vue": "^6.0.5",
     "ant-design-vue": "^4.2.6",
+    "happy-dom": "21.0.4",
     "typescript": "^5.9.3",
     "vite": "^8.0.0",
     "vue-tsc": "^3.2.0",
