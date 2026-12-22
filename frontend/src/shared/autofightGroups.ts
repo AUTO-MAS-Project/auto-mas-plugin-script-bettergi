@@ -35,7 +35,7 @@ export const AUTOFIGHT_OPTION_GROUPS: {
   {
     key: 'guardian',
     title: '盾奶位角色优先释放技能',
-    description: '战斗过程实时检测盾奶位角色并释放 E 战技（空选为关闭此功能）',
+    description: 'bettergiGuardianGroupHint',
   },
   {
     key: 'pickup',

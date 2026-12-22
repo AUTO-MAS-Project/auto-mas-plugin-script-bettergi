@@ -4,7 +4,7 @@ import { CopyOutlined } from '@ant-design/icons-vue'
 import type { UserActions } from './userActions'
 import type { Value } from '../../shared/operations'
 import {
-  DEFAULT_ADVANCED_STRATEGY_NAME,
+  advancedStrategyLabel,
   advancedStrategyTaskSettings,
   normalizeAdvancedStrategies,
   type AdvancedStrategy,
@@ -58,10 +58,7 @@ const strategies = computed<AdvancedStrategy[]>(() =>
 const options = computed(() =>
   strategies.value.map(item => ({
     value: item.name,
-    label:
-      item.name === DEFAULT_ADVANCED_STRATEGY_NAME
-        ? `${item.name}（${props.t('bettergiAdvancedDefaultBadge')}）`
-        : item.name,
+    label: advancedStrategyLabel(item.name, props.t),
   }))
 )
 const selectedStrategy = computed(() =>
@@ -88,7 +85,7 @@ function copy() {
   })
   feedback.value = props
     .t('bettergiAdvancedCopyDone')
-    .replace('{name}', selectedName.value)
+    .replace('{name}', advancedStrategyLabel(selectedName.value, props.t))
     .replace('{count}', String(fieldCount.value))
 }
 </script>

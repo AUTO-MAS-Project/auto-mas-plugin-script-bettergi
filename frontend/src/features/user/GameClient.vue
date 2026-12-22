@@ -177,7 +177,7 @@ function openUpdateModal() {
 function commitUid() {
   if (uidDraft.value === String(config.value.switch?.uid ?? '')) return
   void runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('switch', { uid: uidDraft.value })))
+    assertSaved(panel, await panel.saveConfig(configChanges('switch', { uid: uidDraft.value })))
   })
 }
 
@@ -189,7 +189,7 @@ async function commitPath(value: string) {
   const payload = globalPath && normalize(next) === normalize(globalPath) ? '' : next
   if (payload === String(config.value.switch?.game_path ?? '')) return
   await runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('switch', { game_path: payload })))
+    assertSaved(panel, await panel.saveConfig(configChanges('switch', { game_path: payload })))
   })
 }
 
@@ -206,7 +206,7 @@ async function clearGamePath() {
 
 function commitResource(value: unknown) {
   void runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('switch', { resource: String(value ?? '官服') })))
+    assertSaved(panel, await panel.saveConfig(configChanges('switch', { resource: String(value ?? '官服') })))
   })
 }
 </script>

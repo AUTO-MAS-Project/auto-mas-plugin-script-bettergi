@@ -19,7 +19,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{ update: [value: Value]; clear: [] }>()
 
-const choices = computed(() => props.options ?? props.field.options ?? [])
+const choices = computed(() => props.options ?? (props.field.options ?? []).map(option => ({
+  value: option.value,
+  label: props.t(option.label),
+})))
 const hasValue = computed(() => props.value !== undefined && props.value !== null)
 const textValue = computed(() =>
   props.value == null ? '' : String(props.value)

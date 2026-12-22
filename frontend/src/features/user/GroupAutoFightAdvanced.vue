@@ -33,7 +33,12 @@ const emit = defineEmits<{ saved: [] }>()
 type Settings = Record<string, Value>
 const AUTOSAVE_MS = 500
 const optionBlocks = computed(() => autoFightOptionBlocks(AUTOFIGHT_GROUP_FIELDS))
-const strategies = ref<Option[]>([])
+const strategyAssets = ref<Option[]>([])
+const strategies = computed(() => strategyAssets.value.map(item => ({
+  ...item,
+  // 仅翻译原生内置哨兵；任意用户策略文件名原样显示。
+  label: item.value === '根据队伍自动选择' ? props.t('根据队伍自动选择') : item.label,
+})))
 const strategyOpen = ref(false)
 
 const strategyLabel = computed(() => {
@@ -47,7 +52,7 @@ const strategyCurrent = computed(
 async function loadStrategies() {
   try {
     const result = await props.editor.get<{ data: Option[] }>('strategies')
-    strategies.value = result.data ?? []
+    strategyAssets.value = result.data ?? []
   } catch (cause) {
     props.editor.report(cause)
   }

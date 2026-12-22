@@ -22,6 +22,7 @@ import {
 } from '../../shared/teamDefaults'
 import {
   DEFAULT_ADVANCED_STRATEGY_NAME,
+  advancedStrategyLabel,
   effectiveAdvancedStrategyName,
   normalizeAdvancedStrategies,
   type AdvancedStrategy,
@@ -37,6 +38,7 @@ import { move, parseList } from '../../shared/queue'
 import type { OpenTarget } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
 import { usePopupContainer } from '../../shared/popup'
+import { domainNameLabel, domainRewardLabel } from '../../shared/domainLabels'
 import SettingsPicker from './SettingsPicker.vue'
 import StrategyPickerModal from './StrategyPickerModal.vue'
 import TeamAdvancedStrategyModal from './TeamAdvancedStrategyModal.vue'
@@ -99,10 +101,7 @@ const advancedStrategies = computed<AdvancedStrategy[]>(() =>
 const advancedStrategyOptions = computed(() =>
   advancedStrategies.value.map(item => ({
     value: item.name,
-    label:
-      item.name === DEFAULT_ADVANCED_STRATEGY_NAME
-        ? `${item.name}（${t('bettergiAdvancedDefaultBadge')}）`
-        : item.name,
+    label: advancedStrategyLabel(item.name, t),
   }))
 )
 const advancedModalOpen = ref(false)
@@ -124,13 +123,30 @@ function options(values: string[]): Option[] {
   return [...new Set(values)].filter(Boolean).map(value => ({ value, label: value }))
 }
 
+function regionLabels(values: string[]): Option[] {
+  return options(values).map(item => ({ ...item, label: t(item.label) }))
+}
+
+function leyLineLabel(value?: string): string {
+  if (!value) return ''
+  const option = LEY_LINE_TYPE_OPTIONS.find(item => item.value === value)
+  return option ? t(option.label) : value
+}
+
+function localizedBoss(name?: string, region?: string): string {
+  if (!name) return region ? t(region) : ''
+  const match = props.bosses.find(item => item.name === name)
+  const source = [name, region || match?.region].filter(Boolean).join('-')
+  return t(source)
+}
+
 /** select 候选前补一个「默认」空值档（与 SettingInput 的默认项同口径）。 */
 const withDefault = (choices: Option[]): Option[] => [
   { value: '', label: t('defaultValue') },
   ...choices,
 ]
-const bossRegions = computed(() => options(props.bosses.map(item => item.region)))
-const domainRegions = computed(() => options(props.domains.map(item => item.region)))
+const bossRegions = computed(() => regionLabels(props.bosses.map(item => item.region)))
+const domainRegions = computed(() => regionLabels(props.domains.map(item => item.region)))
 
 const empty = (): Team => ({
   name: '',
@@ -362,13 +378,13 @@ function sceneTags(team: Team): { key: string; text: string; tone: TeamSceneTone
   const push = (kind: Scene, condition: Condition) => {
     const text =
       kind === 'domain'
-        ? [condition.region, condition.domain].filter(Boolean).join(' / ')
+        ? [condition.region ? t(condition.region) : '', domainNameLabel(t, condition.domain || '')].filter(Boolean).join(' / ')
         : kind === 'leyline'
-          ? [condition.country, condition.type].filter(Boolean).join(' / ')
-          : [condition.region, condition.boss].filter(Boolean).join(' / ')
+          ? [condition.country ? t(condition.country) : '', leyLineLabel(condition.type)].filter(Boolean).join(' / ')
+          : localizedBoss(condition.boss, condition.region)
     if (!text) return
     tags.push({
-      key: `${kind}:${text}`,
+      key: `${kind}:${JSON.stringify(condition)}`,
       text,
       tone: teamSceneTone(kind, condition, props.domains),
     })
@@ -421,8 +437,8 @@ function toggle(at: number, enabled: boolean) {
 function regionOptions(scene: Scene, current?: string): Option[] {
   const base = scene === 'domain' ? domainRegions.value : bossRegions.value
   const list: Option[] = [{ value: '', label: t('choose') }]
-  for (const item of base) list.push({ value: item.value, label: item.value })
-  if (current && !base.some(item => item.value === current)) list.push({ value: current, label: current })
+  for (const item of base) list.push({ value: item.value, label: item.label })
+  if (current && !base.some(item => item.value === current)) list.push({ value: current, label: t(current) })
   return list
 }
 
@@ -441,17 +457,18 @@ function changeDomain(condition: Condition, domain: Value) {
 const domainsInRegion = (region?: string): Option[] =>
   options(
     props.domains.filter(item => !region || item.region === region).map(item => item.name)
-  )
+  ).map(item => ({ ...item, label: domainNameLabel(t, item.value) }))
 
 const rewardsOf = (domain?: string): Option[] =>
   options(props.domains.find(item => item.name === domain)?.rewards ?? [])
+    .map(item => ({ ...item, label: domainRewardLabel(t, item.value) }))
 
 const bossesInRegion = (region?: string): Option[] =>
   props.bosses
     .filter(item => !region || item.region === region)
     .map(item => ({
       value: item.name,
-      label: [item.name, item.region].filter(Boolean).join('-'),
+      label: localizedBoss(item.name, item.region),
     }))
 </script>
 
@@ -544,7 +561,7 @@ const bossesInRegion = (region?: string): Option[] =>
               >
                 <LockOutlined class="bgi-team-advanced-lock" />
                 <span class="bgi-team-advanced-name">
-                  {{ DEFAULT_ADVANCED_STRATEGY_NAME }}
+                  {{ t('bettergiTeamDefaultAdvancedStrategy') }}
                 </span>
               </button>
             </div>
@@ -640,7 +657,7 @@ const bossesInRegion = (region?: string): Option[] =>
                     @click="openAdvancedStrategy(at)"
                   >
                     <span class="bgi-team-advanced-name">
-                      {{ advancedName(element.advancedStrategy) }}
+                      {{ advancedStrategyLabel(advancedName(element.advancedStrategy), t) }}
                     </span>
                   </button>
                 </div>
@@ -782,7 +799,7 @@ const bossesInRegion = (region?: string): Option[] =>
                         class="bgi-condition-field"
                         size="large"
                         :value="condition.country ?? ''"
-                        :options="withDefault(LEY_LINE_COUNTRY_OPTIONS)"
+                        :options="withDefault(LEY_LINE_COUNTRY_OPTIONS.map(item => ({ ...item, label: t(item.label) })))"
                         :disabled="disabled"
                         @change="(value: unknown) => (condition.country = String(value ?? ''))"
                       />
@@ -791,7 +808,7 @@ const bossesInRegion = (region?: string): Option[] =>
                         class="bgi-condition-field"
                         size="large"
                         :value="condition.type ?? ''"
-                        :options="withDefault(LEY_LINE_TYPE_OPTIONS)"
+                        :options="withDefault(LEY_LINE_TYPE_OPTIONS.map(item => ({ ...item, label: t(item.label) })))"
                         :disabled="disabled"
                         @change="(value: unknown) => (condition.type = String(value ?? ''))"
                       />

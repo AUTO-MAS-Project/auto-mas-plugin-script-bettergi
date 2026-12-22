@@ -8,8 +8,8 @@ export function configChanges(group: string, fields: Record<string, Value>): Plu
   return Object.entries(fields).map(([field, value]) => ({ group, field, value })) as PluginPanelChange[]
 }
 
-export function assertSaved(result: PluginPanelSaveResult) {
-  if (!result.ok) throw new Error(result.message || '保存失败')
+export function assertSaved(panel: PluginPanelContext, result: PluginPanelSaveResult) {
+  if (!result.ok) throw new Error(result.message || translate(panel, 'bettergiSaveFailed'))
 }
 
 export function translate(panel: PluginPanelContext, key: string, params?: Record<string, string | number>) {

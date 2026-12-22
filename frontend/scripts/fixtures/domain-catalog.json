@@ -1,0 +1,339 @@
+{
+  "source": {
+    "asset": "https://github.com/babalae/better-genshin-impact/blob/f086e9d2b995c3f8fdec3eeeb6dd165abc297a4a/BetterGenshinImpact/GameTask/AutoTrackPath/Assets/tp.json",
+    "assetSha256": "18ce5b39632d82943a4dda0a790fbd0d7eed7c0b0f7b05ccc060a630d1e9f278",
+    "assetVersion": "69b2f473ec909d2bfef09cde036ae83fa3cae590",
+    "gameNameIndex": "https://github.com/theBowja/genshin-db/tree/9388a11633b8a1d286b78742f4c93635cf7d8b89/src/data/index",
+    "note": "Swedish has no game locale; use exact English game names. Domain entrance names match identical category ID sets; reward names match exact material/artifact ID."
+  },
+  "domains": [
+    {
+      "name": "铭记之谷",
+      "region": "蒙德",
+      "rewards": [
+        "翠绿之影",
+        "被怜爱的少女"
+      ]
+    },
+    {
+      "name": "忘却之峡",
+      "region": "蒙德",
+      "rewards": [
+        "「抗争」的哲学",
+        "「自由」的哲学",
+        "「诗文」的哲学"
+      ]
+    },
+    {
+      "name": "仲夏庭园",
+      "region": "蒙德",
+      "rewards": [
+        "如雷的盛怒",
+        "平息鸣雷的尊者"
+      ]
+    },
+    {
+      "name": "塞西莉亚苗圃",
+      "region": "蒙德",
+      "rewards": [
+        "凛风奔狼的怀乡",
+        "狮牙斗士的理想",
+        "高塔孤王的碎梦"
+      ]
+    },
+    {
+      "name": "无妄引咎密宫",
+      "region": "璃月",
+      "rewards": [
+        "渡过烈火的贤人",
+        "炽烈的炎之魔女"
+      ]
+    },
+    {
+      "name": "太山府",
+      "region": "璃月",
+      "rewards": [
+        "「勤劳」的哲学",
+        "「繁荣」的哲学",
+        "「黄金」的哲学"
+      ]
+    },
+    {
+      "name": "震雷连山密宫",
+      "region": "璃月",
+      "rewards": [
+        "孤云寒林的神体",
+        "漆黑陨铁的一块",
+        "雾海云间的转还"
+      ]
+    },
+    {
+      "name": "孤云凌霄之处",
+      "region": "璃月",
+      "rewards": [
+        "悠古的磐岩",
+        "逆飞的流星"
+      ]
+    },
+    {
+      "name": "华池岩岫",
+      "region": "璃月",
+      "rewards": [
+        "昔日宗室之仪",
+        "染血的骑士道"
+      ]
+    },
+    {
+      "name": "芬德尼尔之顶",
+      "region": "蒙德",
+      "rewards": [
+        "冰风迷途的勇士",
+        "沉沦之心"
+      ]
+    },
+    {
+      "name": "山脊守望",
+      "region": "璃月",
+      "rewards": [
+        "千岩牢固",
+        "苍白之火"
+      ]
+    },
+    {
+      "name": "菫色之庭",
+      "region": "稻妻",
+      "rewards": [
+        "「天光」的哲学",
+        "「浮世」的哲学",
+        "「风雅」的哲学"
+      ]
+    },
+    {
+      "name": "椛染之庭",
+      "region": "稻妻",
+      "rewards": [
+        "绝缘之旗印",
+        "追忆之注连"
+      ]
+    },
+    {
+      "name": "砂流之庭",
+      "region": "稻妻",
+      "rewards": [
+        "今昔剧画之鬼人",
+        "远海夷地的金枝",
+        "鸣神御灵的勇武"
+      ]
+    },
+    {
+      "name": "沉眠之庭",
+      "region": "稻妻",
+      "rewards": [
+        "华馆梦醒形骸记",
+        "海染砗磲"
+      ]
+    },
+    {
+      "name": "昏识塔",
+      "region": "须弥",
+      "rewards": [
+        "「巧思」的哲学",
+        "「笃行」的哲学",
+        "「诤言」的哲学"
+      ]
+    },
+    {
+      "name": "缘觉塔",
+      "region": "须弥",
+      "rewards": [
+        "深林的记忆",
+        "饰金之梦"
+      ]
+    },
+    {
+      "name": "有顶塔",
+      "region": "须弥",
+      "rewards": [
+        "烈日威权的旧日",
+        "绿洲花园的真谛",
+        "谧林涓露的金符"
+      ]
+    },
+    {
+      "name": "岩中幽谷",
+      "region": "璃月",
+      "rewards": [
+        "来歆余响",
+        "辰砂往生录"
+      ]
+    },
+    {
+      "name": "赤金的城墟",
+      "region": "须弥",
+      "rewards": [
+        "乐园遗落之花",
+        "沙上楼阁史话"
+      ]
+    },
+    {
+      "name": "熔铁的孤塞",
+      "region": "须弥",
+      "rewards": [
+        "水仙之梦",
+        "花海甘露之光"
+      ]
+    },
+    {
+      "name": "深潮的余响",
+      "region": "枫丹",
+      "rewards": [
+        "悠古弦音的回响",
+        "无垢之海的金杯",
+        "纯圣露滴的真粹"
+      ]
+    },
+    {
+      "name": "苍白的遗荣",
+      "region": "枫丹",
+      "rewards": [
+        "「公平」的哲学",
+        "「正义」的哲学",
+        "「秩序」的哲学"
+      ]
+    },
+    {
+      "name": "罪祸的终末",
+      "region": "枫丹",
+      "rewards": [
+        "逐影猎人",
+        "黄金剧团"
+      ]
+    },
+    {
+      "name": "临瀑之城",
+      "region": "枫丹",
+      "rewards": [
+        "回声之林夜话",
+        "昔时之歌"
+      ]
+    },
+    {
+      "name": "褪色的剧场",
+      "region": "枫丹",
+      "rewards": [
+        "未竟的遐思",
+        "谐律异想断章"
+      ]
+    },
+    {
+      "name": "蕴火的幽墟",
+      "region": "纳塔",
+      "rewards": [
+        "「焚燔」的哲学",
+        "「纷争」的哲学",
+        "「角逐」的哲学"
+      ]
+    },
+    {
+      "name": "深古瞭望所",
+      "region": "纳塔",
+      "rewards": [
+        "神合秘烟的启示",
+        "谵妄圣主的神面",
+        "贡祭炽心的荣膺"
+      ]
+    },
+    {
+      "name": "虹灵的净土",
+      "region": "纳塔",
+      "rewards": [
+        "烬城勇者绘卷",
+        "黑曜秘典"
+      ]
+    },
+    {
+      "name": "荒废砌造坞",
+      "region": "纳塔",
+      "rewards": [
+        "深廊终曲",
+        "长夜之誓"
+      ]
+    },
+    {
+      "name": "无光的深都",
+      "region": "挪德卡莱",
+      "rewards": [
+        "「乐园」的哲学",
+        "「月光」的哲学",
+        "「浪迹」的哲学"
+      ]
+    },
+    {
+      "name": "霜凝的机枢",
+      "region": "挪德卡莱",
+      "rewards": [
+        "穹境示现之夜",
+        "纺月的夜歌"
+      ]
+    },
+    {
+      "name": "失落的月庭",
+      "region": "挪德卡莱",
+      "rewards": [
+        "奇巧秘器的真愿",
+        "终北遗嗣的煌熠",
+        "长夜燧火的烈辉"
+      ]
+    },
+    {
+      "name": "月童的库藏",
+      "region": "挪德卡莱",
+      "rewards": [
+        "晨星与月的晓歌",
+        "风起之日"
+      ]
+    },
+    {
+      "name": "山风的荆冕",
+      "region": "蒙德",
+      "rewards": [
+        "天之美赐",
+        "影中沉凝的幻灭"
+      ]
+    },
+    {
+      "name": "荒坠的圣迹",
+      "region": "至冬",
+      "rewards": [
+        "「坚忍」的哲学",
+        "「慈爱」的哲学",
+        "「荣光」的哲学"
+      ]
+    },
+    {
+      "name": "逆悬的冰河",
+      "region": "至冬",
+      "rewards": [
+        "炉火融炼之心",
+        "血红之证"
+      ]
+    },
+    {
+      "name": "妄念的创痕",
+      "region": "至冬",
+      "rewards": [
+        "凛雪帝皇的辞决",
+        "苍星军势的征服",
+        "藏窖灵浆的恣意"
+      ]
+    },
+    {
+      "name": "影蚀的遗伤",
+      "region": "至冬",
+      "rewards": [
+        "肇史之遗",
+        "遥天奉翠华引"
+      ]
+    }
+  ]
+}

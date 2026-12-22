@@ -29,7 +29,7 @@ const usesPicker = computed(
 /** 首领存的是名字、显示的是候选里的 `名-地区`（候选由后端扫描 BGI 路径资产得出）。 */
 const display = computed(() => {
   const raw = props.value == null ? '' : String(props.value)
-  if (props.field.type !== 'boss' || !raw) return raw
+  if (!usesPicker.value || !raw) return raw
   return props.options?.find(item => item.value === raw)?.label ?? raw
 })
 </script>

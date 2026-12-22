@@ -23,7 +23,7 @@ export async function saveTaskFields(
   fields: Record<string, Value>
 ): Promise<void> {
   if (!target.isShared.value) {
-    assertSaved(await target.panel.saveConfig(configChanges('one_dragon', fields)))
+    assertSaved(target.panel, await target.panel.saveConfig(configChanges('one_dragon', fields)))
     return
   }
   await target.post('one-dragon/shared-fields', { settings: fields })

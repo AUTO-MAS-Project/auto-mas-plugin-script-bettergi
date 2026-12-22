@@ -14,6 +14,7 @@ import {
   ADVANCED_STRATEGY_TABS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
   effectiveAdvancedStrategyName,
+  advancedStrategyLabel,
   nextAdvancedStrategyCopyName,
   normalizeAdvancedStrategies,
   validateAdvancedStrategyName,
@@ -60,17 +61,17 @@ const collapsedSections = ref<Record<string, boolean>>({})
 
 const SCOPE_NOTES: Record<AdvancedStrategyScope, string> = {
   general:
-    '这里汇集五项战斗高级设置中共用或多项共用的字段，分组标题标注适用任务；保存后只写入其适用任务。任务专属页仅保留超出这些通用项的任务专用字段。',
+    'bettergiAdvancedNoteGeneral',
   domain:
-    '自动秘境消费的战斗高级项已全部归并到「通用策略设置」，此页没有额外的秘境专属项。',
+    'bettergiAdvancedNoteDomain',
   leyline:
-    '仅保留超出通用归并的地脉花任务专用项：战斗超时写入本次地脉花步骤。通用盾奶、技能CD与游泳等请在「通用策略设置」调整，运行时会同时写入地脉花自己的 fightConfig。',
+    'bettergiAdvancedNoteLeyline',
   boss:
-    '仅保留超出通用归并的首领任务专用项：角色重试、每轮回神像与战斗超时写入本次首领步骤。通用结束检测调优、索敌与盾奶请在「通用策略设置」调整。',
+    'bettergiAdvancedNoteBoss',
   stygian:
-    '自动幽境危战消费的战斗高级项已全部归并到「通用策略设置」，此页没有额外的危战专属项。通用值会按其适用标注写入对应 AutoFight 字段。',
+    'bettergiAdvancedNoteStygian',
   custom:
-    '仅保留超出通用归并的自定义配置组专属项：结束检测总开关、战斗后拾取与超时。通用归并项同样会合并写入该组运行时的 pathingConfig.autoFightConfig。',
+    'bettergiAdvancedNoteCustom',
 }
 
 const targetIsDefault = computed(() => props.targetIndex < 0)
@@ -337,7 +338,7 @@ function requestClose() {
             @dblclick="onRowDoubleClick(item.name)"
             @contextmenu.prevent="askDelete(item.name)"
           >
-            <span class="bgi-adv-item-name">{{ item.name }}</span>
+            <span class="bgi-adv-item-name">{{ advancedStrategyLabel(item.name, t) }}</span>
             <LockOutlined
               v-if="item.name === DEFAULT_ADVANCED_STRATEGY_NAME"
               class="bgi-adv-item-lock"
@@ -411,7 +412,7 @@ function requestClose() {
         <header class="bgi-adv-main-head">
           <div class="bgi-adv-main-title-wrap">
             <div class="bgi-adv-main-kicker">{{ t('bettergiAdvancedStrategyEditing') }}</div>
-            <div class="bgi-adv-main-title">{{ selectedName }}</div>
+            <div class="bgi-adv-main-title">{{ advancedStrategyLabel(selectedName, t) }}</div>
             <div class="bgi-adv-assign-hint">
               <template v-if="targetIsDefault">
                 {{ t('bettergiAdvancedAssignDefault') }}
@@ -443,7 +444,7 @@ function requestClose() {
             class="bgi-adv-scope-note"
             type="info"
             show-icon
-            :message="SCOPE_NOTES[activeTab]"
+            :message="t(SCOPE_NOTES[activeTab])"
           />
           <template v-if="currentTab.sections.length">
             <section
@@ -470,7 +471,7 @@ function requestClose() {
                     class="bgi-adv-scope-tag"
                     :class="`bgi-adv-scope-tag--${scope}`"
                   >
-                    {{ ADVANCED_SCOPE_SHORT_LABELS[scope] }}
+                    {{ t(ADVANCED_SCOPE_SHORT_LABELS[scope]) }}
                   </span>
                 </span>
                 <DownOutlined class="bgi-adv-section-chevron" />
@@ -496,21 +497,21 @@ function requestClose() {
             </section>
           </template>
           <div v-else class="bgi-adv-empty-scope">
-            <div class="bgi-adv-empty-scope-title">没有额外的专属设置项</div>
+            <div class="bgi-adv-empty-scope-title">{{ t('bettergiAdvancedNoExtraTitle') }}</div>
             <div class="bgi-adv-empty-scope-applies">
               <span class="bgi-adv-applies-label">{{ t('bettergiAdvancedAppliesTo') }}</span>
               <span
                 class="bgi-adv-scope-tag"
                 :class="`bgi-adv-scope-tag--${activeTab}`"
               >
-                {{ ADVANCED_SCOPE_SHORT_LABELS[activeTab] }}
+                {{ t(ADVANCED_SCOPE_SHORT_LABELS[activeTab]) }}
               </span>
             </div>
             <p>
-              当前任务使用的战斗高级项已经全部归并到「通用策略设置」，可在那里统一调整其适用的共用项。
+              {{ t('bettergiAdvancedNoExtraHint') }}
             </p>
             <a-button type="link" @click="activeTab = 'general'">
-              前往通用策略设置
+              {{ t('bettergiAdvancedOpenGeneral') }}
             </a-button>
           </div>
         </div>
