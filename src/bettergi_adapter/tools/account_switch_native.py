@@ -452,7 +452,10 @@ def _title_box(items: list[_tool_ocr.OCRItem]) -> _tool_ocr.Box | None:
 def _panel_state(items: list[_tool_ocr.OCRItem]) -> str | None:
     """先认前景。残留线索仅阻止把背景标题当作入口或误判面板关闭。"""
     texts = [text for text, _ in _panel_items(items)]
-    if any("退出登录" in t or "退出并" in t or "切换账号" in t for t in texts):
+    has_dialog_button = any(t in ("退出", "确定", "确认", "取消") for t in texts)
+    if any("退出并" in t for t in texts) or (
+        has_dialog_button and any("退出登录" in t or "切换账号" in t for t in texts)
+    ):
         return "blocked"
     if any(
         "隐私政策提示" in t
@@ -475,6 +478,8 @@ def _panel_state(items: list[_tool_ocr.OCRItem]) -> str | None:
             rf"\d{{3}}{_MASK_CHAR_CLASS}+\d{{2}}|{_MASK_CHAR_CLASS}{{2,}}[^@]*@", t
         )
         or t in ("进入游戏", "同意", "不同意", "确认", "确定", "重试")
+        or "退出登录" in t
+        or "切换账号" in t
         or "输入手机号" in t
         or "输入邮箱" in t
         or "输入账号" in t
@@ -1459,7 +1464,7 @@ def _enter_game(hwnd: int, on_log: Callable[[str], None]) -> None:
             extra_samples = 0
             continue
         if expired:
-            if not attempts and box is None:
+            if not attempts and box is None and _panel_state(items) is None:
                 on_log("未见稳定标题界面，游戏应已自行进入主世界")
                 return
             # 超时边界可能恰好首次命中标题或漏读一帧：再给一对独立采样确认标题或离开，

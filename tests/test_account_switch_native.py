@@ -76,6 +76,16 @@ def replay(monkeypatch):
         ([DIALOG, ("用户协议", CENTER)], "dialog"),
         ([("bilibili游戏隐私政策提示", CENTER)], "privacy"),
         ([("不同意隐私政策提示", CENTER)], None),
+        (
+            [PANEL, ("已退出登录", CENTER), ("上次登录", CENTER), ("登录", CENTER)],
+            "panel",
+        ),
+        (
+            [PANEL, ("切换账号啦", CENTER), ("上次登录", CENTER), ("登录", CENTER)],
+            "panel",
+        ),
+        ([PANEL, ("确认切换账号？", CENTER), ("确定", CENTER)], "blocked"),
+        ([TITLE, ("退出登录", CENTER)], "blocked"),
     ],
 )
 def test_foreground_state(items, expected):
@@ -280,8 +290,9 @@ def test_enter_verifies_first_title_hit_at_appearance_deadline(replay):
     assert run.clicks == [(1, TITLE[1], 22)]
 
 
-def test_enter_fails_when_visible_title_stays_blocked_past_deadline(replay):
-    run = replay([[TITLE, PANEL]])
+@pytest.mark.parametrize("frame", [[TITLE, PANEL], [PANEL]])
+def test_enter_fails_when_blocked_by_panel_past_deadline(replay, frame):
+    run = replay([frame])
     with pytest.raises(RuntimeError, match="未进入主世界"):
         switch._enter_game(1, print)
     assert not run.clicks
