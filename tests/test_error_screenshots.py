@@ -296,9 +296,7 @@ async def test_error_screenshot_mode_defaults_to_save_only_and_roundtrips(tmp_pa
             }
         )
     )
-    await user.update(
-        BetterGIUserConfig.model_validate({"notify": {"enabled": False}})
-    )
+    await user.update(BetterGIUserConfig.model_validate({"notify": {"enabled": False}}))
     # 本地报错截图不依赖消息通知，关闭通知总开关后仍可修改。
     await user.update(
         BetterGIUserConfig.model_validate({"notify": {"error_screenshot_mode": "关闭"}})
@@ -343,4 +341,8 @@ def test_notify_mode_translations_cover_every_declarative_option():
             assert table.get(f"{prefix}.tip"), (locale, field_name, "tip")
             for value in options:
                 # 键必须是实际存盘字面量；显示语言只影响译文，不能翻译键名。
-                assert table.get(f"{prefix}.options.{value}"), (locale, field_name, value)
+                assert table.get(f"{prefix}.options.{value}"), (
+                    locale,
+                    field_name,
+                    value,
+                )

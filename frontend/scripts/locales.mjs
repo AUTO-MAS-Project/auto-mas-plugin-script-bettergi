@@ -8,6 +8,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { auditLocaleTables } from './localeAudit.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const i18nDir = resolve(here, '../../src/bettergi_adapter/i18n')
@@ -27,8 +28,6 @@ for (const locale of LOCALES) {
 }
 
 const reference = tables.get('zh-CN')
-const referenceKeys = Object.keys(reference).sort()
-let failed = false
 
 // 仅检查“所有语种文件键集一致”挡不住源码引用了从未新增的词条：各语种可以一起
 // 完整，却同时缺少某个界面标签。这里把面板里的静态 bettergi 词条也纳入同一闸门。
@@ -50,27 +49,11 @@ for (const file of sourceFiles) {
   }
 }
 
-for (const locale of LOCALES) {
-  const table = tables.get(locale)
-  const keys = Object.keys(table).sort()
-  const missing = referenceKeys.filter(key => !(key in table))
-  const extra = keys.filter(key => !(key in reference))
-  if (!missing.length && !extra.length) continue
-  failed = true
-  if (missing.length) process.stderr.write(`✖ ${locale} 缺少 ${missing.length} 条：${missing.slice(0, 5).join(', ')}\n`)
-  if (extra.length) process.stderr.write(`✖ ${locale} 多出 ${extra.length} 条：${extra.slice(0, 5).join(', ')}\n`)
-  const missingReferences = [...referencedKeys].filter(
-    key => !Object.hasOwn(table, `plugins.bettergi_adapter.panel.editor.${key}`)
-  )
-  if (missingReferences.length) {
-    failed = true
-    process.stderr.write(
-      `✖ ${locale} 缺少面板引用的 ${missingReferences.length} 条词条：${missingReferences.slice(0, 5).join(', ')}\n`
-    )
-  }
+const audit = auditLocaleTables(tables, referencedKeys)
+if (!audit.ok) {
+  for (const message of audit.messages) process.stderr.write(`${message}\n`)
+  process.exit(1)
 }
-
-if (failed) process.exit(1)
 process.stdout.write(
-  `✔ ${LOCALES.length} 个语种键集一致（${referenceKeys.length} 条），面板静态引用的 ${referencedKeys.size} 条词条均有定义\n`
+  `✔ ${LOCALES.length} 个语种键集一致（${audit.referenceKeyCount} 条），面板静态引用的 ${audit.referencedKeyCount} 条词条均有定义\n`
 )
