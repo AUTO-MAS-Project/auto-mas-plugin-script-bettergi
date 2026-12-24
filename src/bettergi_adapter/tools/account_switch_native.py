@@ -209,12 +209,14 @@ _LIST_SCROLL_POINT = (966, 620)
 # 勾选框/单选圆点相对其右侧文本框的横向偏移（圆点在文本左侧 35px 处）
 _CHECK_OFFSET_X = 35
 
-# 仅标题界面出现的文本（底部横条），用于判定「处于标题界面（点击进入）」
-_TITLE_TEXTS = ("点击进入",)
-# 仅登录对话框（下拉选号态）出现的文本：底部「登录其他账号」链接
-_LOGIN_DIALOG_TEXTS = ("登录其他账号",)
-# 仅账密表单出现的文本：占位符「输入密码」与协议链接「用户协议」
-_PASSWORD_FORM_TEXTS = ("输入密码", "用户协议")
+# 1080p 帧上 OCR 框中心范围（左、上、右、下）。中央网页和弹窗共用宽界限，
+# 容纳 B 服实测 ±70px 纵向漂移及官服 SDK 重排，标题只认底部横条中段。
+_TITLE_BOUNDS = (690, 800, 1230, 1050)
+_PANEL_BOUNDS = (480, 130, 1440, 965)
+_PAIMON_EXIT_BOUNDS = (0, 620, 780, 1080)
+_STARTUP_SPLASH_TEXTS = ("健康游戏忠告", "抵制不良游戏", "请在游戏前详阅")
+_STARTUP_OCR_REFRESH_SECONDS = 9.0
+_STATE_VERIFY_INTERVAL = 0.6
 # 「退出登录」确认弹窗内独有的单选项文本
 _KEEP_RECORDS_TEXT = "退出并保留登录记录"
 
@@ -232,10 +234,6 @@ _ENTER_GAME_TIMEOUT = 30.0
 # ⚠️ 实机结论（2026-09-23）：登录记录面板的纵向位置在两次运行间会漂移约 ±70px
 # （1080p 帧空间），固定坐标不可靠——面板内元素一律以「上次登录」标记行
 # （每条登录记录都带，OCR 可锚定）为纵向锚点相对定位，x 依赖面板恒定中线。
-# 仅B服隐私政策弹窗出现的文本（标题「bilibili游戏隐私政策提示」，点「同意」继续）
-_BILI_PRIVACY_TEXTS = ("隐私政策",)
-# 仅B服登录记录面板出现的文本（面板标题），出现即可选号
-_BILI_PANEL_TEXTS = ("登录记录",)
 # B服标题界面右侧图标列最底部的 ≡ 图标（与官服退出图标同一 UI 槽位：官服点它
 # 弹「退出登录」，B服点它弹「确认切换账号?」）。⚠️ 不要点屏幕最角落的 B站 SDK
 # 悬浮控件——那是第三方悬浮窗，且该位置落在「点击进入」横条热区内，误点会
@@ -427,30 +425,88 @@ def _find_text(
     return None
 
 
-def _wait_ocr_text(
-    hwnd: int,
-    keywords: tuple[str, ...],
-    *,
-    roi: _tool_ocr.Box | None = None,
-    timeout: int,
-) -> _tool_ocr.Box | None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        box = _find_text(_read_texts(hwnd, roi), keywords)
-        if box is not None:
+def _panel_items(items: list[_tool_ocr.OCRItem]) -> list[_tool_ocr.OCRItem]:
+    return [
+        ("".join(text.split()), box)
+        for text, box in items
+        if _box_center_in(box, _PANEL_BOUNDS)
+    ]
+
+
+def _panel_button(items: list[_tool_ocr.OCRItem], *labels: str) -> _tool_ocr.Box | None:
+    """精确匹配居中弹窗内最靠右的按钮，避免误点左侧的取消/不同意。"""
+    return max(
+        (box for text, box in _panel_items(items) if text in labels),
+        key=lambda box: box[0] + box[2] / 2,
+        default=None,
+    )
+
+
+def _title_box(items: list[_tool_ocr.OCRItem]) -> _tool_ocr.Box | None:
+    for text, box in items:
+        if "".join(text.split()) == "点击进入" and _box_center_in(box, _TITLE_BOUNDS):
             return box
-        _wait(1)
     return None
 
 
-def _on_login_dialog(hwnd: int) -> bool:
-    """登录对话框（下拉选号态）：底部「登录其他账号」链接。"""
-    return _find_text(_read_texts(hwnd), _LOGIN_DIALOG_TEXTS) is not None
+def _panel_state(items: list[_tool_ocr.OCRItem]) -> str | None:
+    """先认前景。残留线索仅阻止把背景标题当作入口或误判面板关闭。"""
+    texts = [text for text, _ in _panel_items(items)]
+    has_dialog_button = any(t in ("退出", "确定", "确认", "取消") for t in texts)
+    if any("退出并" in t for t in texts) or (
+        has_dialog_button and any("退出登录" in t or "切换账号" in t for t in texts)
+    ):
+        return "blocked"
+    if any(
+        "隐私政策提示" in t
+        and not any(word in t for word in ("用户协议", "已阅读", "不同意"))
+        for t in texts
+    ):
+        return "privacy"
+    if "登录记录" in texts:
+        return "panel"
+    if "登录其他账号" in texts:
+        return "dialog"
+    if any(t in ("输入密码", "请输入密码") or "用户协议" in t for t in texts):
+        return "password"
+    # 官服协议行可能被 OCR 拆成独立链接，裸「隐私政策」在官服特征之后判定。
+    if "隐私政策" in texts:
+        return "privacy"
+    if any(
+        _BILI_RECORD_MARK in t
+        or re.search(
+            rf"\d{{3}}{_MASK_CHAR_CLASS}+\d{{2}}|{_MASK_CHAR_CLASS}{{2,}}[^@]*@", t
+        )
+        or t in ("进入游戏", "同意", "不同意", "确认", "确定", "重试")
+        or "退出登录" in t
+        or "切换账号" in t
+        or "输入手机号" in t
+        or "输入邮箱" in t
+        or "输入账号" in t
+        for t in texts
+    ):
+        return "blocked"
+    return None
 
 
-def _on_password_form(hwnd: int) -> bool:
-    """账密表单：占位符「输入密码」或协议链接「用户协议」。"""
-    return _find_text(_read_texts(hwnd), _PASSWORD_FORM_TEXTS) is not None
+def _screen_state(items: list[_tool_ocr.OCRItem]) -> str | None:
+    if any(
+        marker in "".join(text.split())
+        for text, _ in items
+        for marker in _STARTUP_SPLASH_TEXTS
+    ):
+        return None
+    return _panel_state(items) or ("title" if _title_box(items) else None)
+
+
+def _wait_login_screen(hwnd: int, timeout: float) -> str:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = _screen_state(_read_texts(hwnd))
+        if state in ("dialog", "password"):
+            return state
+        _wait(1)
+    raise RuntimeError("未识别到登录对话框或账密表单，请人工确认登录界面状态")
 
 
 def _frame_signature(frame: np.ndarray) -> int:
@@ -580,7 +636,7 @@ def _find_masked_account(
             已展开的下拉列表收起而不是选中目标账号）。
     """
     for text, box in _read_texts(hwnd):
-        if pattern.search(text):
+        if _box_center_in(box, _PANEL_BOUNDS) and pattern.search(text):
             if exclude is not None and _box_center_in(box, exclude):
                 continue
             return box
@@ -599,28 +655,25 @@ def _exit_to_title_from_game(hwnd: int, on_log: Callable[[str], None]) -> bool:
     """
     for attempt in range(1, 4):
         on_log(f"尝试从游戏内退出到标题界面（{attempt}/3）")
-        _press_escape(hwnd, after_sleep=1.5)
-        items = _read_texts(hwnd)
-        exit_box = _find_text(items, ("退出游戏",))
-        if exit_box is None:
-            # ESC 可能先关掉了某个已打开界面，再按一次
+        for _ in range(2):
             _press_escape(hwnd, after_sleep=1.5)
-            exit_box = _find_text(_read_texts(hwnd), ("退出游戏",))
+            exit_box = next(
+                (
+                    box
+                    for text, box in _read_texts(hwnd)
+                    if "".join(text.split()) == "退出游戏"
+                    and _box_center_in(box, _PAIMON_EXIT_BOUNDS)
+                ),
+                None,
+            )
+            if exit_box is not None:
+                break
         if exit_box is None:
             continue
         _click_box(hwnd, exit_box, after_sleep=2)
-        # 部分版本弹出确认框，出现「确认/确定」即点击（取最右，避开取消）
-        confirm_items = _read_texts(hwnd)
-        confirms = [
-            (t, b)
-            for t, b in confirm_items
-            if t in ("确认", "确定")
-            or ("确认" in t and "取消" not in t and "？" not in t)
-        ]
-        if confirms:
-            _click_box(
-                hwnd, max(confirms, key=lambda item: item[1][0])[1], after_sleep=2
-            )
+        confirm = _panel_button(_read_texts(hwnd), "确认", "确定")
+        if confirm is not None:
+            _click_box(hwnd, confirm, after_sleep=2)
         on_log("已点击退出游戏，等待回到标题界面")
         return True
     return False
@@ -629,13 +682,10 @@ def _exit_to_title_from_game(hwnd: int, on_log: Callable[[str], None]) -> bool:
 def _wait_until_state(
     hwnd: int,
     on_log: Callable[[str], None],
-    states: tuple[tuple[str, ...], ...],
-) -> int:
-    """等待画面进入任一目标文本态，返回当前有效窗口句柄。
+    states: tuple[str, ...],
+) -> tuple[int, str]:
+    """等待同一窗口连续两次独立识别到同一目标态，返回有效句柄和状态。
 
-    通用「进展续延」等待驱动，官服可切号态等待与B服各阶段等待共用：
-
-    - 命中 ``states`` 中任一组文本 → 返回当前有效句柄；
     - 界面仍在变化（有加载/更新进展）→ 持续顺延，硬上限 ``_IN_GAME_UPDATE_TIMEOUT``；
     - 界面静止 ``_IN_GAME_STALL_SECONDS``（模态弹窗等确认的典型形态）→ 识别并
       点击确认类按钮继续；
@@ -651,40 +701,55 @@ def _wait_until_state(
     state_wait_start = time.monotonic()
     last_progress = time.monotonic()
     last_sig: int | None = None
-    items_full: list[_tool_ocr.OCRItem] = []
+    last_ocr = last_progress
+    candidate = None
     iter_count = 0
     while time.monotonic() < deadline:
+        _check_stop()
         try:
             frame = _capture_window(hwnd, activate=False)
         except (RuntimeError, win32gui.error):
-            # 窗口句柄失效：版本更新确认后游戏本体退出（更新由启动器接手），
-            # 在宽限期内重新定位原神窗口继续等待，更新完回到标题后照常切号。
-            # 注意句柄销毁抛的是 pywintypes.error（即 win32gui.error）而非
-            # RuntimeError——后者只覆盖 _client_size 的零尺寸分支
             hwnd = _reacquire_game_hwnd(on_log)
             state_wait_start = last_progress = time.monotonic()
-            last_sig = None
+            last_sig = candidate = None
             continue
         sig = _frame_signature(frame)
-        if sig != last_sig:
-            # 画面有变化才跑 OCR；帧哈希未变时沿用上次识别结果
-            items_full = _tool_ocr.ocr_image(frame)
+        now = time.monotonic()
+        changed = sig != last_sig
+        if changed:
             last_sig = sig
-            last_progress = time.monotonic()
-        if iter_count % _DIAGNOSTIC_DUMP_EVERY_POLLS == 0:
-            _dump_ocr_items(items_full)
-        if any(_find_text(items_full, st) is not None for st in states):
-            return hwnd
+            last_progress = now
+        # 静止帧周期复读，候选下一帧强制复核。重做 OCR 不代表画面有进展。
+        if changed or candidate or now - last_ocr >= _STARTUP_OCR_REFRESH_SECONDS:
+            items = _tool_ocr.ocr_image(frame)
+            _check_stop()
+            last_ocr = time.monotonic()
+            if candidate or iter_count % _DIAGNOSTIC_DUMP_EVERY_POLLS == 0:
+                _dump_ocr_items(items)
+            state = _screen_state(items)
+            if state in states:
+                if state == candidate:
+                    return hwnd, state
+                if candidate is None:
+                    candidate = state
+                    _wait(_STATE_VERIFY_INTERVAL)
+                    continue
+                candidate = state
+            else:
+                candidate = None
         if time.monotonic() - last_progress >= _IN_GAME_STALL_SECONDS:
             # 画面静止常是模态弹窗在等确认（游戏内更新提示、版本更新引导等）：
             # 点击确认类按钮继续（不影响下面的累计退出兜底计时）
             try:
                 confirmed = _click_confirm_dialog(hwnd, on_log)
             except (RuntimeError, win32gui.error):
+                if win32gui.IsWindow(hwnd):
+                    raise
                 hwnd = _reacquire_game_hwnd(on_log)
                 state_wait_start = last_progress = time.monotonic()
-                last_sig = None
+                last_sig = candidate = None
                 continue
+            candidate = None
             if confirmed:
                 # 弹窗已处理属有效进展，重新起算累计退出计时
                 state_wait_start = time.monotonic()
@@ -693,6 +758,7 @@ def _wait_until_state(
             # 累计仍未命中目标态（大世界滞留 / 卡在未知界面）：周期性尝试
             # 经派蒙菜单退出到标题；不在游戏内时找不到「退出游戏」，静默无害
             state_wait_start = time.monotonic()
+            candidate = None
             escaped = False
             with suppress(Exception):
                 escaped = _exit_to_title_from_game(hwnd, on_log)
@@ -701,19 +767,21 @@ def _wait_until_state(
         if iter_count % 5 == 0:
             on_log("原神仍在启动/加载过渡帧或游戏内，继续等待目标界面...")
         iter_count += 1
-        _wait(_IN_GAME_POLL_INTERVAL)
+        _wait(_STATE_VERIFY_INTERVAL if candidate else _IN_GAME_POLL_INTERVAL)
     raise RuntimeError(
         "等待原神目标界面超时：长时间无进展或超过硬上限"
         f"（{_IN_GAME_UPDATE_TIMEOUT:g}s），请人工确认游戏状态后重试"
     )
 
 
-def _wait_for_actionable_state(hwnd: int, on_log: Callable[[str], None]) -> int:
-    """等待进入官服可执行的切号态（标题 / 登录对话框 / 账密表单），返回有效句柄。"""
+def _wait_for_actionable_state(
+    hwnd: int, on_log: Callable[[str], None]
+) -> tuple[int, str]:
+    """返回官服当前有效句柄和已确认的切号态。"""
     return _wait_until_state(
         hwnd,
         on_log,
-        (_TITLE_TEXTS, _LOGIN_DIALOG_TEXTS, _PASSWORD_FORM_TEXTS),
+        ("title", "dialog", "password"),
     )
 
 
@@ -731,11 +799,10 @@ def _click_confirm_dialog(hwnd: int, on_log: Callable[[str], None]) -> bool:
     Returns:
         是否找到并点击了确认类按钮。
     """
-    candidates = [(t, b) for t, b in _read_texts(hwnd) if t in _CONFIRM_DIALOG_TEXTS]
-    if not candidates:
+    box = _panel_button(_read_texts(hwnd), *_CONFIRM_DIALOG_TEXTS)
+    if box is None:
         return False
-    text, box = max(candidates, key=lambda item: item[1][0] + item[1][2])
-    on_log(f"识别到等待确认的弹窗按钮「{text}」，点击继续")
+    on_log("识别到等待确认的弹窗按钮，点击继续")
     _click_box(hwnd, box, after_sleep=2)
     return True
 
@@ -753,35 +820,7 @@ def _reacquire_game_hwnd(on_log: Callable[[str], None]) -> int:
 # ── 退出登录弹窗 → 登录对话框 ───────────────────────────────────────────
 
 
-def _find_logout_confirm_box(items: list[_tool_ocr.OCRItem]) -> _tool_ocr.Box | None:
-    """在 OCR 条目中定位退出弹窗的「退出」按钮。
-
-    弹窗内还有标题「退出登录」与单选项「退出并清除/保留登录记录」，均含
-    「退出」子串必须排除；按钮文本恰为「退出」，与左侧「取消」区分，多个
-    命中取最右（确认按钮在弹窗右侧）。
-    """
-    candidates = [
-        (t, b)
-        for t, b in items
-        if "退出" in t
-        and "并" not in t
-        and "登录" not in t
-        and "取消" not in t
-        and "？" not in t
-        and "?" not in t
-    ]
-    if not candidates:
-        return None
-    for t, b in candidates:
-        if t == "退出":
-            logger.info("原神退出按钮精确命中「退出」")
-            return b
-    text, box = max(candidates, key=lambda item: item[1][0] + item[1][2])
-    logger.info(f"原神退出按钮命中候选文本: {text}")
-    return box
-
-
-def _open_login_dialog(hwnd: int, on_log: Callable[[str], None]) -> None:
+def _open_login_dialog(hwnd: int, on_log: Callable[[str], None]) -> str:
     """标题界面 → 点右侧退出图标 → 「退出登录」弹窗选保留记录并退出。
 
     该图标点击是双入口：已登录（有记录会话）时弹出「退出登录」确认弹窗，
@@ -794,15 +833,13 @@ def _open_login_dialog(hwnd: int, on_log: Callable[[str], None]) -> None:
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         items = _read_texts(hwnd)
-        if _find_text(items, _LOGIN_DIALOG_TEXTS) is not None:
-            on_log("登录对话框已打开（当前无登录会话）")
-            return
-        if _find_text(items, _PASSWORD_FORM_TEXTS) is not None:
-            on_log("账密登录表单已打开（当前无登录会话）")
-            return
-        keep = _find_text(items, (_KEEP_RECORDS_TEXT,))
+        state = _screen_state(items)
+        if state in ("dialog", "password"):
+            on_log("登录界面已打开（当前无登录会话）")
+            return state
+        keep = _find_text(_panel_items(items), (_KEEP_RECORDS_TEXT,))
         if keep is not None:
-            confirm = _find_logout_confirm_box(items)
+            confirm = _panel_button(items, "退出")
             if confirm is not None:
                 # 「退出并保留登录记录」单选默认不在选中态，未选中先点选
                 _click_checkbox_near_text(hwnd, keep, expect_checked=True)
@@ -817,11 +854,7 @@ def _open_login_dialog(hwnd: int, on_log: Callable[[str], None]) -> None:
     on_log("已选择「退出并保留登录记录」，点击「退出」")
     _click_box(hwnd, confirm, after_sleep=2)
 
-    if _wait_ocr_text(
-        hwnd, _LOGIN_DIALOG_TEXTS, timeout=30
-    ) is None and not _on_password_form(hwnd):
-        raise RuntimeError("退出账号后登录界面未打开（30s 未识别到登录对话框）")
-    on_log("已退出当前账号，登录界面已打开")
+    return _wait_login_screen(hwnd, 30)
 
 
 # ── 无密码版：下拉列表按掩码选号 ────────────────────────────────────────
@@ -847,7 +880,7 @@ def _expand_account_list(hwnd: int, on_log: Callable[[str], None]) -> None:
         items = _read_texts(hwnd)
         masked = [
             box
-            for text, box in items
+            for text, box in _panel_items(items)
             if re.search(rf"\d{{3}}\s*{_MASK_CHAR_CLASS}+\d{{2}}", text) or "@" in text
         ]
         if len(masked) >= 2:
@@ -911,12 +944,12 @@ def _select_and_enter(hwnd: int, account: str, on_log: Callable[[str], None]) ->
                 "下拉列表选号失败：登录记录中未确认到目标账号，已重试 3 次；"
                 "请确认该账号已在本机登录过（有登录记录），或改用填密码方式"
             )
-    enter = _find_text(_read_texts(hwnd), ("进入游戏",))
+    enter = _panel_button(_read_texts(hwnd), "进入游戏")
     if enter is not None:
         _click_box(hwnd, enter, after_sleep=3)
     else:
         # 兜底锚定「登录其他账号」链接（对话框内稳定文本），面板漂移时比固定点可靠
-        other = _find_text(_read_texts(hwnd), _LOGIN_DIALOG_TEXTS)
+        other = _panel_button(_read_texts(hwnd), "登录其他账号")
         if other is not None:
             on_log("未识别到「进入游戏」按钮文本，按「登录其他账号」相对位置兜底点击")
             _click_point(
@@ -944,9 +977,9 @@ def _input_credentials(
     回退实机截图标定的固定点。
     """
     on_log(f"正在输入账号 {mask_account(account)}")
-    items = _read_texts(hwnd)
+    items = _panel_items(_read_texts(hwnd))
     account_field = _find_text(items, ("输入手机号", "输入邮箱", "输入账号"))
-    password_field = _find_text(items, ("输入密码",))
+    password_field = _panel_button(items, "输入密码", "请输入密码")
     if account_field is not None:
         _click_box(hwnd, account_field, after_sleep=0.5)
     elif password_field is not None:
@@ -962,8 +995,8 @@ def _input_credentials(
 
     _wait(1)
     on_log("正在输入密码")
-    items = _read_texts(hwnd)
-    password_field = _find_text(items, ("输入密码",))
+    items = _panel_items(_read_texts(hwnd))
+    password_field = _panel_button(items, "输入密码", "请输入密码")
     account_field = _find_text(items, ("输入手机号", "输入邮箱", "输入账号"))
     if password_field is not None:
         _click_box(hwnd, password_field, after_sleep=0.5)
@@ -983,7 +1016,7 @@ def _input_credentials(
     # 逐个点击并用橙色填充验证，命中即停，避免盲点
     _wait(1)
     on_log("正在勾选《用户协议》和《隐私政策》")
-    agree = _find_text(_read_texts(hwnd), ("同意",))
+    agree = _find_text(_panel_items(_read_texts(hwnd)), ("同意",))
     if agree is None:
         on_log("未识别到协议勾选文本，跳过勾选直接登录（若打开隐私文档页将失败）")
         return
@@ -1003,14 +1036,20 @@ def _input_credentials(
 
 def _select_other_account_entry(hwnd: int, on_log: Callable[[str], None]) -> None:
     """从登录对话框进入账密表单：点「登录其他账号」；已在该表单则直接返回。"""
-    if _on_password_form(hwnd):
-        on_log("已处于账密登录表单")
-        return
-    other = _wait_ocr_text(hwnd, _LOGIN_DIALOG_TEXTS, timeout=10)
-    if other is None:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        items = _read_texts(hwnd)
+        state = _screen_state(items)
+        if state == "password":
+            return
+        other = _panel_button(items, "登录其他账号")
+        if state == "dialog" and other is not None:
+            _click_box(hwnd, other, after_sleep=2)
+            break
+        _wait(1)
+    else:
         raise RuntimeError("未找到「登录其他账号」入口，请人工确认登录界面状态")
-    _click_box(hwnd, other, after_sleep=2)
-    if not _on_password_form(hwnd):
+    if _wait_login_screen(hwnd, 10) != "password":
         raise RuntimeError("点击「登录其他账号」后账密表单未出现，请人工确认")
     on_log("账密登录表单已打开")
 
@@ -1031,13 +1070,13 @@ def _enter_with_password(
     _activate_window(hwnd)
     _input_credentials(hwnd, account, password, on_log)
     on_log("正在点击「进入游戏」登录")
-    items = _read_texts(hwnd)
-    enter = _find_text(items, ("进入游戏",))
+    items = _panel_items(_read_texts(hwnd))
+    enter = _panel_button(items, "进入游戏")
     if enter is not None:
         _click_box(hwnd, enter, after_sleep=3)
     else:
         # 兜底优先锚定已识别的表单元素（密码/账号占位符），面板漂移时比固定点可靠
-        password_field = _find_text(items, ("输入密码",))
+        password_field = _panel_button(items, "输入密码", "请输入密码")
         account_field = _find_text(items, ("输入手机号", "输入邮箱", "输入账号"))
         if password_field is not None:
             on_log("未识别到「进入游戏」按钮文本，按密码框相对位置兜底点击")
@@ -1098,18 +1137,13 @@ def _wait_login_success(
             )
         # 协议确认框：按钮文本恰为「同意」（精确匹配并取最右，排除左侧
         # 「不同意」，防 OCR 丢字误点）
-        agrees = [b for t, b in items if t == "同意"]
-        agree = max(agrees, key=lambda b: b[0] + b[2]) if agrees else None
+        agree = _panel_button(items, "同意")
         if agree is not None:
             on_log("检测到协议确认弹窗，点击「同意」继续登录")
             _click_box(hwnd, agree, after_sleep=2)
             absent_count = 0
             continue
-        on_login_ui = (
-            _find_text(items, _LOGIN_DIALOG_TEXTS) is not None
-            or _find_text(items, _PASSWORD_FORM_TEXTS) is not None
-        )
-        if not on_login_ui:
+        if _panel_state(items) is None:
             absent_count += 1
             if absent_count >= 2:
                 on_log("登录界面已消失，登录成功")
@@ -1141,11 +1175,6 @@ def _nickname_match_ratio(text: str, nickname: str) -> float:
     return SequenceMatcher(None, text, nickname, autojunk=False).ratio()
 
 
-def _on_bili_panel(hwnd: int) -> bool:
-    """B服登录记录面板是否已打开（面板标题「登录记录」）。"""
-    return _find_text(_read_texts(hwnd), _BILI_PANEL_TEXTS) is not None
-
-
 def _click_bili_agree(hwnd: int, on_log: Callable[[str], None]) -> None:
     """隐私政策弹窗点「同意」，等弹窗消失即算完成。
 
@@ -1161,22 +1190,31 @@ def _click_bili_agree(hwnd: int, on_log: Callable[[str], None]) -> None:
     """
     for attempt in range(1, 3):
         items = _read_texts(hwnd)
-        if _find_text(items, _BILI_PRIVACY_TEXTS) is None:
-            return
+        if _screen_state(items) != "privacy":
+            # 避免单帧 OCR 漏识别提前退出，连续两帧不再是隐私弹窗才放行。
+            _wait(_STATE_VERIFY_INTERVAL)
+            items = _read_texts(hwnd)
+            if _screen_state(items) != "privacy":
+                return
         on_log(f"检测到隐私政策提示，点击「同意」（{attempt}/2）")
-        agrees = [b for t, b in items if t == "同意"]
-        agree = max(agrees, key=lambda b: b[0] + b[2]) if agrees else None
+        agree = _panel_button(items, "同意")
         if agree is not None:
             _click_box(hwnd, agree, after_sleep=2)
         else:
             on_log("未识别到「同意」按钮文本，按弹窗相对位置兜底点击")
             _click_point(hwnd, *_BILI_AGREE_POINT, after_sleep=2)
         deadline = time.monotonic() + _BILI_AGREE_TIMEOUT
+        absent_count = 0
         while time.monotonic() < deadline:
-            if _find_text(_read_texts(hwnd), _BILI_PRIVACY_TEXTS) is None:
-                on_log("隐私政策提示已关闭")
-                return
-            _wait(1)
+            if _screen_state(_read_texts(hwnd)) != "privacy":
+                absent_count += 1
+                if absent_count >= 2:
+                    on_log("隐私政策提示已关闭")
+                    return
+                _wait(_STATE_VERIFY_INTERVAL)
+            else:
+                absent_count = 0
+                _wait(1)
     raise RuntimeError("隐私政策提示未能关闭（点击「同意」未生效），请人工确认后重试")
 
 
@@ -1193,12 +1231,11 @@ def _open_bili_panel_from_title(hwnd: int, on_log: Callable[[str], None]) -> Non
         confirmed = False
         while time.monotonic() < deadline:
             items = _read_texts(hwnd)
-            if _find_text(items, _BILI_PANEL_TEXTS) is not None:
+            if _screen_state(items) == "panel":
                 on_log("登录记录面板已打开")
                 return
-            if not confirmed:
-                confirms = [b for t, b in items if t == "确定"]
-                confirm = max(confirms, key=lambda b: b[0] + b[2]) if confirms else None
+            if not confirmed and _find_text(_panel_items(items), ("切换账号",)):
+                confirm = _panel_button(items, "确定")
                 if confirm is not None:
                     on_log("检测到「确认切换账号」弹窗，点击「确定」")
                     _click_box(hwnd, confirm, after_sleep=2)
@@ -1211,13 +1248,17 @@ def _open_bili_panel_from_title(hwnd: int, on_log: Callable[[str], None]) -> Non
     )
 
 
+def _bili_record_marks(hwnd: int) -> list[_tool_ocr.Box]:
+    return [b for t, b in _panel_items(_read_texts(hwnd)) if _BILI_RECORD_MARK in t]
+
+
 def _bili_card_row_y(hwnd: int) -> int | None:
     """当前账号卡片锚行（最顶部的「上次登录」标记）的 y 中心；找不到返回 None。
 
     面板纵向位置会漂移（2026-09-23 实机 ±70px），面板内元素的点击/排除一律
     以本锚行相对定位，不用固定坐标。
     """
-    marks = [b for t, b in _read_texts(hwnd) if _BILI_RECORD_MARK in t]
+    marks = _bili_record_marks(hwnd)
     if not marks:
         return None
     top = min(marks, key=lambda box: box[1])
@@ -1237,6 +1278,8 @@ def _find_bili_account(
     """
     best: tuple[float, _tool_ocr.Box] | None = None
     for text, box in _read_texts(hwnd):
+        if not _box_center_in(box, _PANEL_BOUNDS):
+            continue
         if exclude_y is not None:
             center_y = box[1] + box[3] // 2
             if abs(center_y - exclude_y) <= _BILI_CARD_ROW_WINDOW:
@@ -1256,7 +1299,7 @@ def _expand_bili_list(hwnd: int, on_log: Callable[[str], None]) -> None:
     立即验证展开状态（点击是翻转开关，盲点会把展开的列表再点收起）。
     """
     for _ in range(3):
-        marks = [b for t, b in _read_texts(hwnd) if _BILI_RECORD_MARK in t]
+        marks = _bili_record_marks(hwnd)
         if len(marks) >= 2:
             return
         if marks:
@@ -1279,7 +1322,7 @@ def _expand_bili_list(hwnd: int, on_log: Callable[[str], None]) -> None:
         for point in candidates:
             on_log(f"点击账号卡片展开箭头 {point}")
             _click_point(hwnd, *point, after_sleep=1)
-            if len([b for t, b in _read_texts(hwnd) if _BILI_RECORD_MARK in t]) >= 2:
+            if len(_bili_record_marks(hwnd)) >= 2:
                 return
     raise RuntimeError(
         "无法展开B服登录记录列表（展开箭头候选点全部未命中），"
@@ -1310,7 +1353,7 @@ def _select_bili_account(
                     and abs(t_box[1] + t_box[3] // 2 - card_row_y)
                     <= _BILI_CARD_ROW_WINDOW
                     for t, t_box in _read_texts(hwnd)
-                    if card_row_y is not None
+                    if card_row_y is not None and _box_center_in(t_box, _PANEL_BOUNDS)
                 )
                 if confirmed:
                     on_log(f"已选中B服账号 {masked}")
@@ -1332,8 +1375,7 @@ def _select_bili_account(
 def _click_bili_login(hwnd: int, on_log: Callable[[str], None]) -> None:
     """点面板「登录」按钮（按钮文本恰为「登录」，OCR 失败回退锚行相对位置）。"""
     on_log("正在点击「登录」")
-    logins = [b for t, b in _read_texts(hwnd) if t == "登录"]
-    login = max(logins, key=lambda b: b[0] + b[2]) if logins else None
+    login = _panel_button(_read_texts(hwnd), "登录")
     if login is not None:
         _click_box(hwnd, login, after_sleep=3)
         return
@@ -1365,7 +1407,7 @@ def _wait_bili_panel_closed(hwnd: int, on_log: Callable[[str], None]) -> None:
                 "登录出现安全验证（滑块/扫码等），MAS 无法自动完成；"
                 "请手动完成验证后重试"
             )
-        if _find_text(items, _BILI_PANEL_TEXTS) is None:
+        if _panel_state(items) is None:
             absent_count += 1
             if absent_count >= 2:
                 return
@@ -1391,29 +1433,47 @@ def _enter_game(hwnd: int, on_log: Callable[[str], None]) -> None:
     B服约 7s；窗口内始终没出现说明游戏已自行进入主世界，直接返回不干预），再点它并
     等它消失即算成功；点后仍不消失说明没进去，响亮失败而非把卡住的界面留给 BGI。
     """
-    appeared = False
     deadline = time.monotonic() + _ENTER_GAME_APPEAR_TIMEOUT
-    while time.monotonic() < deadline:
-        if _find_text(_read_texts(hwnd), _TITLE_TEXTS) is not None:
-            appeared = True
-            break
-        _wait(1)
-    if not appeared:
-        on_log("未见标题界面，游戏应已自行进入主世界")
-        return
-    for attempt in range(1, 4):
-        box = _find_text(_read_texts(hwnd), _TITLE_TEXTS)
-        if box is None:
-            on_log("游戏已离开标题界面，进入主世界")
-            return
-        on_log(f"点击标题界面「点击进入」进入游戏（{attempt}/3）")
-        _click_box(hwnd, box, after_sleep=3)
-        deadline = time.monotonic() + _ENTER_GAME_TIMEOUT
-        while time.monotonic() < deadline:
-            if _find_text(_read_texts(hwnd), _TITLE_TEXTS) is None:
+    previous_title = False
+    absent_count = 0
+    attempts = 0
+    extra_samples = 0
+    while True:
+        items = _read_texts(hwnd)
+        _check_stop()
+        box = _title_box(items)
+        actionable = box is not None and _screen_state(items) == "title"
+        if attempts and box is None and _panel_state(items) is None:
+            absent_count += 1
+            if absent_count >= 2:
                 on_log("游戏已离开标题界面，进入主世界")
                 return
-            _wait(1)
+        else:
+            absent_count = 0
+
+        expired = time.monotonic() >= deadline
+        # 截止前已看到标题时，允许第二帧跨过首次等待期限完成复核。
+        if previous_title and actionable and (not attempts or expired):
+            if attempts >= 3:
+                break
+            attempts += 1
+            on_log(f"点击标题界面「点击进入」进入游戏（{attempts}/3）")
+            _click_box(hwnd, box, after_sleep=3)
+            deadline = time.monotonic() + _ENTER_GAME_TIMEOUT
+            previous_title = False
+            extra_samples = 0
+            continue
+        if expired:
+            if not attempts and box is None and _panel_state(items) is None:
+                on_log("未见稳定标题界面，游戏应已自行进入主世界")
+                return
+            # 超时边界可能恰好首次命中标题或漏读一帧：再给一对独立采样确认标题或离开，
+            # 持续遮挡时既不盲点也不误判已进主世界，也不无限等待。
+            if extra_samples >= 2:
+                break
+            extra_samples += 1
+        previous_title = actionable
+        _wait(_STATE_VERIFY_INTERVAL if expired or (actionable and not attempts) else 1)
     raise RuntimeError(
         "点击「点击进入」后游戏未进入主世界（标题界面未消失），请人工确认后重试"
     )
@@ -1432,23 +1492,19 @@ def _switch_account_bili(
     主世界（理由见 ``_enter_game``）。
     """
     masked = _mask_nickname(nickname)
-    hwnd = _wait_until_state(
-        hwnd, on_log, (_TITLE_TEXTS, _BILI_PRIVACY_TEXTS, _BILI_PANEL_TEXTS)
-    )
-    if _find_text(_read_texts(hwnd), _BILI_PRIVACY_TEXTS) is not None:
+    hwnd, state = _wait_until_state(hwnd, on_log, ("title", "privacy", "panel"))
+    if state == "privacy":
         _click_bili_agree(hwnd, on_log)
-    if not _on_bili_panel(hwnd):
-        # 「同意」后带旧会话回标题时游戏仍在加载过渡（实机约 16s），过早点图标会
-        # 被丢掉：先等标题/面板任一稳定（窗口失效重定位后的新句柄经返回值带回）
-        hwnd = _wait_until_state(hwnd, on_log, (_TITLE_TEXTS, _BILI_PANEL_TEXTS))
-    if not _on_bili_panel(hwnd):
+        # 同意后可能直接进面板，也可能带旧会话回标题。
+        hwnd, state = _wait_until_state(hwnd, on_log, ("title", "panel"))
+    if state == "title":
         _open_bili_panel_from_title(hwnd, on_log)
     _select_bili_account(hwnd, nickname, on_log)
     _click_bili_login(hwnd, on_log)
     on_log("已点击登录，等待登录记录面板关闭")
     _wait_bili_panel_closed(hwnd, on_log)
     on_log("登录已受理，等待回到标题界面")
-    hwnd = _wait_until_state(hwnd, on_log, (_TITLE_TEXTS,))
+    hwnd, _ = _wait_until_state(hwnd, on_log, ("title",))
     _enter_game(hwnd, on_log)
     on_log(f"B服账号切换完成：{masked}")
 
@@ -1563,11 +1619,12 @@ def account_switch(
                 # 启动稳定化：等界面进入「标题 / 登录对话框 / 账密表单」之一再分流，
                 # 滞留游戏内时自动经派蒙菜单退出到标题（多账号循环的常见起点）；
                 # 等待期间窗口失效重定位后的新句柄经返回值带回，后续流程不再用死句柄
-                hwnd = _wait_for_actionable_state(hwnd, _on_log)
-                if not (_on_login_dialog(hwnd) or _on_password_form(hwnd)):
-                    _open_login_dialog(hwnd, _on_log)
+                hwnd, state = _wait_for_actionable_state(hwnd, _on_log)
+                if state == "title":
+                    state = _open_login_dialog(hwnd, _on_log)
                 if use_password:
-                    _select_other_account_entry(hwnd, _on_log)
+                    if state == "dialog":
+                        _select_other_account_entry(hwnd, _on_log)
                     _enter_with_password(hwnd, account, password, _on_log)
                 else:
                     _select_and_enter(hwnd, account, _on_log)
