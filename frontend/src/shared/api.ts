@@ -3,6 +3,7 @@ import type {
   PluginPanelContext,
   PluginPanelFields,
 } from '@auto-mas/host'
+import { translate } from './operations'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 type Method = 'GET' | 'POST'
@@ -35,7 +36,7 @@ export function useBetterGiAccount(panel: PluginPanelContext, report: (cause: un
 
   function ids() {
     const { scriptId, userId } = panel.target
-    if (!scriptId || !userId) throw new Error('BetterGI 账号不存在')
+    if (!scriptId || !userId) throw new Error(translate(panel, 'bettergiAccountMissing'))
     return { scriptId, userId }
   }
 

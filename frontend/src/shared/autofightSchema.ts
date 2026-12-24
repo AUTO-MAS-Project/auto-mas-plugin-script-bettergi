@@ -23,7 +23,7 @@ const DAMAGE_MODE_OPTIONS = [
 ]
 
 const AVATAR_INDEX_OPTIONS = ['1', '2', '3', '4'].map(value => ({
-  label: `队伍位置 ${value}`,
+  label: `bettergiPartySlot${value}`,
   value,
 }))
 
@@ -53,37 +53,37 @@ const sharedEnabled = shared(
   'bool',
   {
     help:
-      '总开关。关闭时以下字段不覆盖原生配置；开启后由适配层在运行前临时写入适用的原生位置，结束后还原。四个内置战斗组共用这一份默认值。',
+      'bettergiSharedEnabledHelp',
   }
 )
 
 const sharedTargeting: DragonSettingField[] = [
   shared('enableCombatTargeting', '战斗中持续索敌', 'bool', {
     autoFightGroup: 'combatVision',
-    help: '战斗过程中情况允许时持续尝试面朝敌人。仅对实际使用统一 AutoFight 引擎的路径生效。',
+    help: 'bettergiSharedEnableCombatTargetingHelp',
   }),
   shared('lockLostWaitTime', '脱锁等待时间（秒）', 'number', {
     min: 0,
     step: 0.1,
     autoFightGroup: 'combatVision',
-    help: '敌人不可见时等待多久后开始旋转索敌；仅在持续索敌启用时有意义。',
+    help: 'bettergiSharedLockLostWaitTimeHelp',
   }),
   shared('damageNumberRecognitionMode', '伤害数字识别模式', 'select', {
     options: DAMAGE_MODE_OPTIONS,
     ownDefault: true,
     autoFightGroup: 'combatVision',
-    help: '血条无法定位时用伤害数字辅助找敌人：禁用 / OCR识别 / 颜色识别。',
+    help: 'bettergiSharedDamageNumberRecognitionModeHelp',
   }),
   shared('targetingDetectionInterval', '索敌识别间隔（毫秒）', 'number', {
     min: 1,
     max: 200,
     step: 1,
     autoFightGroup: 'combatVision',
-    help: '每次索敌视觉识别之间的间隔；越小越灵敏，也更耗性能。',
+    help: 'bettergiSharedTargetingDetectionIntervalHelp',
   }),
   shared('drawRecognitionResults', '绘制识别结果位置', 'bool', {
     autoFightGroup: 'combatVision',
-    help: '在遮罩窗口上显示血条、伤害数字等识别框，仅用于观察和调试。',
+    help: 'bettergiSharedDrawRecognitionResultsHelp',
   }),
 ]
 
@@ -93,7 +93,7 @@ const sharedSwimming = shared(
   'bool',
   {
     autoFightTail: true,
-    help: '识别到战斗中游泳时先尝试回战斗节点，失败则去七天神像。底层为静态状态，任务顺序执行后还原。',
+    help: 'bettergiSharedSwimmingEnabledHelp',
   }
 )
 
@@ -103,7 +103,7 @@ const sharedActionScheduler = shared(
   'text',
   {
     help:
-      '仅 TXT 战斗策略消费。当角色元素战技 CD 未结束时跳过其出招；可填角色名或“角色+秒数”，分号分隔多种，例如 白术;钟离,12。JSON 策略不使用本项。',
+      'bettergiSharedActionSchedulerByCdHelp',
   }
 )
 
@@ -111,19 +111,19 @@ const sharedGuardian: DragonSettingField[] = [
   shared('guardianAvatar', '盾奶位角色在队伍中的位置', 'select', {
     options: AVATAR_INDEX_OPTIONS,
     autoFightGroup: 'guardian',
-    help: '仅 TXT 策略可用。选择盾奶位在队伍中的位置，留空即关闭整套盾奶辅助。',
+    help: 'bettergiSharedGuardianAvatarHelp',
   }),
   shared('guardianCombatSkip', '禁用该角色的战斗策略', 'bool', {
     autoFightGroup: 'guardian',
-    help: '仅 TXT：跳过盾奶位原本的脚本出招，由盾奶辅助逻辑接管其技能。',
+    help: 'bettergiSharedGuardianCombatSkipHelp',
   }),
-  shared('burstEnabled', '盾奶位自动释放 Q 爆发', 'bool', {
+  shared('burstEnabled', 'bettergiGuardianAutoBurst', 'bool', {
     autoFightGroup: 'guardian',
-    help: '仅 TXT：盾奶位 E 不可用时尝试自动释放元素爆发；需先指定盾奶位。',
+    help: 'bettergiSharedBurstEnabledHelp',
   }),
-  shared('guardianAvatarHold', '盾奶位 E 战技长按', 'bool', {
+  shared('guardianAvatarHold', 'bettergiGuardianHoldSkill', 'bool', {
     autoFightGroup: 'guardian',
-    help: '仅 TXT：开启为长按 E，关闭为短按；需先指定盾奶位。',
+    help: 'bettergiSharedGuardianAvatarHoldHelp',
   }),
 ]
 
@@ -141,52 +141,52 @@ const finish = (
 /** 首领是四组中唯一真正继承结束检测调优的任务；其他三组已关闭或由外部判定。 */
 const bossFinishDetect: DragonSettingField[] = [
   finish('fastCheckEnabled', '更快触发战斗结束检查', 'bool', {
-    help: '完成一轮动作后，满足条件就提前触发一次战斗结束检查。',
+    help: 'bettergiSharedFinishDetectConfigFastCheckEnabledHelp',
   }),
   finish('fastCheckParams', '更快触发战斗结束检查参数', 'text', {
-    help: '数字表示距上次检查超过该秒数触发，角色名表示其动作后触发；分号分隔，例如 5;白术。',
+    help: 'bettergiSharedFinishDetectConfigFastCheckParamsHelp',
   }),
   finish('checkAfterSwitchAvatar', '切人后再执行战斗结束检查', 'bool', {
-    help: '仅 JSON 策略：把检查时机调整到切人后，无需等上一动作后摇。',
+    help: 'bettergiSharedFinishDetectConfigCheckAfterSwitchAvatarHelp',
   }),
   finish('checkEndDelay', '检查战斗结束的延时', 'text', {
-    help: '触发检查前等待动作后摇结束。可写 0.4，或按角色覆盖，例如 0.4;钟离,1.4;。',
+    help: 'bettergiSharedFinishDetectConfigCheckEndDelayHelp',
   }),
   finish('beforeDetectDelay', '按键触发后检查延时', 'text', {
-    help: '按下切换队伍后等待多久检查屏幕色块；过小可能误判，过大可能真的切出队伍界面。',
+    help: 'bettergiSharedFinishDetectConfigBeforeDetectDelayHelp',
   }),
   finish('rotateFindEnemyEnabled', '旋转寻找敌人位置', 'bool', {
-    help: '仅 TXT：打开队伍界面检查前先检测敌人，判断是否靠近或旋转寻找。与“敌人可见时跳过检查”互斥。',
+    help: 'bettergiSharedFinishDetectConfigRotateFindEnemyEnabledHelp',
   }),
   finish('rotaryFactor', '旋转速度', 'number', {
     min: 1,
     max: 13,
     step: 1,
-    help: '旋转寻敌速度，范围 1–13，越大越快；仅 TXT 旋转寻敌启用时生效。',
+    help: 'bettergiSharedFinishDetectConfigRotaryFactorHelp',
   }),
   finish('isFirstCheck', '尝试面敌（首次出招前检查）', 'bool', {
-    help: '仅 TXT：开战寻敌，首次出招前检查一次；需开启旋转寻敌。',
+    help: 'bettergiSharedFinishDetectConfigIsFirstCheckHelp',
   }),
-  finish('checkBeforeBurst', 'Q 前检测', 'bool', {
-    help: '仅 TXT：释放元素爆发前检查战斗是否已经结束；依赖旋转寻敌。',
+  finish('checkBeforeBurst', 'bettergiCheckBeforeBurst', 'bool', {
+    help: 'bettergiSharedFinishDetectConfigCheckBeforeBurstHelp',
   }),
   finish('skipFightEndCheckWhenEnemyVisible', '敌人可见时跳过战斗结束检查', 'bool', {
-    help: '检测到敌人血条时暂不判结束；与旋转寻敌互斥。',
+    help: 'bettergiSharedFinishDetectConfigSkipFightEndCheckWhenEnemyVisibleHelp',
   }),
   finish('blockCheckBeforeBattleSeconds', '开战后阻断结束检查（秒）', 'number', {
     min: 0,
     max: 10,
     step: 0.1,
-    help: '开战后该时间内检查直接按未结束处理；0 表示不阻断，最大 10 秒。',
+    help: 'bettergiSharedFinishDetectConfigBlockCheckBeforeBattleSecondsHelp',
   }),
   finish('paimonEndCheckEnabled', '派蒙辅助检测', 'bool', {
-    help: '按 L 后当派蒙头像可见时提前跳出战斗结束检测。',
+    help: 'bettergiSharedFinishDetectConfigPaimonEndCheckEnabledHelp',
   }),
   finish('paimonEndCheckDelay', '派蒙检测延时（秒）', 'number', {
     min: 0.05,
     max: 0.4,
     step: 0.05,
-    help: '按 L 后等待该时间再检测派蒙头像，范围 0.05–0.4 秒。',
+    help: 'bettergiSharedFinishDetectConfigPaimonEndCheckDelayHelp',
   }),
 ]
 
@@ -335,24 +335,24 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
   groupBool(
     'autoFightEnabled',
     '使用组级战斗配置',
-    '开启后，本配置组内走普通 AutoFight 的路径战斗/脚本动作使用下面的组级配置。关闭不会禁止战斗，而是回退全局自动战斗配置。开启此项时会自动启用上方地图追踪配置。'
+    'bettergiGroupAutoFightEnabledHelp'
   ),
   groupText(
     'strategyName',
     '选择战斗策略',
-    '组级战斗使用的策略名称；隐藏的「根据队伍自动选择」也由此配置。'
+    'bettergiGroupStrategyNameHelp'
   ),
   groupText(
     'actionSchedulerByCd',
     '根据技能CD优化出招人员',
-    '仅 TXT 策略消费。角色名或“角色+秒数”，分号分隔；例如 白术;钟离,12。'
+    'bettergiGroupActionSchedulerByCdHelp'
   ),
 
   // 自动检测战斗结束：原生分组头开关 + finishDetectConfig 调优。
   groupBool(
     'fightFinishDetectEnabled',
     '自动检测战斗结束',
-    '检测到战斗结束后停止自动战斗。组级值按 TXT/JSON/键鼠引擎支持范围生效。',
+    'bettergiGroupFightFinishDetectEnabledHelp',
     { autoFightGroup: 'fightEnd' }
   ),
   groupFinish('fastCheckEnabled', '更快触发战斗结束检查', 'bool'),
@@ -360,13 +360,13 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
     'fastCheckParams',
     '更快触发战斗结束检查参数',
     'text',
-    { help: '秒数或角色名，分号分隔，例如 5;白术。' }
+    { help: 'bettergiGroupFinishDetectConfigFastCheckParamsHelp' }
   ),
   groupFinish(
     'checkAfterSwitchAvatar',
     '切人后再执行结束检查',
     'bool',
-    { help: '仅 JSON 策略。' }
+    { help: 'bettergiGroupFinishDetectConfigCheckAfterSwitchAvatarHelp' }
   ),
   groupFinish('checkEndDelay', '检查战斗结束的延时', 'text'),
   groupFinish('beforeDetectDelay', '按键触发后检查延时', 'text'),
@@ -374,14 +374,14 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
     'rotateFindEnemyEnabled',
     '旋转寻找敌人位置',
     'bool',
-    { help: '仅 TXT；与敌人可见跳过检查互斥。' }
+    { help: 'bettergiGroupFinishDetectConfigRotateFindEnemyEnabledHelp' }
   ),
   groupFinish('rotaryFactor', '旋转速度', 'number', { min: 1, max: 13, step: 1 }),
   groupFinish('isFirstCheck', '尝试面敌（首次检查）', 'bool', {
-    help: '仅 TXT；依赖旋转寻敌。',
+    help: 'bettergiGroupFinishDetectConfigIsFirstCheckHelp',
   }),
-  groupFinish('checkBeforeBurst', 'Q 前检测', 'bool', {
-    help: '仅 TXT；依赖旋转寻敌。',
+  groupFinish('checkBeforeBurst', 'bettergiCheckBeforeBurst', 'bool', {
+    help: 'bettergiGroupFinishDetectConfigIsFirstCheckHelp',
   }),
   groupFinish('skipFightEndCheckWhenEnemyVisible', '敌人可见时跳过结束检查', 'bool'),
   groupFinish(
@@ -401,32 +401,32 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
   groupBool(
     'enableCombatTargeting',
     '战斗中持续索敌',
-    '战斗过程中情况允许时持续尝试面朝敌人；键鼠录制不启动。',
+    'bettergiGroupEnableCombatTargetingHelp',
     { autoFightGroup: 'combatVision' }
   ),
   groupNumber('lockLostWaitTime', '脱锁等待时间（秒）', {
     min: 0,
     step: 0.1,
     autoFightGroup: 'combatVision',
-    help: '敌人不可见后等待多久开始旋转索敌。',
+    help: 'bettergiGroupLockLostWaitTimeHelp',
   }),
   groupField('damageNumberRecognitionMode', '伤害数字识别模式', 'select', {
     options: DAMAGE_MODE_OPTIONS,
     ownDefault: true,
     autoFightGroup: 'combatVision',
-    help: '血条不可见时用伤害数字辅助定位敌人。',
+    help: 'bettergiGroupDamageNumberRecognitionModeHelp',
   }),
   groupNumber('targetingDetectionInterval', '索敌识别间隔（毫秒）', {
     min: 1,
     max: 200,
     step: 1,
     autoFightGroup: 'combatVision',
-    help: '两次索敌识别之间的间隔。',
+    help: 'bettergiGroupTargetingDetectionIntervalHelp',
   }),
   groupBool(
     'drawRecognitionResults',
     '绘制识别结果位置',
-    '在遮罩上画出识别到的血条、伤害数字框，仅用于观察。',
+    'bettergiGroupDrawRecognitionResultsHelp',
     { autoFightGroup: 'combatVision' }
   ),
 
@@ -434,24 +434,24 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
   groupField('guardianAvatar', '盾奶位角色在队伍中的位置', 'select', {
     options: AVATAR_INDEX_OPTIONS,
     autoFightGroup: 'guardian',
-    help: '仅 TXT；留空关闭整套盾奶辅助。',
+    help: 'bettergiGroupGuardianAvatarHelp',
   }),
   groupBool(
     'guardianCombatSkip',
     '禁用该角色的战斗策略',
-    '仅 TXT：由盾奶辅助接管该角色技能，跳过其原本出招。',
+    'bettergiGroupGuardianCombatSkipHelp',
     { autoFightGroup: 'guardian' }
   ),
   groupBool(
     'burstEnabled',
-    '盾奶位自动释放 Q 爆发',
-    '仅 TXT：盾奶位 E 不可用时尝试自动释放元素爆发。',
+    'bettergiGuardianAutoBurst',
+    'bettergiGroupBurstEnabledHelp',
     { autoFightGroup: 'guardian' }
   ),
   groupBool(
     'guardianAvatarHold',
     '盾奶位战技长按',
-    '仅 TXT：开为长按 E，关为短按。',
+    'bettergiGroupGuardianAvatarHoldHelp',
     { autoFightGroup: 'guardian' }
   ),
 
@@ -459,7 +459,7 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
   groupBool(
     'pickDropsAfterFightEnabled',
     '扫描掉落物光柱',
-    '战斗结束后旋转视角寻找光柱并靠近，仅在无万叶和琴时兜底。',
+    'bettergiGroupPickDropsAfterFightEnabledHelp',
     { autoFightGroup: 'pickup' }
   ),
   groupNumber('pickDropsAfterFightSeconds', '扫描掉落物光柱最大时长（秒）', {
@@ -471,37 +471,37 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
   groupBool(
     'kazuhaPickupEnabled',
     '聚集材料动作（万叶/琴拾取）',
-    '战斗结束后存在万叶或琴则执行聚材料；也是二次拾取与经验值判断的前置总开关。',
+    'bettergiGroupKazuhaPickupEnabledHelp',
     { autoFightGroup: 'pickup' }
   ),
   groupBool(
     'qinDoublePickUp',
     '二次拾取',
-    '琴首次拾取空时再拾取；万叶即使刚用过技能也强制再拾取。需开启聚集材料动作。',
+    'bettergiGroupQinDoublePickUpHelp',
     { autoFightGroup: 'pickup' }
   ),
   groupBool(
     'expBasedPickupEnabled',
     '基于经验值判断拾取',
-    '仅精英经验值图标出现时执行角色拾取；依赖聚集材料总开关。',
+    'bettergiGroupExpBasedPickupEnabledHelp',
     { autoFightGroup: 'pickup' }
   ),
   groupText(
     'battleThresholdForLoot',
     '拾取战斗人次阈值',
-    '仅 TXT 策略消费；留空表示不启用，填入不小于 2 的整数时低于该战斗人次跳过拾取。',
+    'bettergiGroupBattleThresholdForLootHelp',
     { autoFightGroup: 'pickup' }
   ),
   groupField('onlyPickEliteDropsMode', '只拾取精英掉落模式', 'select', {
     options: ONLY_ELITE_OPTIONS,
     ownDefault: true,
     autoFightGroup: 'pickup',
-    help: '仅路径追踪的 fight 点位生效，需要路线勾选区分怪物拾取。非精英点：Allow 只关角色/光柱拾取并保留 AutoPick；Disable 连 AutoPick 一起暂停。',
+    help: 'bettergiGroupOnlyPickEliteDropsModeHelp',
   }),
   groupText(
     'kazuhaPartyName',
     '万叶拾取队伍名',
-    '当前队没有合适拾取角色时切到该队伍完成拾取。',
+    'bettergiGroupKazuhaPartyNameHelp',
     { autoFightGroup: 'pickup' }
   ),
 
@@ -511,12 +511,12 @@ export const AUTOFIGHT_GROUP_FIELDS: DragonSettingField[] = [
     max: 86400,
     step: 1,
     autoFightTail: true,
-    help: '组级超时，达到后停止战斗；不会用全局 timeout 覆盖。',
+    help: 'bettergiGroupTimeoutHelp',
   }),
   groupBool(
     'swimmingEnabled',
     '游泳检测（自动战斗过程中）',
-    '先回战斗节点，失败则去七天神像。底层为静态状态。',
+    'bettergiGroupSwimmingEnabledHelp',
     { autoFightTail: true }
   ),
 ]

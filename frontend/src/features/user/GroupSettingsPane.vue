@@ -22,6 +22,7 @@ import SereniteaPotPurchase from './SereniteaPotPurchase.vue'
 import TaskAdvancedStrategyCopy from './TaskAdvancedStrategyCopy.vue'
 import { useGroupSettings, type GroupSettingsApi } from './useGroupSettings'
 import { usePopupContainer } from '../../shared/popup'
+import { domainNameLabel, domainRewardLabel } from '../../shared/domainLabels'
 
 const pluginPopupContainer = usePopupContainer()
 
@@ -200,7 +201,7 @@ function toggleSection(section: DragonSettingSection, checked: boolean) {
 const bossOptions = computed<Option[]>(() =>
   props.bosses.map(item => ({
     value: item.name,
-    label: [item.name, item.region].filter(Boolean).join('-'),
+    label: t([item.name, item.region].filter(Boolean).join('-')),
   }))
 )
 
@@ -317,7 +318,7 @@ const bossesInRegion = computed(() =>
     .filter(item => !bossRegion.value || item.region === bossRegion.value)
     .map(item => ({
       value: item.name,
-      label: [item.name, item.region].filter(Boolean).join('-'),
+      label: t([item.name, item.region].filter(Boolean).join('-')),
     }))
 )
 
@@ -372,7 +373,7 @@ function domainDisplay(row: WeeklyDomainTableRow): string {
   if (!name) return ''
   if (name === GUIDE) return t('bettergiDomainPickerGuide')
   const hit = props.domains.find(item => item.name === name)
-  return hit ? [hit.name, hit.region].filter(Boolean).join(' · ') : name
+  return hit ? [domainNameLabel(t, hit.name), t(hit.region)].filter(Boolean).join(' · ') : domainNameLabel(t, name)
 }
 
 function openDomainPicker(row: WeeklyDomainTableRow) {
@@ -437,7 +438,7 @@ function rewards(row: WeeklyDomainTableRow): Option[] {
     { value: '0', label: t('defaultValue') },
     ...(items?.length ? items : ['1', '2', '3']).map((label, index) => ({
       value: String(index + 1),
-      label,
+      label: domainRewardLabel(t, label),
     })),
   ]
 }
@@ -819,7 +820,7 @@ async function refresh() {
             :class="{ active: bossRegion === region }"
             @click="bossRegion = region"
           >
-            {{ region }}
+            {{ t(region) }}
           </a-button>
         </div>
         <div class="bgi-picker-col">
@@ -890,7 +891,7 @@ async function refresh() {
             :class="{ active: !domainGuide && domainRegion === region }"
             @click="selectRegion(region)"
           >
-            {{ region }}
+            {{ t(region) }}
           </a-button>
         </div>
         <div class="bgi-picker-col">
@@ -904,7 +905,7 @@ async function refresh() {
               :class="{ active: domainPick === item.name }"
               @click="selectDomain(item.name)"
             >
-              <span>{{ item.name }}</span>
+              <span>{{ domainNameLabel(t, item.name) }}</span>
               <span v-if="categoryLabel(item.category)" class="bgi-picker-muted">
                 {{ categoryLabel(item.category) }}
               </span>
@@ -936,7 +937,7 @@ async function refresh() {
               :class="{ active: rewardPick === index }"
               @click="rewardPick = index"
             >
-              {{ reward }}
+              {{ domainRewardLabel(t, reward) }}
             </a-button>
           </template>
           <NoData v-else :description="t('bettergiPickerSelectDomain')" />

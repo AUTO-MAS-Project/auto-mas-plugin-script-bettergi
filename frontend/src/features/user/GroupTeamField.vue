@@ -24,9 +24,9 @@ const TEAM_INHERIT = '__bettergi_team_inherit__'
 const TEAM_KEEP = '__bettergi_team_keep__'
 const teamField = {
   key: 'teamSelection',
-  label: '选择战斗队伍',
+  label: 'bettergiChooseCombatParty',
   type: 'text' as const,
-  help: '路径追踪项目在路线开始前由原生执行器切队；JS 是否使用取决于脚本是否走默认路径追踪或战斗入口。关闭本组行走配置时，以下组级覆盖全部休眠。',
+  help: 'bettergiGroupTeamHelp',
 }
 const teamOpen = ref(false)
 
@@ -50,10 +50,10 @@ const configuredTeams = computed(() => {
 })
 
 const teamLabel = computed(() => {
-  if (props.mode === 'fixed') return props.teamName || '指定队伍'
-  if (props.mode === 'inherit') return '跟随通用战斗队伍'
-  if (props.mode === 'keep') return '不切换（保持当前队伍）'
-  return '未设置（沿用原生默认）'
+  if (props.mode === 'fixed') return props.teamName || props.t('bettergiTeamFixed')
+  if (props.mode === 'inherit') return props.t('bettergiTeamInherit')
+  if (props.mode === 'keep') return props.t('bettergiTeamKeep')
+  return props.t('bettergiTeamNative')
 })
 
 const teamCurrent = computed(() => {
@@ -64,9 +64,9 @@ const teamCurrent = computed(() => {
 })
 
 const teamOptions = computed<Option[]>(() => [
-  { value: TEAM_NATIVE, label: '未设置（沿用原生默认）' },
-  { value: TEAM_INHERIT, label: '跟随通用战斗队伍' },
-  { value: TEAM_KEEP, label: '不切换（保持当前队伍）' },
+  { value: TEAM_NATIVE, label: props.t('bettergiTeamNative') },
+  { value: TEAM_INHERIT, label: props.t('bettergiTeamInherit') },
+  { value: TEAM_KEEP, label: props.t('bettergiTeamKeep') },
   ...configuredTeams.value.map(team => ({
     value: team.name,
     label: team.name,
@@ -98,7 +98,7 @@ function chooseTeam(value: string) {
   <StrategyPickerModal
     v-model:open="teamOpen"
     :t="t"
-    :title="t('选择战斗队伍')"
+    :title="t('bettergiChooseCombatParty')"
     :options="teamOptions"
     :current="teamCurrent"
     @select="chooseTeam"

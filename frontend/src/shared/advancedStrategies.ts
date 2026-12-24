@@ -19,6 +19,11 @@ import type { DragonSettingField } from './groupSettingsSchema.ts'
  */
 
 export const DEFAULT_ADVANCED_STRATEGY_NAME = '默认高级策略'
+// Only the protected built-in name is a display label; user-named strategies are unchanged.
+export function advancedStrategyLabel(name: string, t: (key: string) => string): string {
+  return name === DEFAULT_ADVANCED_STRATEGY_NAME ? t('bettergiTeamDefaultAdvancedStrategy') : name
+}
+
 export const ADVANCED_STRATEGY_NAME_MAX_LENGTH = 40
 
 export const ADVANCED_STRATEGY_SCOPES = [

@@ -5,6 +5,7 @@ BetterGI 的分组字典（AutoBossData.CountryToBosses）是 C# 硬编码，磁
 其文件名前缀就是配置里要写的 AutoBossName，因此这里以该目录为权威来源。
 """
 
+import json
 from pathlib import Path
 
 from bettergi_adapter.tools import one_dragon
@@ -109,3 +110,18 @@ def test_read_auto_boss_catalog_falls_back_when_root_unset(monkeypatch):
 
     assert source == ""
     assert [item["name"] for item in items] == _builtin_names()
+
+
+def test_builtin_boss_picker_labels_have_locales():
+    """The API/asset name stays Chinese, but each known label must resolve in the picker."""
+    _, bosses = one_dragon.scan_auto_boss_catalog(None)
+    locale_dir = Path(one_dragon.__file__).resolve().parents[1] / "i18n"
+    for path in sorted(locale_dir.glob("*.json")):
+        messages = json.loads(path.read_text(encoding="utf-8"))
+        for row in bosses:
+            raw = f"{row['name']}-{row['region']}"
+            key = f"plugins.bettergi_adapter.panel.editor.setting.{raw}"
+            label = messages[key]
+            assert label.strip(), (path.stem, key)
+            if path.stem == "en-US":
+                assert row["name"] not in label and row["region"] not in label, key

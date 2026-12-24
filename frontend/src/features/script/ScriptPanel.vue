@@ -73,7 +73,7 @@ watch(
 
 function commit(group: string, fields: Record<string, PluginPanelValue>) {
   const apply = async () => {
-    assertSaved(await panel.saveConfig(configChanges(group, fields), panel.editPhase))
+    assertSaved(panel, await panel.saveConfig(configChanges(group, fields), panel.editPhase))
   }
   if (panel.editPhase) void apply().catch(report)
   else void runOperation(apply)
@@ -105,7 +105,7 @@ async function pickRoot() {
   // 不通过时保存会失败；此时把草稿退回已存值，避免界面显示一条未生效的路径。
   let saved = false
   await runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('info', { root_path: next })))
+    assertSaved(panel, await panel.saveConfig(configChanges('info', { root_path: next })))
     saved = true
   })
   if (!saved) pathDraft.value = String(config.value.info?.root_path ?? '')
@@ -340,8 +340,8 @@ const replayHint = computed(() =>
       <SwitchTile
         v-if="replayHint"
         :checked="config.run?.failure_replay_enabled === true"
-        :title="panel.t('script.config.run.failure_replay_enabled.label')"
-        :description="panel.t('script.config.run.failure_replay_enabled.tip')"
+        :title="panel.t('run.failure_replay_enabled.label')"
+        :description="panel.t('run.failure_replay_enabled.tip')"
         :disabled="disabled || !replayHint.editable"
         @change="commit('run', { failure_replay_enabled: $event })"
       />

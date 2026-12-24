@@ -23,7 +23,7 @@ import { createDraftGuardRegistry } from '../../shared/draftGuards'
 import type { Entry } from '../../shared/queue'
 import { saveTaskFields } from '../../shared/taskFields'
 import { useCatalogs } from './useCatalogs'
-import { MAS_CONFIG_NAME, useDragonQueue } from './useDragonQueue'
+import { useDragonQueue } from './useDragonQueue'
 import DragonQueue from './DragonQueue.vue'
 import AddGroupModal from './AddGroupModal.vue'
 import RenameGroupModal from './RenameGroupModal.vue'
@@ -76,7 +76,7 @@ const editor: UserActions = {
 
 function saveFields(group: string, fields: Record<string, Value>) {
   return runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges(group, fields)))
+    assertSaved(panel, await panel.saveConfig(configChanges(group, fields)))
   })
 }
 
@@ -86,7 +86,12 @@ function saveTask(fields: Record<string, Value>) {
 }
 
 const ready = ref(false)
-const strategies = ref<Option[]>([])
+const strategyAssets = ref<Option[]>([])
+const strategies = computed(() => strategyAssets.value.map(item => ({
+  ...item,
+  // 仅翻译原生内置哨兵；任意用户策略文件名原样显示。
+  label: item.value === '根据队伍自动选择' ? t('根据队伍自动选择') : item.label,
+})))
 const domains = ref<Domain[]>([])
 const bosses = ref<Boss[]>([])
 const oneDragonConfigs = ref<Option[]>([])
@@ -116,7 +121,7 @@ const sharedBannerDesc = computed(
 )
 /** 一条龙配置名展示：共享/独立用不同槽位名（后端文件名不变，仅展示）。 */
 const masConfigLabel = computed(() =>
-  shared.value ? t('bettergiSharedConfigSlot') : MAS_CONFIG_NAME
+  shared.value ? t('bettergiSharedConfigSlot') : t('bettergiIndependentSlot')
 )
 const selected = computed(() => queue.selected.value)
 /** 任务字段有效视图：共享来源读托管 `shared`，其余读本账号。 */
@@ -573,7 +578,7 @@ async function loadOptions() {
   ])
   if (version !== optionsVersion || revision !== configRevision.value) return
   const [strategyResult, domainResult] = results
-  if (strategyResult.status === 'fulfilled') strategies.value = strategyResult.value.data
+  if (strategyResult.status === 'fulfilled') strategyAssets.value = strategyResult.value.data
   if (domainResult.status === 'fulfilled') domains.value = domainResult.value.data
   const failure = results.find(result => result.status === 'rejected')
   if (failure?.status === 'rejected') assetError.value = String(failure.reason)
