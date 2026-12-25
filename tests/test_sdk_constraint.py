@@ -1,4 +1,4 @@
-"""SDK dependency guard: exactly match the development SDK."""
+"""SDK dependency guard: exactly match the release SDK."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from packaging.requirements import Requirement
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_sdk_constraint_matches_dev6() -> None:
+def test_sdk_constraint_matches_release() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     requirements = [
         Requirement(raw)
@@ -18,4 +18,4 @@ def test_sdk_constraint_matches_dev6() -> None:
         if Requirement(raw).name == "auto-mas-core"
     ]
     assert len(requirements) == 1
-    assert str(requirements[0].specifier) == "==5.10.0b2.dev6"
+    assert str(requirements[0].specifier) == "==5.10.0b2"
