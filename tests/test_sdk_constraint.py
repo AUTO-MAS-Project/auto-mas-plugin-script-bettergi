@@ -18,4 +18,4 @@ def test_sdk_constraint_matches_release() -> None:
         if Requirement(raw).name == "auto-mas-core"
     ]
     assert len(requirements) == 1
-    assert str(requirements[0].specifier) == "==5.10.0b3"
+    assert str(requirements[0].specifier) == "==5.10.0b4"
