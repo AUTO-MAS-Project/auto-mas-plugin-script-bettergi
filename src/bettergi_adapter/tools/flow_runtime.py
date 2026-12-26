@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -44,6 +45,7 @@ REASON_LABELS = {
     "clock_invalid": "运行时钟无效",
     "activity_executor_unavailable": "BGI 原生严格活动执行器未就绪，安全跳过",
     "activity_executor_not_strict": "原生执行器不能保证仅活动/未知次数不支付，安全跳过",
+    "activity_already_completed_today": "该活动今天已由本账号完成，自动调度不重复执行",
     "no_runnable_steps": "没有启用的可运行日常步骤",
     "no_runnable_items": "没有启用的自由流程项",
     "cancelled": "用户取消",
@@ -168,6 +170,99 @@ def format_flow_result(result: Mapping[str, Any]) -> str:
     if details:
         line += " — " + "；".join(details)
     return line
+
+
+def activity_occurrence(plan_entry: Mapping[str, Any]) -> str:
+    """从活动计划的有效窗口诊断取出本场活动标识；没有唯一命中返回空串。"""
+
+    kind = plan_entry.get("activityKind") or plan_entry.get("plannedActivityKind")
+    if not kind:
+        return ""
+    for item in plan_entry.get("diagnostics") or []:
+        if not isinstance(item, Mapping):
+            continue
+        if (
+            item.get("kind") == kind
+            and item.get("status") == "active"
+            and item.get("effectiveStart")
+            and item.get("effectiveEnd")
+        ):
+            return f"{item['effectiveStart']}~{item['effectiveEnd']}"
+    return ""
+
+
+def gate_activity_with_ledger(
+    plan: Mapping[str, Any], ledger: FlowLedger, now: datetime
+) -> dict[str, Any]:
+    """在提交引擎前应用账号账本：今天同一场活动已完成则只跳过活动。
+
+    返回新计划不修改入参。这里不能把账本当成支付安全，原生严格门控仍必须存在。
+    """
+
+    result = deepcopy(dict(plan))
+    activity = (result.get("flows") or {}).get("activity")
+    if not isinstance(activity, dict) or activity.get("action") != "run":
+        return result
+    kind = str(activity.get("activityKind") or "")
+    occurrence = activity_occurrence(activity)
+    if not kind or not occurrence:
+        # 无法确定场次标识时不猜测，也不记账重复；交给下游原生能力继续门控。
+        activity["ledgerOccurrence"] = ""
+        return result
+    activity["ledgerOccurrence"] = occurrence
+    if ledger.is_activity_done(kind, occurrence, now):
+        activity.update(
+            {
+                "action": "skip",
+                "reason": "activity_already_completed_today",
+                "plannedActivityKind": kind,
+            }
+        )
+        result["normalBgiLaunches"] = max(
+            0, int(result.get("normalBgiLaunches") or 0) - 1
+        )
+    return result
+
+
+def record_completed_activity(
+    plan: Mapping[str, Any],
+    results: Sequence[Mapping[str, Any]],
+    ledger: FlowLedger,
+    now: datetime,
+) -> bool:
+    """仅当活动为计划内 run 且实际结果 completed 时记完成，返回是否新记账。"""
+
+    activity_plan = (plan.get("flows") or {}).get("activity") or {}
+    if activity_plan.get("action") != "run":
+        return False
+    kind = str(activity_plan.get("activityKind") or "")
+    occurrence = str(
+        activity_plan.get("ledgerOccurrence") or activity_occurrence(activity_plan)
+    )
+    if not kind or not occurrence:
+        return False
+    activity_result = next(
+        (
+            r
+            for r in results
+            if isinstance(r, Mapping) and r.get("flow") == "activity"
+        ),
+        None,
+    )
+    if not activity_result or activity_result.get("status") != "completed":
+        return False
+    if ledger.is_activity_done(kind, occurrence, now):
+        return False
+    ledger.mark_activity_done(
+        kind,
+        occurrence,
+        now,
+        detail={
+            "engine": activity_result.get("engine") or "",
+            "resourcePossible": bool(activity_result.get("resource_possible")),
+        },
+    )
+    return True
 
 
 def format_flow_results(results: Sequence[Mapping[str, Any]]) -> list[str]:

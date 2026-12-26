@@ -9,9 +9,12 @@ import pytest
 from bettergi_adapter.tools import flows
 from bettergi_adapter.tools.flow_runtime import (
     FlowLedger,
+    activity_occurrence,
     format_flow_results,
     game_day,
+    gate_activity_with_ledger,
     missing_flow_results,
+    record_completed_activity,
 )
 
 CST = timezone(timedelta(hours=8))
@@ -96,3 +99,52 @@ def test_format_order_reasons_and_missing_results():
     assert [x["status"] for x in full] == ["blocked", "partial", "blocked"]
     assert full[0]["reasons"] == ["runner_result_invalid"]
     assert full[1]["status"] == "partial"
+
+
+def test_ledger_gates_only_activity_and_records_only_explicit_completion(tmp_path):
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=CST)
+    cfg = flows.default_flow_config()
+    cfg["activity"]["tasks"]["stygian_outbreak"]["enabled"] = True
+    sty = {
+        "name": "「幽境危战」紊乱地脉挑战",
+        "startTime": "2026-12-23T10:00:00",
+        "endTime": "2027-01-26T03:59:59",
+    }
+    snap = {"enabled": True, "status": "ready", "activities": [sty]}
+    caps = {"activity_only_resin_plan": True, "requires_known_event_claims": True}
+    plan = flows.build_run_plan(cfg, snap, now, caps)
+    assert plan["flows"]["activity"]["action"] == "run"
+    occurrence = activity_occurrence(plan["flows"]["activity"])
+    assert occurrence == "2026-12-23T10:00:00+08:00~2027-01-02T04:00:00+08:00"
+    ledger = FlowLedger(tmp_path / "private-ledger.json")
+
+    # 未完成时计划原样（仅补 ledgerOccurrence），不改入参
+    first = gate_activity_with_ledger(plan, ledger, now)
+    assert first["flows"]["activity"]["action"] == "run"
+    assert first["flows"]["activity"]["ledgerOccurrence"] == occurrence
+    assert first["normalBgiLaunches"] == 2  # 活动 + 默认日常
+    assert "ledgerOccurrence" not in plan["flows"]["activity"]
+
+    # 只有显式 completed 才记账；skipped/partial/failed 都不记
+    for status in ("skipped", "partial", "failed", "cancelled", "blocked"):
+        r = flows.make_flow_result("activity", status, launches=1)
+        assert record_completed_activity(first, [r], ledger, now) is False
+    assert ledger.snapshot()["activity_completions"] == {}
+    done = flows.make_flow_result("activity", "completed", engine="native_resin_plan_activity_only", launches=1)
+    assert record_completed_activity(first, [done], ledger, now) is True
+    # 不重复记账
+    assert record_completed_activity(first, [done], ledger, now) is False
+
+    # 同一天已完成后只跳过活动，日常照跑；正常启动数减到只算日常
+    second = gate_activity_with_ledger(plan, ledger, now + timedelta(hours=1))
+    assert second["flows"]["activity"]["action"] == "skip"
+    assert second["flows"]["activity"]["reason"] == "activity_already_completed_today"
+    assert second["flows"]["daily"]["action"] == "run"
+    assert second["flows"]["free"]["action"] == "skip"
+    assert second["normalBgiLaunches"] == 1
+    # 次日04:00后重新允许判断，账本不永久禁用
+    next_day = gate_activity_with_ledger(plan, ledger, datetime(2026, 12, 28, 4, 0, tzinfo=CST))
+    assert next_day["flows"]["activity"]["action"] == "run"
+    # 计划里没有实际 run（活动原本就跳过）时，即便传入 completed 也不记
+    skipped_plan = flows.build_run_plan(cfg, snap, now, None)
+    assert record_completed_activity(skipped_plan, [done], FlowLedger(tmp_path / "other.json"), now) is False
