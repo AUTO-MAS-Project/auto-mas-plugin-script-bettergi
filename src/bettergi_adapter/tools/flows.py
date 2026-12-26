@@ -813,3 +813,172 @@ def build_run_plan(
             1 for f in (activity, daily, free) if f["action"] == "run"
         ),
     }
+
+
+# ───────────────────────── 流程结果模型 ─────────────────────────
+
+FLOW_TERMINAL_STATUSES = frozenset(
+    {"completed", "partial", "skipped", "failed", "cancelled", "blocked"}
+)
+
+
+def make_flow_result(
+    flow: str,
+    status: str,
+    *,
+    engine: str = "",
+    launches: int = 0,
+    steps: list[dict[str, Any]] | None = None,
+    reasons: list[str] | None = None,
+    warnings: list[str] | None = None,
+    resource_possible: bool = False,
+) -> dict[str, Any]:
+    """构造一个流程结果；运行器只通过这个结构向历史和报告汇报。"""
+
+    if flow not in FLOW_ORDER:
+        raise ValueError(f"未知流程：{flow}")
+    if status not in FLOW_TERMINAL_STATUSES:
+        raise ValueError(f"未知流程状态：{status}")
+    if launches < 0:
+        raise ValueError("launches 不能为负数")
+    return {
+        "flow": flow,
+        "status": status,
+        "engine": engine,
+        "launches": launches,
+        "steps": deepcopy(steps or []),
+        "reasons": list(dict.fromkeys(reasons or [])),
+        "warnings": list(dict.fromkeys(warnings or [])),
+        "resource_possible": bool(resource_possible),
+    }
+
+
+def result_from_plan_skip(flow: str, plan_entry: Mapping[str, Any]) -> dict[str, Any]:
+    """把活动/日常/自由计划中的 skip 转成可显示结果，不记失败也不计启动。"""
+
+    if plan_entry.get("action") != "skip":
+        raise ValueError("只接受 skip 计划")
+    return make_flow_result(
+        flow,
+        "skipped",
+        engine=str(plan_entry.get("engine") or ""),
+        reasons=[str(plan_entry.get("reason") or "skipped")],
+    )
+
+
+def aggregate_account_status(results: list[dict[str, Any]]) -> str:
+    """由已实际尝试的流程汇合账号状态（跳过不算异常）。"""
+
+    attempted = [r for r in results if r.get("status") not in ("skipped",)]
+    if not attempted:
+        return "skipped"
+    statuses = {r.get("status") for r in attempted}
+    if "cancelled" in statuses:
+        return "cancelled"
+    if statuses <= {"completed"}:
+        return "completed"
+    if "failed" in statuses or "blocked" in statuses:
+        if "completed" in statuses or "partial" in statuses:
+            return "partial"
+        return "failed"
+    if "partial" in statuses:
+        return "partial"
+    return "failed"
+
+
+def total_normal_launches(results: list[dict[str, Any]]) -> int:
+    return sum(int(r.get("launches") or 0) for r in results)
+
+
+async def execute_flow_plan(
+    plan: Mapping[str, Any],
+    runners: Mapping[str, Any],
+    *,
+    is_cancelled: Any = None,
+) -> list[dict[str, Any]]:
+    """按活动→日常→自由顺序执行 FlowRunPlan 的异步状态机。
+
+    ``runners[flow](entry) -> FlowResult`` 由引擎适配器提供。状态机只负责：
+    跳过项不调用执行器；每项正常最多一次启动；取消/阻断后剩余流程记 blocked，
+    不继续调用；任何执行器异常收敛成 failed 并保留未知资源消耗标记。
+    生产适配器应在内部记录详细日志，这里保留 message 供结果/测试。
+    """
+
+    import asyncio
+
+    results: list[dict[str, Any]] = []
+    stopped: str | None = None
+    entries = plan.get("flows") or {}
+    for flow in FLOW_ORDER:
+        entry = entries.get(flow) or {"action": "skip", "reason": "missing_plan"}
+        if stopped is not None:
+            results.append(
+                make_flow_result(
+                    flow,
+                    "blocked",
+                    reasons=[stopped],
+                )
+            )
+            continue
+        if is_cancelled is not None and is_cancelled():
+            stopped = "cancelled"
+            results.append(make_flow_result(flow, "cancelled", reasons=[stopped]))
+            continue
+        if entry.get("action") != "run":
+            results.append(result_from_plan_skip(flow, entry))
+            continue
+        runner = runners.get(flow)
+        if runner is None:
+            results.append(
+                make_flow_result(
+                    flow,
+                    "blocked",
+                    reasons=["no_flow_runner"],
+                    warnings=["此流程未注册执行器，已停止且未启动 BGI"],
+                )
+            )
+            stopped = "no_flow_runner"
+            continue
+        try:
+            result = await runner(entry)
+        except asyncio.CancelledError:
+            results.append(
+                make_flow_result(flow, "cancelled", reasons=["cancelled"], resource_possible=True)
+            )
+            stopped = "cancelled"
+            continue
+        except Exception as exc:  # 适配器应自行清理；状态机仍继续隔离后续流程
+            results.append(
+                make_flow_result(
+                    flow,
+                    "failed",
+                    reasons=["runner_exception"],
+                    warnings=[f"{type(exc).__name__}: {exc}"],
+                    resource_possible=True,
+                )
+            )
+            continue
+        if not isinstance(result, Mapping) or result.get("flow") != flow:
+            results.append(
+                make_flow_result(
+                    flow,
+                    "failed",
+                    reasons=["runner_result_invalid"],
+                    resource_possible=True,
+                )
+            )
+            continue
+        normalized = make_flow_result(
+            flow,
+            str(result.get("status") or "failed"),
+            engine=str(result.get("engine") or ""),
+            launches=int(result.get("launches") or 0),
+            steps=list(result.get("steps") or []),
+            reasons=list(result.get("reasons") or []),
+            warnings=list(result.get("warnings") or []),
+            resource_possible=bool(result.get("resource_possible", False)),
+        )
+        results.append(normalized)
+        if normalized["status"] in ("cancelled", "blocked"):
+            stopped = normalized["status"]
+    return results

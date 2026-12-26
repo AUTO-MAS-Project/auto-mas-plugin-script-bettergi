@@ -348,3 +348,90 @@ def test_build_run_plan_safe_degrade_and_normal_launch_counts():
     plan = flows.build_run_plan(cfg_off, None, now, caps)
     assert plan["normalBgiLaunches"] == 0
     assert all(plan["flows"][k]["action"] == "skip" for k in ("activity", "daily", "free"))
+
+
+def test_flow_result_model_and_account_aggregation():
+    skipped = flows.result_from_plan_skip(
+        "activity", {"action": "skip", "reason": "activity_executor_unavailable"}
+    )
+    assert skipped["status"] == "skipped" and skipped["launches"] == 0
+    assert skipped["reasons"] == ["activity_executor_unavailable"]
+    done = flows.make_flow_result("daily", "completed", engine="native_daily_container", launches=1)
+    partial = flows.make_flow_result("free", "partial", engine="mas_execution_layer", launches=1, resource_possible=True)
+    assert flows.aggregate_account_status([skipped]) == "skipped"
+    assert flows.aggregate_account_status([skipped, done]) == "completed"
+    assert flows.aggregate_account_status([skipped, done, partial]) == "partial"
+    assert flows.aggregate_account_status([skipped, flows.make_flow_result("daily", "failed", launches=1)]) == "failed"
+    assert flows.aggregate_account_status([flows.make_flow_result("daily", "cancelled", launches=1)]) == "cancelled"
+    assert flows.total_normal_launches([skipped, done, partial]) == 2
+    with pytest.raises(ValueError):
+        flows.make_flow_result("activity", "unknown")
+    with pytest.raises(ValueError):
+        flows.make_flow_result("legacy", "completed")
+
+
+async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
+    cfg = _enable(flows.default_flow_config(), flows.ACTIVITY_STYGIAN)
+    cfg["free"]["enabled"] = True
+    cfg["free"]["items"] = [{"kind": "scriptgroup", "name": "A", "enabled": True}]
+    sty = {
+        "name": "「幽境危战」紊乱地脉挑战",
+        "startTime": "2026-12-23T10:00:00",
+        "endTime": "2027-01-26T03:59:59",
+    }
+    now = datetime(2026, 12, 27, 0, 30, tzinfo=CST)
+    # 无原生能力：活动 skip；日常/自由依次调用各自 runner 一次
+    plan = flows.build_run_plan(cfg, _snapshot(sty), now, None)
+    calls = []
+
+    async def daily(entry):
+        calls.append("daily")
+        return flows.make_flow_result("daily", "completed", engine=entry["engine"], launches=1)
+
+    async def free(entry):
+        calls.append("free")
+        return flows.make_flow_result("free", "partial", engine=entry["engine"], launches=1, resource_possible=True)
+
+    results = await flows.execute_flow_plan(plan, {"daily": daily, "free": free})
+    assert calls == ["daily", "free"]
+    assert [r["status"] for r in results] == ["skipped", "completed", "partial"]
+    assert [r["launches"] for r in results] == [0, 1, 1]
+    assert flows.aggregate_account_status(results) == "partial"
+
+    # 日常失败不阻止自由；活动有严格能力时才调用 activity runner
+    caps = {"activity_only_resin_plan": True, "requires_known_event_claims": True}
+    plan2 = flows.build_run_plan(cfg, _snapshot(sty), now, caps)
+    calls.clear()
+
+    async def activity(entry):
+        calls.append("activity")
+        return flows.make_flow_result("activity", "completed", engine=entry["engine"], launches=1)
+
+    async def daily_fail(entry):
+        calls.append("daily")
+        return flows.make_flow_result("daily", "failed", engine=entry["engine"], launches=1, resource_possible=True)
+
+    results = await flows.execute_flow_plan(plan2, {"activity": activity, "daily": daily_fail, "free": free})
+    assert calls == ["activity", "daily", "free"]
+    assert [r["status"] for r in results] == ["completed", "failed", "partial"]
+    assert flows.aggregate_account_status(results) == "partial"
+    assert flows.total_normal_launches(results) == 3
+
+    # 取消/无执行器/runner异常都不会继续后面的流程
+    calls.clear()
+    plan3 = flows.build_run_plan(cfg, None, now, None)
+
+    async def boom(entry):
+        calls.append("daily")
+        raise RuntimeError("engine unreachable")
+
+    results = await flows.execute_flow_plan(plan3, {"daily": boom, "free": free})
+    assert calls == ["daily", "free"]
+    assert [r["status"] for r in results] == ["skipped", "failed", "partial"]
+    assert results[1]["reasons"] == ["runner_exception"]
+    assert results[1]["resource_possible"] is True
+    # 无 runner 的 runnable 项 -> blocked，后续 blocked
+    plan4 = flows.build_run_plan(cfg, None, now, None)
+    results = await flows.execute_flow_plan(plan4, {})
+    assert [r["status"] for r in results] == ["skipped", "blocked", "blocked"]
+    assert results[1]["reasons"] == ["no_flow_runner"]

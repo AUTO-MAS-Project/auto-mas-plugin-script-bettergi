@@ -549,3 +549,25 @@ run_account_v2:
 - BetterGI（同级 `D:\nhljz\Documents\GitHub\better-genshin-impact` checkout，均为只读 `git show` 核对，不改动其工作树）：本机安装验收副本 `acceptance/workspace/BetterGI-test/BetterGI.exe` 为 0.68.0。已核对标签 `0.68.0`（提交 `be5eb202189d675de1788210ee805d2552f46275`）与 `0.69.0`（提交 `1ce92977a9e24457c2b7b88c58b614f08b7f5d13`）；`origin/main` 为 `f9d3086423573566a43058bb964b8c796799b9bd`（相对标签仅版本收尾提交）。必要证据以标签为准而非旧本地工作树 `0.66.0-54`。
   - **关键新发现**：`0.68.0` 与 `0.69.0` 的 `BetterGenshinImpact/GameTask/ResinPlan/`。重点为 `ResinPlanTask.cs`（真实运行 OCR 分支、合成/领奖顺序）、`ResinPlanEventDetector.cs`（0.68：活动/移涌/剩余次数/幽境爆发期识别）、`ResinPlanEventReport.cs`（`RemainingClaims` 可空及语义）、`ResinPlanSchedule.cs`、`ResinPlanBudget.cs`（原粹专属、预留、严格/非严格档位）、`ResinPlanParam.cs`（0.69 `EventPriority/EventStrictResin` 等）、0.69 `Calendar/` 文件；`AutoDomainParam.cs` 的 `MaterialOverflowDomainName` 等活动专属字段、`AutoStygianOnslaughtTask.cs` 的爆发期结束守卫、`Core/Script/Dependence/Dispatcher.cs` 的公开 `runAuto*` 入口。`ResinPlanTask` 的 `[SoloTaskInfo(..., Scopes = SoloTaskScopes.Plan, OneDragonOrder = 2)]` 表明它是独立计划型 SoloTask，不是旧八项内置任务。
   - **Pulonia**：两个标签均含 `BetterGenshinImpact/Pulonia/` 与 `--pulonia-run`（`Helpers/CommandLineOptions.cs`）；0.69 `Docs/design/pulonia/README.md` 定位为最终替代旧入口的统一任务计划系统，`ViewModel/Pages/Pulonia/PuloniaOneDragonDefaults.cs` 按 `OneDragonOrder` 生成新一条龙默认树；`PuloniaTaskPlan.cs` 的 schema 0.68 为4、0.69为6且明确不迁移旧版；`PuloniaSoloTaskExecutor.cs` 将注册表 Plan 范围 SoloTask 暴露为 `solo.resin_plan`，并有按账户首领领奖计数等。它尚未被第三方适配器接入，不能把其内部 JSON 当作稳定公开契约。
+
+## 16. 实施进度（滚动更新）
+
+> 本节记录已落地代码与仍待完成项；方案评审稿的“目标”不等于本轮已实现。
+
+### 16.1 已落地并通过自动化测试
+
+- 提交 `79a6d3f`：`tools/flows.py` 三流程纯领域模型；`ShareableTaskFields.flow_version/flows` 与共享白名单（16 项）；`/bettergi/flows` 读取/保存；旧 `queue/plan/groups` 确定性迁移；自由项/活动 uid/Plan 引用严格校验。
+- 活动决策：三类别名、半开窗口、幽境 `D+10日04:00` 爆发期推导/显式爆发期/规则漂移 fail-closed、过期快照、冲突不猜、任务禁用、安全能力门槛。**适配层没有严格原生 ResinPlan 入口时只输出 `activity_executor_unavailable` 跳过，不调用普通 Auto*。**
+- 日常计划纯函数：固定外层/奖励顺序；`craftBeforeStamina` 只在有可运行体力项且树脂任务启用时插入前置合成；自由流程只返回启用的非默认项。
+- FlowRunPlan/FlowResult 模型与 `execute_flow_plan` 异步状态机：跳过项不调用执行器、异常可收敛为失败且标记可能消耗、无 runner/取消阻断后续、跳过不记失败。当前真实引擎执行器尚未接入状态机。
+- 提交 `f2f44b7`：`FlowSettings.vue` 三行单击展开/收起；活动三任务开关；日常四类体力项拖拽/按钮排序与启用、合成树脂新开关、日常奖励固定顺序预览；自由流程开关/项内拖拽/过滤提示；旧队列折叠为高级参数编辑并保留。
+- 测试：`tests/test_flows.py`、`tests/test_flows_api.py` 覆盖纯模型/迁移/决策/状态机与独立、共享、原生来源 API 保存；前端 `test-flows.mjs`、`vue-tsc`、六语种键集和构建产物一致性通过。后端本阶段新增/相关测试通过，完整既有套件仅保留 2 个环境性失败（宿主 SDK 版本/既有通知默认值，与本重构无关）。
+
+### 16.2 尚未完成（因此本目标仍未完成）
+
+- **FlowRunner 未接管真实运行**：`AutoProxy.run_account` 仍是旧执行路径，v2 配置现在不会改变实际 BGI 调度；`FlowSettings` 顶部已明确提示底部旧队列仍实际运行。下一步应实现每流程独立物化/全局快照回收/结果日志写入，并在经过验证后把 v2 执行器接进 worker。
+- **活动原生严格入口仍需外部配合/实机**：现有 ResinPlan 是混合计划、未知次数按3；静态源码核对不能替代上游接口确认、0.68/0.69 的真实活动页识别验收、无加成不支付证据。
+- **日常单进程原生容器、重复合成、三次 BGI 退出后游戏 PID 保持**：尚未实机/进程集成验证，FlowRunner 不得在证据不足时静默启用另一条回退路径。
+- **前端详细设置**：新三流程面板当前是布局/开关/排序与迁移入口；活动三任务的深入队伍/副本字段仍借底部旧队列活动专用实例编辑；自由流程添加弹窗仍走旧队列，新面板只渲染已有非内置项并禁止显示违规项。后续需把实例设置/弹窗完全接到 v2 并覆盖折叠体内拖拽。
+- **报告/历史/通知/OBS/掉落/错误截图**仍按旧执行层/一条龙两相合并，尚未改为 Activity→Daily→Free 的真实流程结果；真实调度切换前必须完成。
+- **Pulonia/R5** 仅完成源码范围核对，未做隔离实机探针或取得上游兼容承诺。
