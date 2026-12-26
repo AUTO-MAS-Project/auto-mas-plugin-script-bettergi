@@ -901,12 +901,17 @@ def _parse_tp_domain_names(tp_path: Path) -> list[dict[str, Any]]:
     return out
 
 
-# 自动首领讨伐的候选首领：BetterGI 的 AutoBossData.CountryToBosses 是 C# 硬编码字典
-# （无磁盘名录可扫），但每个可讨伐首领都带一份路径资产
-# ``GameTask/AutoBoss/Assets/Pathing/{首领}前往.json``（少数首领另有一套走法：
-# 键鼠前往 / 强制传送 / 战斗后快速前往），**文件名去掉该后缀就是 BGI 认得的 AutoBossName**。
-# 地区只存在于二进制的字典里，下表用于分组、并在路径目录缺失时作为兜底清单；
-# 表里没有的新首领照样会被扫描出来（归入 _AUTO_BOSS_UNGROUPED_REGION），不必改代码。
+# 自动首领讨伐的候选首领：新版 BetterGI 在
+# ``GameTask/AutoBoss/Assets/AutoBossRoutes.json`` 的 ``bosses`` 中直接声明
+# ``name`` 与 ``country``，是首领名、地区和顺序的权威来源。
+#
+# 旧版没有路线清单，只有 ``GameTask/AutoBoss/Assets/Pathing/{首领}前往.json``
+# （少数首领另有键鼠前往 / 强制传送 / 战斗后快速前往走法），此时去掉文件名后缀
+# 得到 AutoBossName；BetterGI 0.69 起路径资产改为按走法分到子目录、文件名不再带
+# 后缀，因此旧路径只作为没有路线清单时的兼容回退。
+#
+# 下表仅供旧路径回退时按原地区分组，并在没有任何可用原生数据时作为兜底清单；
+# 它不参与新版路线清单的读取，新首领及其地区由 BetterGI 的原生清单提供。
 _AUTO_BOSS_REGIONS: dict[str, tuple[str, ...]] = {
     "蒙德": ("急冻树", "无相之雷", "守望者·堕天"),
     "璃月": ("爆炎树", "纯水精灵", "古岩龙蜥", "无相之岩", "遗迹巨蛇", "隐山猊兽"),
@@ -950,8 +955,10 @@ _AUTO_BOSS_REGIONS: dict[str, tuple[str, ...]] = {
 }
 # 地区未知的新首领归到这里（BetterGI 只按名字找路径资产，地区只影响分组显示）。
 _AUTO_BOSS_UNGROUPED_REGION = "未归类"
-_AUTO_BOSS_PATHING_REL_DIR = Path("GameTask") / "AutoBoss" / "Assets" / "Pathing"
-# 路径资产后缀，长的在前：否则「战斗后快速前往」会先被「前往」吃掉，剩出「…战斗后快速」这种假名字。
+_AUTO_BOSS_ASSETS_REL_DIR = Path("GameTask") / "AutoBoss" / "Assets"
+_AUTO_BOSS_ROUTES_REL_PATH = _AUTO_BOSS_ASSETS_REL_DIR / "AutoBossRoutes.json"
+_AUTO_BOSS_PATHING_REL_DIR = _AUTO_BOSS_ASSETS_REL_DIR / "Pathing"
+# 旧版路径资产后缀，长的在前：否则「战斗后快速前往」会先被「前往」吃掉，剩出「…战斗后快速」这种假名字。
 _AUTO_BOSS_PATHING_SUFFIXES = ("战斗后快速前往", "键鼠前往", "强制传送", "前往")
 
 
@@ -963,7 +970,7 @@ def _auto_boss_region_index() -> dict[str, str]:
 
 
 def _auto_boss_name_from_asset(file_name: str) -> str | None:
-    """从路径资产文件名取出首领名；后缀不在已知集合里时返回 ``None``。
+    """从旧版顶层路径资产文件名取出首领名；后缀不在已知集合里时返回 ``None``。
 
     不猜后缀：写进配置的名字必须是 BetterGI 能找到路径资产的 AutoBossName，
     猜错会让任务运行时失败，宁可在候选里少列一个（并由调用方打日志提示）。
@@ -977,31 +984,101 @@ def _auto_boss_name_from_asset(file_name: str) -> str | None:
     return None
 
 
+def _read_native_auto_boss_routes(routes_file: Path) -> list[dict[str, str]] | None:
+    """读取新版 BetterGI 的原生首领路线清单，保持其顺序与地区。
+
+    文件不存在（旧版）、JSON 损坏或没有可用条目时返回 ``None``，由调用方回落到
+    路径资产扫描；不回落到内置名单，避免旧版路径仍可用时丢掉其原生首领。
+    """
+
+    if not routes_file.is_file():
+        return None
+    try:
+        document = json.loads(routes_file.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        logger.warning(
+            "首领路线清单读取失败，将回落到路径资产扫描：%s（%s）",
+            routes_file,
+            error,
+        )
+        return None
+    bosses = document.get("bosses") if isinstance(document, dict) else None
+    if not isinstance(bosses, list):
+        logger.warning(
+            "首领路线清单缺少 bosses 列表，将回落到路径资产扫描：%s", routes_file
+        )
+        return None
+
+    items: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for entry in bosses:
+        if not isinstance(entry, dict):
+            continue
+        raw_name = entry.get("name")
+        if not isinstance(raw_name, str):
+            continue
+        name = raw_name.strip()
+        if not name or name in seen:
+            continue
+        raw_region = entry.get("country")
+        region = (
+            raw_region.strip()
+            if isinstance(raw_region, str) and raw_region.strip()
+            else _AUTO_BOSS_UNGROUPED_REGION
+        )
+        seen.add(name)
+        items.append({"name": name, "region": region})
+    if items:
+        return items
+
+    logger.warning("首领路线清单没有可用条目，将回落到路径资产扫描：%s", routes_file)
+    return None
+
+
 def scan_auto_boss_catalog(root: Path | None) -> tuple[str, list[dict[str, str]]]:
     """扫描自动首领讨伐的可选首领，返回 ``(来源说明, 首领列表)``。
 
-    **以 ``GameTask/AutoBoss/Assets/Pathing`` 的资产文件名为权威来源**：BetterGI 的
-    ``AutoBossData.CountryToBosses`` 是 C# 硬编码字典（无磁盘名录可扫），但每个可讨伐
-    首领都带一份路径资产，文件名前缀就是配置里要写的 ``AutoBossName``。因此 BetterGI
-    新增首领后本函数无需改代码即可列出（地区未知的归入「未归类」），不再需要跟着上游
-    手工同步首领表。
+    **优先读取 ``GameTask/AutoBoss/Assets/AutoBossRoutes.json`` 的 ``bosses``**：
+    BetterGI 0.69 起该清单直接给出每个首领的 ``name`` 与 ``country``，本函数按清单
+    原有顺序输出，因此新增首领无需改代码，地区也取自原生声明而非适配器的静态表。
 
-    返回项结构 ``{name, region}``；地区按 :data:`_AUTO_BOSS_REGIONS` 的顺序分组输出。
-    路径目录缺失（BetterGI 未安装/版本过旧）、安装目录尚未配置或一个都没认出来时，
-    回落为该表的全量清单，避免「选择首领」整个空掉；此时来源说明为空字符串。
+    旧版没有路线清单时兼容两种路径资产：0.69 起的
+    ``Pathing/{normal,force_tp,km,after_fight}/{首领}.json`` 子目录布局，以及旧版
+    顶层 ``Pathing/{首领}前往.json`` 等带后缀的文件名。该回退路径的地区按
+    :data:`_AUTO_BOSS_REGIONS` 分组，未知首领归入 :data:`_AUTO_BOSS_UNGROUPED_REGION`。
+    原生数据缺失、损坏、安装目录尚未配置或一个首领都没认出来时，回落为该表的全量
+    清单，避免「选择首领」整个空掉；此时来源说明为空字符串。
 
     Args:
         root: BetterGI 根目录；尚未配置时为 ``None``。
 
     Returns:
-        ``(路径目录绝对路径 或 "", [{name, region}, ...])``。
+        ``(路线清单或回退路径目录的绝对路径 或 "", [{name, region}, ...])``。
     """
+    routes_file = root / _AUTO_BOSS_ROUTES_REL_PATH if root is not None else None
+    if routes_file is not None:
+        native_items = _read_native_auto_boss_routes(routes_file)
+        if native_items is not None:
+            return str(routes_file), native_items
+
     region_index = _auto_boss_region_index()
     pathing_dir = root / _AUTO_BOSS_PATHING_REL_DIR if root is not None else None
     found: set[str] = set()
     skipped: list[str] = []
     if pathing_dir is not None and pathing_dir.is_dir():
         for entry in pathing_dir.iterdir():
+            if entry.is_dir():
+                # BetterGI 0.69+：Pathing/{normal,force_tp,km,after_fight}/{首领}.json。
+                # 文件名本身就是 AutoBossName，不再带旧版「前往」等后缀。
+                for asset in entry.iterdir():
+                    if not asset.is_file() or not asset.name.lower().endswith(".json"):
+                        continue
+                    raw_name = asset.name[: -len(".json")].strip()
+                    if raw_name:
+                        found.add(raw_name)
+                    else:
+                        skipped.append(str(asset.relative_to(pathing_dir)))
+                continue
             if not entry.is_file():
                 continue
             name = _auto_boss_name_from_asset(entry.name)

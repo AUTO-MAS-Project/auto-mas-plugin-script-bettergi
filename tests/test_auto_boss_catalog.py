@@ -1,8 +1,7 @@
-"""自动首领讨伐的首领目录：以 BGI 路径资产文件名为准，资产缺失时回落内置清单。
+"""自动首领讨伐的首领目录：优先原生路线清单，兼容新旧路径资产并兜底内置清单。
 
-BetterGI 的分组字典（AutoBossData.CountryToBosses）是 C# 硬编码，磁盘上没有名录；
-但每个可讨伐首领都带一份路径资产 ``GameTask/AutoBoss/Assets/Pathing/{首领}前往.json``，
-其文件名前缀就是配置里要写的 AutoBossName，因此这里以该目录为权威来源。
+BetterGI 0.69 起在 ``GameTask/AutoBoss/Assets/AutoBossRoutes.json`` 中直接声明首领名
+与地区；旧版只有 ``Pathing/{首领}前往.json`` 等扁平资产。测试同时覆盖两代原生布局。
 """
 
 import json
@@ -11,10 +10,11 @@ from pathlib import Path
 from bettergi_adapter.tools import one_dragon
 
 PATHING_REL = Path("GameTask") / "AutoBoss" / "Assets" / "Pathing"
+ROUTES_REL = Path("GameTask") / "AutoBoss" / "Assets" / "AutoBossRoutes.json"
 
 
 def _assets(root: Path, *file_names: str) -> Path:
-    """在临时 BetterGI 根目录里造一份路径资产目录。"""
+    """在临时 BetterGI 根目录里造一份旧版顶层路径资产目录。"""
     pathing = root / PATHING_REL
     pathing.mkdir(parents=True, exist_ok=True)
     for file_name in file_names:
@@ -22,9 +22,106 @@ def _assets(root: Path, *file_names: str) -> Path:
     return pathing
 
 
+def _routes(root: Path, bosses: list[object]) -> Path:
+    """写入新版原生路线清单，返回清单路径。"""
+    routes = root / ROUTES_REL
+    routes.parent.mkdir(parents=True, exist_ok=True)
+    routes.write_text(
+        json.dumps({"bosses": bosses}, ensure_ascii=False), encoding="utf-8"
+    )
+    return routes
+
+
+def _categorized_assets(root: Path, *relative_paths: str) -> Path:
+    """在 0.69+ 的 Pathing/{走法}/{首领}.json 子目录里写入资产。"""
+    pathing = root / PATHING_REL
+    for relative in relative_paths:
+        asset = pathing / relative
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_text("{}", encoding="utf-8")
+    return pathing
+
+
 def _builtin_names() -> list[str]:
     """内置清单（地区 → 首领）按声明顺序展开。"""
     return [name for names in one_dragon._AUTO_BOSS_REGIONS.values() for name in names]
+
+
+def test_native_routes_include_new_boss_with_country_and_manifest_order(tmp_path):
+    routes = _routes(
+        tmp_path,
+        [
+            {
+                "name": "嵌合海盘兽",
+                "country": "至冬",
+                "approach": [{"type": "pathing"}],
+            },
+            {"name": "急冻树", "country": "蒙德"},
+            {"name": "某新地区首领", "country": "新地区"},
+        ],
+    )
+    # 新版原生资产与路线清单同时存在时必须走清单，不能继续按静态地区表重排。
+    _categorized_assets(tmp_path, "normal/嵌合海盘兽.json", "normal/急冻树.json")
+
+    source, items = one_dragon.scan_auto_boss_catalog(tmp_path)
+
+    assert source == str(routes)
+    assert items == [
+        {"name": "嵌合海盘兽", "region": "至冬"},
+        {"name": "急冻树", "region": "蒙德"},
+        {"name": "某新地区首领", "region": "新地区"},
+    ]
+    assert items == one_dragon.scan_auto_boss_catalog(tmp_path)[1]
+
+
+def test_native_routes_skip_invalid_entries_and_duplicates(tmp_path):
+    _routes(
+        tmp_path,
+        [
+            {"name": " 急冻树 ", "country": " 蒙德 "},
+            {"name": "急冻树", "country": "重复项"},
+            {"name": "无地区首领"},
+            {"name": 123, "country": "数值名"},
+            {"name": "   ", "country": "空白名"},
+            "not-an-object",
+            {"name": "嵌合海盘兽", "country": "至冬"},
+        ],
+    )
+
+    _source, items = one_dragon.scan_auto_boss_catalog(tmp_path)
+
+    assert items == [
+        {"name": "急冻树", "region": "蒙德"},
+        {"name": "无地区首领", "region": one_dragon._AUTO_BOSS_UNGROUPED_REGION},
+        {"name": "嵌合海盘兽", "region": "至冬"},
+    ]
+
+
+def test_broken_native_routes_fall_back_to_categorized_pathing(tmp_path):
+    routes = tmp_path / ROUTES_REL
+    routes.parent.mkdir(parents=True, exist_ok=True)
+    routes.write_text("{broken", encoding="utf-8")
+    pathing = _categorized_assets(
+        tmp_path,
+        "normal/急冻树.json",
+        "normal/纯水精灵.json",
+        "force_tp/蕴光月守宫.json",
+        "km/蕴光月守宫.json",
+        "after_fight/重拳出击鸭.json",
+        "normal/嵌合海盘兽.json",
+        "normal/README.txt",
+    )
+
+    source, items = one_dragon.scan_auto_boss_catalog(tmp_path)
+
+    assert source == str(pathing)
+    assert items == [
+        {"name": "急冻树", "region": "蒙德"},
+        {"name": "纯水精灵", "region": "璃月"},
+        {"name": "蕴光月守宫", "region": "挪德卡莱"},
+        {"name": "重拳出击鸭", "region": "挪德卡莱"},
+        {"name": "嵌合海盘兽", "region": one_dragon._AUTO_BOSS_UNGROUPED_REGION},
+    ]
 
 
 def test_scan_groups_by_region_in_declaration_order(tmp_path):

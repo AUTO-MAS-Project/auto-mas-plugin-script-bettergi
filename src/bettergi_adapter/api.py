@@ -271,11 +271,11 @@ class BetterGIDomainCatalogOut(OutBase):
 
 
 class BetterGIAutoBossCatalogItem(BaseModel):
-    """自动首领讨伐的可选首领（来源：BetterGI 路径资产文件名）"""
+    """自动首领讨伐的可选首领（来源：BetterGI 原生首领路线清单，旧版回退路径资产）"""
 
     name: str = Field(
         ...,
-        description="首领名（即 BGI AutoBossName 取值，与其路径资产文件名前缀一致）",
+        description="首领名（即 BGI AutoBossName 取值，与原生路线清单的 name 一致）",
     )
     region: str = Field(default="", description="所在地区；未收录时为「未归类」")
 
@@ -288,7 +288,7 @@ class BetterGIAutoBossCatalogOut(OutBase):
     )
     source: Optional[str] = Field(
         default=None,
-        description="来源目录绝对路径（路径资产缺失、回落到内置清单时为空）",
+        description="来源清单或回退路径目录的绝对路径（无可用原生数据、回落到内置清单时为空）",
     )
 
 
@@ -1780,9 +1780,9 @@ async def get_bettergi_auto_boss_catalog_api(
 ) -> BetterGIAutoBossCatalogOut:
     """返回自动首领讨伐的可选首领（名 + 地区）。
 
-    数据源：BetterGI 路径资产 ``GameTask/AutoBoss/Assets/Pathing`` 的文件名——每个可讨伐
-    首领都带一份，文件名前缀即配置里要写的 ``AutoBossName``。BGI 新增首领后前端无需改代码
-    即可选到（地区未知的归入「未归类」）。目录缺失时回落内置清单，保证候选不为空。
+    数据源：优先读取 BetterGI 原生路线清单 ``GameTask/AutoBoss/Assets/AutoBossRoutes.json``
+    的 ``bosses[].name/country``；旧版回退 ``Pathing`` 路径资产。新增首领无需改前端即可
+    选到并沿用原生地区；原生数据缺失时回落内置清单，保证候选不为空。
     """
 
     try:

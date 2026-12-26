@@ -34,7 +34,7 @@ const props = defineProps<{
   instance: string
   strategies: Option[]
   domains: Domain[]
-  /** 自动首领讨伐的候选首领（后端扫描 BGI 路径资产得出，新增首领无需改前端） */
+  /** 自动首领讨伐的候选首领（后端优先读取 BGI 原生路线清单，新增首领无需改前端） */
   bosses: Boss[]
   disabled: boolean
   t: (key: string) => string
