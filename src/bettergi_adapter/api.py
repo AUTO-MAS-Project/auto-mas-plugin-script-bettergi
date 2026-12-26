@@ -149,6 +149,14 @@ class BetterGISharedFieldsIn(BaseModel):
     )
 
 
+class BetterGIFlowsIn(BaseModel):
+    """三流程配置保存请求。flows 为 version=2 的规范化结构。"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="所属账号ID")
+    flows: Dict[str, Any] = Field(..., description="活动/日常/自由三流程配置")
+
+
 class BetterGICopyTaskConfigIn(BaseModel):
     """任务配置复制请求（shared ⇄ independent，方向由账号当前来源决定）"""
 
@@ -1338,6 +1346,75 @@ async def save_bettergi_shared_fields_api(
     except Exception as e:
         logger.opt(exception=True).warning(
             f"save_bettergi_shared_fields_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data={},
+        )
+
+
+@router.get(
+    "/bettergi/flows",
+    tags=["BetterGI"],
+    summary="读取三流程配置（旧队列在内存中迁移）",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def get_bettergi_flows_api(
+    scriptId: str, userId: str
+) -> BetterGIOneDragonSettingsOut:
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="已读取三流程配置",
+            data=bettergi_api.read_flows(scriptId, userId),
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_flows_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data={},
+        )
+
+
+@router.post(
+    "/bettergi/flows",
+    tags=["BetterGI"],
+    summary="保存三流程配置",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def save_bettergi_flows_api(
+    req: BetterGIFlowsIn = Body(...),
+) -> BetterGIOneDragonSettingsOut:
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = await bettergi_api.save_flows(req.scriptId, req.userId, req.flows)
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="已保存三流程配置",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"save_bettergi_flows_api失败: {type(e).__name__}: {e}"
         )
         return BetterGIOneDragonSettingsOut(
             code=400

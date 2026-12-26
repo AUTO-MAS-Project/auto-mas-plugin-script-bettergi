@@ -16,6 +16,7 @@
 #   Contact: DLmaster_361@163.com
 """BetterGI 编辑业务入口：来源选择、Plan 同步与原生副本读写。"""
 
+import json
 import os
 import re
 import sys
@@ -1035,6 +1036,127 @@ async def save_shared_fields(
         check_visibility=False,
     )
     return config_source.shared_field_payload(script_config.shared)
+
+
+def _flow_owner_fields(
+    script_config: RuntimeBetterGIConfig, user: BetterGIUserConfig
+):
+    """返回 (可写任务字段对象, 待迁移 payload)。"""
+
+    from .tools import config_source
+    from .tools import flows as flow_model
+
+    fields = config_source.task_fields(script_config, user)
+    if fields.flow_version >= flow_model.FLOW_SCHEMA_VERSION and fields.flows.strip():
+        return fields, None
+    return fields, fields.flow_migration_payload()
+
+
+def read_flows(script_id: str, user_id: str) -> dict[str, Any]:
+    """读取规范化三流程配置；旧队列只在内存迁移并返回 ``needs_migration``。"""
+
+    script_config = _bettergi_script_config(script_id)
+    user = _bettergi_user_config(script_config, user_id)
+    fields, payload = _flow_owner_fields(script_config, user)
+    from .tools import flows as flow_model
+
+    resolved = (
+        flow_model.validate_flows(fields.flows)
+        if payload is None
+        else json.loads(payload["flows"])
+    )
+    return {
+        "flowVersion": fields.flow_version,
+        "needsMigration": payload is not None,
+        "flows": resolved,
+        "migrationPlan": payload.get("plan") if payload else None,
+        "activityExecutorReady": False,
+        "activityExecutorReason": "activity_executor_unavailable",
+    }
+
+
+def _ensure_flow_plan_steps(plan_json: str, flows: dict[str, Any]) -> str:
+    """保存前确认流程引用的战斗实例都在 Plan；只补系统槽位，不篡改已有 settings。"""
+
+    from .tools import flows as flow_model
+    from .tools.one_dragon_plan import parse_one_dragon_plan
+
+    raw = json.loads(plan_json) if plan_json.strip() else {"version": 1, "steps": []}
+    if not isinstance(raw, dict):
+        raw = {"version": 1, "steps": []}
+    steps = raw.setdefault("steps", [])
+    if not isinstance(steps, list):
+        raise ValueError("Plan steps 无效")
+    by_uid = {str(s.get("uid")): s for s in steps if isinstance(s, dict)}
+    parsed = parse_one_dragon_plan(steps)
+    parsed_by_uid = {str(s.get("uid")): s for s in parsed}
+    referenced_activity = {
+        kind: task["stepUid"]
+        for kind, task in flows["activity"]["tasks"].items()
+    }
+    for kind in flow_model.ACTIVITY_ORDER:
+        uid = referenced_activity[kind]
+        if uid not in by_uid:
+            steps.append(
+                {
+                    "uid": uid,
+                    "kind": "builtin",
+                    "name": flow_model.ACTIVITY_STEP_NAMES[kind],
+                    "enabled": False,
+                    "settings": {},
+                }
+            )
+            by_uid[uid] = steps[-1]
+    for item in flows["daily"]["staminaOrder"]:
+        uid = item["uid"]
+        step = parsed_by_uid.get(uid)
+        if step is None or not str(step.get("name") or "").startswith(item["type"]):
+            raise ValueError(f"体力作战实例不存在或类型不匹配：{item['type']} ({uid})")
+    raw["steps"] = steps
+    return json.dumps(raw, ensure_ascii=False)
+
+
+async def save_flows(
+    script_id: str, user_id: str, incoming: Any
+) -> dict[str, Any]:
+    """校验并保存三流程配置（shared 写共享段，independent 写账号段）。
+
+    保存时如果旧队列尚未迁移，先把旧配置转换为 v2 并补全 Plan 默认实例；不会
+    修改 BetterGI 安装目录或启动任何进程。自由流程/类型/内部资产在此再次校验，
+    不依赖前端隐藏。
+    """
+
+    from .tools import config_source
+    from .tools import flows as flow_model
+
+    script_config = _bettergi_script_config(script_id)
+    user = _bettergi_user_config(script_config, user_id)
+    if config_source.config_base(user) == config_source.BASE_NATIVE:
+        raise ValueError("原生直通模式不使用三流程配置")
+    fields, migration = _flow_owner_fields(script_config, user)
+    validated = flow_model.validate_flows(incoming)
+    base_plan = (
+        migration["plan"]
+        if migration is not None
+        else str(fields.plan or "")
+    )
+    plan_json = _ensure_flow_plan_steps(base_plan, validated)
+    payload = {
+        "flow_version": flow_model.FLOW_SCHEMA_VERSION,
+        "flows": flow_model.flows_json(validated),
+        "plan": plan_json,
+    }
+    if config_source.is_shared(user):
+        await script_config.update(
+            type(script_config).model_validate({"shared": payload}),
+            check_visibility=False,
+        )
+    else:
+        await user.update(
+            type(user).model_validate({"one_dragon": payload}),
+            check_visibility=False,
+        )
+    return read_flows(script_id, user_id)
 
 
 async def copy_task_config(script_id: str, user_id: str) -> dict[str, Any]:

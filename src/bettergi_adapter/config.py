@@ -254,8 +254,68 @@ class ShareableTaskFields(ConfigGroup):
         legacy(group="Shared", name="UseExecutionLayer"),
     ] = Field(
         default_factory=lambda: True,
-        description="是否启用「直连执行层」：战斗 4 项由 MAS 自编排 Plan 驱动（按需求恒开，预留开关）。",
+            description="是否启用「直连执行层」：战斗 4 项由 MAS 自编排 Plan 驱动（按需求恒开，预留开关）。",
+        )
+
+    flow_version: Annotated[
+        int,
+        ui(visibility=UiVisibility.HIDE),
+        legacy(group="OneDragon", name="FlowVersion"),
+        legacy(group="Shared", name="FlowVersion"),
+    ] = Field(
+        default_factory=lambda: 0,
+        description="三流程配置版本：0/1=旧版自由队列（只读兼容、可迁移），2=活动/日常/自由三流程。",
     )
+
+    flows: Annotated[
+        str,
+        ui(visibility=UiVisibility.HIDE),
+        legacy(group="OneDragon", name="Flows"),
+        legacy(group="Shared", name="Flows"),
+    ] = Field(
+        default_factory=lambda: "",
+        description="三流程配置 JSON（version=2）：activity/daily/free 的开关、顺序与实例 uid。"
+        "战斗详细参数仍保存在 plan；旧 flow_version<2 时由 tools.flows 迁移得到。",
+    )
+
+    def resolved_flows(self) -> dict[str, Any]:
+        """返回当前有效 v2；旧数据只在内存中迁移，不产生运行副作用。"""
+
+        from .tools import flows as flow_model
+
+        if self.flow_version >= flow_model.FLOW_SCHEMA_VERSION and self.flows.strip():
+            return flow_model.validate_flows(self.flows)
+        migrated, _ = flow_model.migrate_legacy_task_fields(
+            queue=self.queue,
+            plan=self.plan,
+            groups=self.groups,
+            custom_groups=self.custom_groups,
+            if_use_custom_groups=self.if_use_custom_groups,
+        )
+        return migrated
+
+    def flow_migration_payload(self) -> dict[str, Any]:
+        """可保存到宿主的完整迁移补丁（flows、flow_version，必要时补 Plan）。"""
+
+        from .tools import flows as flow_model
+
+        if self.flow_version >= flow_model.FLOW_SCHEMA_VERSION and self.flows.strip():
+            return {
+                "flow_version": flow_model.FLOW_SCHEMA_VERSION,
+                "flows": flow_model.flows_json(flow_model.validate_flows(self.flows)),
+            }
+        migrated, plan_json = flow_model.migrate_legacy_task_fields(
+            queue=self.queue,
+            plan=self.plan,
+            groups=self.groups,
+            custom_groups=self.custom_groups,
+            if_use_custom_groups=self.if_use_custom_groups,
+        )
+        return {
+            "flow_version": flow_model.FLOW_SCHEMA_VERSION,
+            "flows": flow_model.flows_json(migrated),
+            "plan": plan_json,
+        }
 
 
 class SharedTaskFields(ShareableTaskFields):
