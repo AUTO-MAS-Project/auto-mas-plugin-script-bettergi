@@ -15,6 +15,7 @@ from bettergi_adapter.tools.flow_runtime import (
     gate_activity_with_ledger,
     missing_flow_results,
     record_completed_activity,
+    run_account_flows,
 )
 
 CST = timezone(timedelta(hours=8))
@@ -148,3 +149,128 @@ def test_ledger_gates_only_activity_and_records_only_explicit_completion(tmp_pat
     # 计划里没有实际 run（活动原本就跳过）时，即便传入 completed 也不记
     skipped_plan = flows.build_run_plan(cfg, snap, now, None)
     assert record_completed_activity(skipped_plan, [done], FlowLedger(tmp_path / "other.json"), now) is False
+
+
+async def test_account_flow_coordinator_ledger_idempotency_and_failure_isolation(tmp_path):
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=CST)
+    cfg = flows.default_flow_config()
+    cfg["activity"]["tasks"]["stygian_outbreak"]["enabled"] = True
+    cfg["free"]["enabled"] = True
+    cfg["free"]["items"] = [{"kind": "scriptgroup", "name": "我的组", "enabled": True}]
+    snap = {
+        "enabled": True,
+        "status": "ready",
+        "activities": [
+            {
+                "name": "「幽境危战」紊乱地脉挑战",
+                "startTime": "2026-12-23T10:00:00",
+                "endTime": "2027-01-26T03:59:59",
+            }
+        ],
+    }
+    caps = {"activity_only_resin_plan": True, "requires_known_event_claims": True}
+    ledger = FlowLedger(tmp_path / "private-ledger.json")
+    calls: list[str] = []
+
+    async def activity(entry):
+        calls.append("activity")
+        assert entry["activityKind"] == "stygian_outbreak"
+        return flows.make_flow_result("activity", "completed", engine=entry["engine"], launches=1)
+
+    async def daily(entry):
+        calls.append("daily")
+        return flows.make_flow_result("daily", "completed", engine=entry["engine"], launches=1)
+
+    async def free(entry):
+        calls.append("free")
+        assert [x["name"] for x in entry["items"]] == ["我的组"]
+        return flows.make_flow_result("free", "completed", engine=entry["engine"], launches=1)
+
+    runners = {"activity": activity, "daily": daily, "free": free}
+    first = await run_account_flows(
+        cfg, ledger=ledger, runners=runners, now=now, snapshot=snap, capabilities=caps
+    )
+    assert calls == ["activity", "daily", "free"]
+    assert [r["status"] for r in first["results"]] == ["completed"] * 3
+    assert first["status"] == "completed"
+    assert first["normalBgiLaunches"] == 3
+    assert first["activityRecorded"] is True
+    assert len(ledger.snapshot()["activity_completions"]) == 1
+    assert first["lines"][0].startswith("活动流程：完成（BGI 启动 1 次）")
+
+    # 同一天第二次调度：活动不调用引擎，由账本跳过；日常/自由继续
+    calls.clear()
+    second = await run_account_flows(
+        cfg, ledger=ledger, runners=runners, now=now + timedelta(hours=2), snapshot=snap, capabilities=caps
+    )
+    assert calls == ["daily", "free"]
+    assert second["plan"]["flows"]["activity"]["action"] == "skip"
+    assert second["plan"]["flows"]["activity"]["reason"] == "activity_already_completed_today"
+    assert [r["status"] for r in second["results"]] == ["skipped", "completed", "completed"]
+    assert second["normalBgiLaunches"] == 2
+    assert second["activityRecorded"] is False
+    assert len(ledger.snapshot()["activity_completions"]) == 1
+
+    # 结构上可运行但引擎异常：日常失败，自由仍执行；不写活动完成
+    ledger2 = FlowLedger(tmp_path / "other-account.json")
+    calls.clear()
+
+    async def daily_boom(entry):
+        calls.append("daily")
+        raise RuntimeError("模拟引擎异常")
+
+    third = await run_account_flows(
+        cfg,
+        ledger=ledger2,
+        runners={"activity": activity, "daily": daily_boom, "free": free},
+        now=now,
+        snapshot=snap,
+        capabilities=caps,
+    )
+    assert calls == ["activity", "daily", "free"]
+    assert [r["status"] for r in third["results"]] == ["completed", "failed", "completed"]
+    assert third["results"][1]["resource_possible"] is True
+    assert third["status"] == "partial"
+    # 异常 runner 的结果不虚报已确认启动次数；只统计确有结果报告的两次
+    assert third["normalBgiLaunches"] == 2
+    # 活动已完成仍记一次；整个账号部分失败不等于抹掉已完成事实
+    assert third["activityRecorded"] is True
+    assert third["lines"][1].startswith("日常流程：失败")
+
+    # 原生能力缺席：即使日历命中也不调用 activity；不会写完成账本
+    ledger3 = FlowLedger(tmp_path / "third-account.json")
+    calls.clear()
+    fourth = await run_account_flows(
+        cfg, ledger=ledger3, runners=runners, now=now, snapshot=snap, capabilities=None
+    )
+    assert calls == ["daily", "free"]
+    assert fourth["plan"]["flows"]["activity"]["reason"] == "activity_executor_unavailable"
+    assert fourth["results"][0]["status"] == "skipped"
+    assert ledger3.snapshot()["activity_completions"] == {}
+
+
+async def test_account_flow_coordinator_cancel_before_start_and_skip_only(tmp_path):
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=CST)
+    ledger = FlowLedger(tmp_path / "ledger.json")
+    cfg = flows.default_flow_config()
+    called = False
+
+    async def never(entry):
+        nonlocal called
+        called = True
+        return flows.make_flow_result("daily", "completed", launches=1)
+
+    result = await run_account_flows(
+        cfg, ledger=ledger, runners={"daily": never}, now=now, is_cancelled=lambda: True
+    )
+    assert called is False
+    assert result["status"] == "cancelled"
+    assert [r["status"] for r in result["results"]] == ["cancelled", "blocked", "blocked"]
+    assert result["normalBgiLaunches"] == 0
+
+    cfg["daily"]["enabled"] = False
+    result = await run_account_flows(cfg, ledger=ledger, runners={}, now=now)
+    assert result["status"] == "skipped"
+    assert all(r["status"] == "skipped" for r in result["results"])
+    assert result["normalBgiLaunches"] == 0
+    assert result["activityRecorded"] is False

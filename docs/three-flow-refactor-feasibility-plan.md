@@ -561,6 +561,7 @@ run_account_v2:
 - 日常计划纯函数：固定外层/奖励顺序；`craftBeforeStamina` 只在有可运行体力项且树脂任务启用时插入前置合成；自由流程只返回启用的非默认项。
 - FlowRunPlan/FlowResult 模型与 `execute_flow_plan` 异步状态机：跳过项不调用执行器、异常可收敛为失败且标记可能消耗、无 runner/取消阻断后续、跳过不记失败。当前真实引擎执行器尚未接入状态机。
 - `tools/flow_runtime.py`：账号私有 `FlowLedger`（JSON 原子写、04:00 游戏日切、每类活动每场每日至多记一次、45 天清理、坏文件不崩溃）；`format_flow_results`/`missing_flow_results` 按固定流程顺序生成可读摘要并把未报告的流程补为阻断，避免静默漏段。`gate_activity_with_ledger` 在提交引擎前对“今天同一场已完成”的活动计划只降级跳过活动并重算正常启动数；`record_completed_activity` 仅在活动原计划为 run 且实际结果明确 completed 时记账一次，其他状态不记。两者均有纯函数测试；账本只作第二道锁，尚未接真实活动执行。
+- `run_account_flows` 账号级纯协调入口：生成计划 → 账本门控 → 注入 runners 顺序执行 → 仅记明确完成 → 汇总。用假引擎验证了三次成功正常启动、同日第二次活动不调用引擎且不重复记账、引擎异常不阻断后续且账号记部分完成、能力缺席安全跳过且不记活动、开始前取消不调用任何引擎、全部关闭为 skipped。它把真实适配器需要遵守的状态规则集中可测，但尚未替换 `AutoProxy.run_account`。
 - 提交 `f2f44b7`：`FlowSettings.vue` 三行单击展开/收起；活动三任务开关；日常四类体力项拖拽/按钮排序与启用、合成树脂新开关、日常奖励固定顺序预览；自由流程开关/项内拖拽/过滤提示；旧队列折叠为高级参数编辑并保留。
 - 测试：`tests/test_flows.py`、`tests/test_flows_api.py` 覆盖纯模型/迁移/决策/状态机与独立、共享、原生来源 API 保存；前端 `test-flows.mjs`、`vue-tsc`、六语种键集和构建产物一致性通过。后端本阶段新增/相关测试通过，完整既有套件仅保留 2 个环境性失败（宿主 SDK 版本/既有通知默认值，与本重构无关）。
 

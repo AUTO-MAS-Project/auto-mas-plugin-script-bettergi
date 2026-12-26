@@ -17,7 +17,11 @@ from typing import Any, Mapping, Sequence
 from .flows import (
     ACTIVITY_LABELS,
     FLOW_ORDER,
+    aggregate_account_status,
+    build_run_plan,
+    execute_flow_plan,
     make_flow_result,
+    total_normal_launches,
 )
 
 _UTC8 = timezone(timedelta(hours=8))
@@ -297,3 +301,38 @@ def missing_flow_results(results: Sequence[Mapping[str, Any]]) -> list[dict[str,
                 )
             )
     return complete
+
+
+async def run_account_flows(
+    flows_cfg: Mapping[str, Any],
+    *,
+    ledger: FlowLedger,
+    runners: Mapping[str, Any],
+    now: datetime,
+    snapshot: Mapping[str, Any] | None = None,
+    capabilities: Mapping[str, Any] | None = None,
+    is_cancelled: Any = None,
+) -> dict[str, Any]:
+    """一次账号运行的三流程协调入口（引擎由 ``runners`` 注入）。
+
+    串联已验证的纯部件：生成计划 → 账本门控 → 顺序执行 → 仅对明确完成记完成 →
+    汇总。这样真实 FlowRunner 只需实现各引擎适配器/清理，不再重写状态规则；
+    测试也可注入假引擎验证顺序、跳过、异常隔离与账本，不会启动真实 BGI。
+    """
+
+    raw_plan = build_run_plan(
+        flows_cfg, snapshot=snapshot, now=now, capabilities=capabilities
+    )
+    plan = gate_activity_with_ledger(raw_plan, ledger, now)
+    results = await execute_flow_plan(plan, runners, is_cancelled=is_cancelled)
+    recorded = record_completed_activity(plan, results, ledger, now)
+    normalized = missing_flow_results(results)
+    summary = format_flow_results(normalized)
+    return {
+        "plan": plan,
+        "results": normalized,
+        "lines": summary,
+        "status": aggregate_account_status(normalized),
+        "normalBgiLaunches": total_normal_launches(normalized),
+        "activityRecorded": recorded,
+    }
