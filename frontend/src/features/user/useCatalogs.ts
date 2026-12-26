@@ -181,6 +181,7 @@ export function useCatalogs(editor: UserActions) {
     jsScripts,
     scriptGroups,
     keyMouseScripts,
+    pathingDirs,
     pathingTreeData,
     selectedPathingKey,
     selectedPathingFiles,

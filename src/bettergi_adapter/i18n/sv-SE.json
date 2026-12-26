@@ -999,5 +999,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "Inga egna uppgifter ännu",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "Projekt, avancerade stridsstrategier och gånginställningar redigeras fortfarande i högra panelen under Avancerad parameterredigering (gammal kö) nedan.",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "Avancerad parameterredigering (gammal kö)",
-  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detaljinställningar och reservredigerare. Tills omställningen till körning per flöde är klar följer den faktiska körningen fortfarande denna gamla kö; att spara treflödeslayouten ändrar inte dess ordning."
+  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detaljinställningar och reservredigerare. Tills omställningen till körning per flöde är klar följer den faktiska körningen fortfarande denna gamla kö; att spara treflödeslayouten ändrar inte dess ordning.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Lägg till egen uppgift",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "Stäng listan",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "Inga egna uppgifter hittades. Skapa först konfigurationsgrupper, JS, inspelningar eller kartrutter i BetterGI.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Ta bort"
 }

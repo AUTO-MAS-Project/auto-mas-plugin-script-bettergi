@@ -999,5 +999,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "尚未添加自定义任务",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "详细项目、战斗策略高级与行走设置仍在底部“高级参数编辑（旧队列）”右栏编辑。",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "高级参数编辑（旧队列）",
-  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "详细设置与回退入口。按流程运行器切换完成前，实际执行仍以旧队列为准；保存三流程布局不会自动改写旧队列顺序。"
+  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "详细设置与回退入口。按流程运行器切换完成前，实际执行仍以旧队列为准；保存三流程布局不会自动改写旧队列顺序。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "添加自定义任务",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "收起添加列表",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "没有可添加的自定义任务。请先在 BetterGI 中创建配置组、JS、录制或地图追踪。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "移除"
 }

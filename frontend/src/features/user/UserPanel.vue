@@ -981,7 +981,7 @@ function removeRows(rows: Entry[]) {
               </a-col>
             </a-row>
 
-            <FlowSettings :editor="editor" />
+            <FlowSettings :editor="editor" :catalogs="catalogs" />
 
             <details class="bettergi-legacy-queue">
               <summary>{{ t('bettergiLegacyQueue') }}</summary>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { UserActions } from './userActions'
+import type { Catalogs, PathingNode } from './useCatalogs'
 import {
   ACTIVITY_ORDER,
   COMBAT_TYPES,
@@ -17,7 +18,7 @@ import {
   type StaminaItem,
 } from '../../shared/flows'
 
-const props = defineProps<{ editor: UserActions }>()
+const props = defineProps<{ editor: UserActions; catalogs: Catalogs }>()
 
 const flows = ref<FlowsConfig | null>(null)
 const loading = ref(false)
@@ -27,6 +28,7 @@ const disabled = computed(() => props.editor.disabled.value || saving.value)
 /** 展开状态纯界面，不写回任务配置；默认全部收起。 */
 const expanded = reactive<Record<FlowKey, boolean>>({ activity: false, daily: false, free: true })
 const drag = ref<{ list: 'stamina' | 'free'; index: number } | null>(null)
+const freePickerOpen = ref(false)
 const t = (key: string, params?: Record<string, string | number>) => props.editor.t(key, params)
 
 const ACTIVITY_LABELS: Record<ActivityKind, string> = {
@@ -163,6 +165,62 @@ function onDrop(list: 'stamina' | 'free', to: number, event: DragEvent) {
 
 function freeLabel(item: FreeItem) {
   return item.displayName || item.name
+}
+
+type FreeCandidate = { kind: FreeItem['kind']; name: string; label: string }
+
+function collectPathing(nodes: PathingNode[], out: FreeCandidate[]) {
+  for (const node of nodes) {
+    for (const file of node.files || []) {
+      if (isFreeEligibleName(file)) out.push({ kind: 'pathing', name: file, label: file.split('/').pop() || file })
+    }
+    collectPathing(node.dirs || [], out)
+  }
+}
+
+const freeCandidates = computed<FreeCandidate[]>(() => {
+  const out: FreeCandidate[] = []
+  const seen = new Set<string>()
+  const push = (kind: FreeItem['kind'], option: { label?: string; value: string }) => {
+    const name = String(option.value || '').trim()
+    const key = `${kind}:${name}`
+    if (!name || seen.has(key) || !isFreeEligibleName(name)) return
+    seen.add(key)
+    out.push({ kind, name, label: option.label || name })
+  }
+  for (const option of props.catalogs.scriptGroups.value) push('scriptgroup', option)
+  for (const option of props.catalogs.jsScripts.value) push('js', option)
+  for (const option of props.catalogs.keyMouseScripts.value) push('keymouse', option)
+  const pathingCandidates: FreeCandidate[] = []
+  collectPathing(props.catalogs.pathingDirs?.value || [], pathingCandidates)
+  for (const item of pathingCandidates) {
+    const key = `pathing:${item.name}`
+    if (!seen.has(key) && isFreeEligibleName(item.name)) {
+      seen.add(key)
+      out.push(item)
+    }
+  }
+  return out
+})
+
+function addFree(candidate: FreeCandidate) {
+  freePickerOpen.value = false
+  void update(draft => {
+    const maxUid = draft.free.items.reduce((max, item) => Math.max(max, Number(item.uid || 0)), 0)
+    draft.free.items.push({
+      uid: maxUid + 1,
+      kind: candidate.kind,
+      name: candidate.name,
+      displayName: candidate.label !== candidate.name ? candidate.label : undefined,
+      enabled: true,
+    })
+  })
+}
+
+function removeFree(index: number) {
+  void update(draft => {
+    draft.free.items.splice(index, 1)
+  })
 }
 
 function activitySummary() {
@@ -418,10 +476,37 @@ watch(
                   :aria-label="freeLabel(item)"
                   @change="(v: unknown) => toggleFree(item, Boolean(v))"
                 />
+                <button
+                  type="button"
+                  class="bgi-row-remove"
+                  :disabled="disabled"
+                  :aria-label="`${t('bettergiFlowFreeRemove')} ${freeLabel(item)}`"
+                  :title="t('bettergiFlowFreeRemove')"
+                  @click="removeFree(index)"
+                >×</button>
               </div>
               <div v-if="!flows.free.items.length" class="bgi-flow-empty">
                 {{ t('bettergiFlowFreeEmpty') }}
               </div>
+            </div>
+            <div class="bgi-free-add-row">
+              <a-button size="small" :disabled="disabled" @click="freePickerOpen = !freePickerOpen">
+                {{ freePickerOpen ? t('bettergiFlowFreeAddClose') : t('bettergiFlowFreeAdd') }}
+              </a-button>
+            </div>
+            <div v-if="freePickerOpen" class="bgi-free-picker">
+              <div v-if="!freeCandidates.length" class="bgi-flow-empty">{{ t('bettergiFlowFreeNoCandidates') }}</div>
+              <button
+                v-for="candidate in freeCandidates"
+                :key="`${candidate.kind}:${candidate.name}`"
+                type="button"
+                class="bgi-free-candidate"
+                :disabled="disabled"
+                @click="addFree(candidate)"
+              >
+                <span class="bgi-free-candidate-kind">{{ candidate.kind }}</span>
+                <span>{{ candidate.label }}</span>
+              </button>
             </div>
             <p class="bgi-daily-help">{{ t('bettergiFlowFreeLegacyEditHint') }}</p>
           </template>
@@ -466,6 +551,15 @@ watch(
 .bgi-stamina-index, .bgi-reward-index { width: 20px; height: 20px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; background: rgba(128,128,128,.15); }
 .bgi-stamina-name, .bgi-reward-name { flex: 1; min-width: 0; }
 .bgi-free-invalid { color: #ff4d4f; font-weight: 700; }
+.bgi-row-remove { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 6px; opacity: .66; font-size: 16px; line-height: 1; }
+.bgi-row-remove:hover:not(:disabled) { opacity: 1; background: rgba(255,77,79,.12); color: #ff4d4f; }
+.bgi-row-remove:disabled { cursor: not-allowed; opacity: .3; }
+.bgi-free-add-row { display: flex; justify-content: flex-start; }
+.bgi-free-picker { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; padding: 8px; border: 1px solid rgba(128,128,128,.22); border-radius: 8px; }
+.bgi-free-candidate { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: inherit; text-align: left; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+.bgi-free-candidate:hover:not(:disabled) { background: rgba(64,150,255,.1); }
+.bgi-free-candidate:disabled { cursor: not-allowed; opacity: .5; }
+.bgi-free-candidate-kind { flex: none; font-size: 11px; opacity: .62; min-width: 72px; }
 .bgi-resin-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .bgi-resin-pre { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .bgi-resin-pre > span:last-child { display: flex; flex-direction: column; gap: 3px; line-height: 1.5; }

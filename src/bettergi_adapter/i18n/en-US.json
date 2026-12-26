@@ -999,5 +999,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "No custom tasks added yet",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "Edit projects, advanced combat strategies and walking settings from the right pane of Advanced parameter editing (legacy queue) below.",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "Advanced parameter editing (legacy queue)",
-  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detailed settings and fallback editor. Until the per-flow runner switch is complete, actual runs still follow this legacy queue; saving the three-flow layout does not rewrite its order."
+  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detailed settings and fallback editor. Until the per-flow runner switch is complete, actual runs still follow this legacy queue; saving the three-flow layout does not rewrite its order.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Add custom task",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "Close picker",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "No eligible custom tasks found. Create configuration groups, JS, recordings or map routes in BetterGI first.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Remove"
 }

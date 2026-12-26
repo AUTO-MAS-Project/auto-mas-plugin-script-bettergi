@@ -999,5 +999,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "カスタムタスクはまだありません",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "プロジェクト、戦闘戦略アドバンス、移動設定は下部の「詳細パラメータ編集（旧キュー）」右ペインで編集します。",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "詳細パラメータ編集（旧キュー）",
-  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "詳細設定とフォールバック用エディタ。フロー別実行器への切替が完了するまで、実際の実行はこの旧キューに従います。3 フローのレイアウトを保存しても旧キューの順序は変わりません。"
+  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "詳細設定とフォールバック用エディタ。フロー別実行器への切替が完了するまで、実際の実行はこの旧キューに従います。3 フローのレイアウトを保存しても旧キューの順序は変わりません。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "カスタムタスクを追加",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "追加リストを閉じる",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "追加できるカスタムタスクがありません。先に BetterGI で設定グループ、JS、録画、マップルートを作成してください。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "削除"
 }

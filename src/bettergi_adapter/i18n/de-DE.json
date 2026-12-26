@@ -999,5 +999,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "Noch keine eigenen Aufgaben",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "Projekte, erweiterte Kampfstrategien und Geheinstellungen werden weiterhin im rechten Bereich der alten Warteschlange bearbeitet.",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "Erweiterte Parameterbearbeitung (alte Warteschlange)",
-  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detaileinstellungen und Rückfall-Editor. Bis der Umbau auf Ausführung pro Ablauf fertig ist, gilt weiterhin diese alte Warteschlange; das Speichern des Drei-Ablauf-Layouts ändert ihre Reihenfolge nicht."
+  "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detaileinstellungen und Rückfall-Editor. Bis der Umbau auf Ausführung pro Ablauf fertig ist, gilt weiterhin diese alte Warteschlange; das Speichern des Drei-Ablauf-Layouts ändert ihre Reihenfolge nicht.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Eigene Aufgabe hinzufügen",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "Auswahl schließen",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "Keine passenden eigenen Aufgaben gefunden. Erstelle zuerst Konfigurationsgruppen, JS, Aufzeichnungen oder Kartenrouten in BetterGI.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Entfernen"
 }
