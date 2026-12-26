@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  COMBAT_TYPES,
+  dailySequence,
+  dailySummary,
+  isFreeEligibleName,
+  moveStamina,
+} from '../src/shared/flows.ts'
+
+const item = (uid, type, enabled = true) => ({ uid, type, enabled })
+const base = () => ({
+  version: 2,
+  activity: { enabled: true, tasks: {} },
+  daily: {
+    enabled: true,
+    staminaOrder: [item('a', '自动秘境'), item('b', '自动地脉花', false), item('c', '自动首领讨伐')],
+    resin: { enabled: true, craftBeforeStamina: false },
+    rewards: { mail: true, serenitea: true, daily: true },
+  },
+  free: { enabled: false, items: [] },
+})
+
+test('moveStamina 只重排副本，不修改原数组', () => {
+  const list = [item('a', '自动秘境'), item('b', '自动地脉花'), item('c', '自动首领讨伐')]
+  assert.deepEqual(moveStamina(list, 0, 2).map(x => x.uid), ['b', 'c', 'a'])
+  assert.deepEqual(moveStamina(list, 2, 1).map(x => x.uid), ['a', 'c', 'b'])
+  assert.deepEqual(list.map(x => x.uid), ['a', 'b', 'c'])
+  assert.deepEqual(moveStamina(list, -1, 2), list)
+  assert.deepEqual(moveStamina(list, 0, 9), list)
+  assert.deepEqual(moveStamina(list, 1, 1), list)
+})
+
+test('自由流程资格过滤四类默认战斗组及其他默认项', () => {
+  for (const name of ['自动秘境', '自动地脉花', '自动幽境危战', '自动首领讨伐', '领取邮件', '合成树脂', '领取尘歌壶奖励', '领取每日奖励']) {
+    assert.equal(isFreeEligibleName(name), false, name)
+  }
+  for (const name of ['MASOneDragon', 'MAS切换账号', 'MAS-123-执行层段1']) assert.equal(isFreeEligibleName(name), false, name)
+  for (const name of ['我的配置组', '一条路线', '用户脚本']) assert.equal(isFreeEligibleName(name), true, name)
+  assert.equal(COMBAT_TYPES.length, 4)
+})
+
+test('日常预估固定外层/奖励顺序，合成前缀只在有可用体力项时出现', () => {
+  const cfg = base()
+  assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['stamina', 'stamina', 'resin-after', 'reward-mail', 'reward-serenitea', 'reward-daily'])
+  cfg.daily.resin.craftBeforeStamina = true
+  assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['resin-before', 'stamina', 'stamina', 'resin-after', 'reward-mail', 'reward-serenitea', 'reward-daily'])
+  assert.match(dailySummary(cfg), /合成树脂共 2 次/)
+  cfg.daily.rewards = { daily: true, mail: true, serenitea: false }
+  assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['resin-before', 'stamina', 'stamina', 'resin-after', 'reward-mail', 'reward-daily'])
+  for (const row of cfg.daily.staminaOrder) row.enabled = false
+  assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['resin-after', 'reward-mail', 'reward-daily'])
+  cfg.daily.enabled = false
+  assert.deepEqual(dailySequence(cfg), [])
+})

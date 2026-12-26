@@ -25,6 +25,7 @@ import { saveTaskFields } from '../../shared/taskFields'
 import { useCatalogs } from './useCatalogs'
 import { useDragonQueue } from './useDragonQueue'
 import DragonQueue from './DragonQueue.vue'
+import FlowSettings from './FlowSettings.vue'
 import AddGroupModal from './AddGroupModal.vue'
 import RenameGroupModal from './RenameGroupModal.vue'
 import DuplicateGroupModal from './DuplicateGroupModal.vue'
@@ -980,7 +981,12 @@ function removeRows(rows: Entry[]) {
               </a-col>
             </a-row>
 
-            <div class="bettergi-groups-layout">
+            <FlowSettings :editor="editor" />
+
+            <details class="bettergi-legacy-queue">
+              <summary>{{ t('bettergiLegacyQueue') }}</summary>
+              <p class="bettergi-legacy-queue-hint">{{ t('bettergiLegacyQueueHint') }}</p>
+              <div class="bettergi-groups-layout">
               <DragonQueue
                 :queue="queue"
                 :disabled="disabled"
@@ -1044,7 +1050,8 @@ function removeRows(rows: Entry[]) {
                   {{ t('choose') }}
                 </div>
               </div>
-            </div>
+              </div>
+            </details>
           </template>
         </div>
       </SectionCard>
@@ -1132,3 +1139,22 @@ function removeRows(rows: Entry[]) {
     />
   </div>
 </template>
+
+<style scoped>
+.bettergi-legacy-queue {
+  border: 1px dashed rgba(128, 128, 128, 0.32);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.bettergi-legacy-queue > summary {
+  cursor: pointer;
+  font-weight: 600;
+  user-select: none;
+}
+.bettergi-legacy-queue-hint {
+  margin: 8px 0 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  opacity: 0.72;
+}
+</style>

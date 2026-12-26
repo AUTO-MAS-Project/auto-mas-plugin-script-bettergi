@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node scripts/locales.mjs && node --test scripts/test-locale-audit.mjs && node --experimental-strip-types --test scripts/test-editor-locales.mjs scripts/test-domain-locales.mjs && node --test scripts/test-boss-consumers.mjs scripts/test-serenitea-repair-ui.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs && npm run test:purchase && npm run test:autofight && npm run test:walking && npm run test:autosave && npm run test:team && npm run test:team-defaults && npm run test:queue && npm run test:advanced",
+    "test": "node scripts/locales.mjs && node --test scripts/test-locale-audit.mjs && node --experimental-strip-types --test scripts/test-editor-locales.mjs scripts/test-domain-locales.mjs && node --test scripts/test-boss-consumers.mjs scripts/test-serenitea-repair-ui.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs && npm run test:purchase && npm run test:autofight && npm run test:walking && npm run test:autosave && npm run test:team && npm run test:team-defaults && npm run test:queue && npm run test:advanced && npm run test:flows",
     "build": "node build.mjs",
     "test:purchase": "node --experimental-strip-types scripts/test-serenitea-purchase.mjs",
     "test:autofight": "node --experimental-strip-types scripts/test-autofight-groups.mjs",
@@ -13,6 +13,7 @@
     "test:team-defaults": "node --experimental-strip-types scripts/test-team-defaults.mjs",
     "test:queue": "node --experimental-strip-types scripts/test-queue.mjs",
     "test:advanced": "node --experimental-strip-types scripts/test-advanced-strategies.mjs",
+    "test:flows": "node --experimental-strip-types --test scripts/test-flows.mjs",
     "typecheck": "vue-tsc --noEmit",
     "check:artifacts": "node scripts/artifacts.mjs",
     "fix:artifacts": "node scripts/artifacts.mjs --fix",
