@@ -446,7 +446,7 @@ export function createPanel(): PluginPanelContext {
       }
       values.value = next
       revision.value += 1
-      return { ok: true, code: 'ok' }
+      return { ok: true }
     },
     runAction: async () => 'success' as const,
     pickPath: async () => ({ cancelled: true, path: null }),
