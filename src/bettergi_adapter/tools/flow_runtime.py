@@ -1,0 +1,204 @@
+"""三流程运行期的纯辅助：账号私有活动账本与人类可读流程摘要。
+
+进程/文件物化由 FlowRunner 适配器负责；本模块不触碰 BetterGI 安装目录，也
+不自行标记活动完成——只有引擎返回明确 completed 且资源安全时调用方才记账。
+账本只是防 MAS 重复调度的第二道锁，不替代原生“仅活动双倍/未知次数不支付”。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from .flows import (
+    ACTIVITY_LABELS,
+    FLOW_ORDER,
+    make_flow_result,
+)
+
+_UTC8 = timezone(timedelta(hours=8))
+LEDGER_VERSION = 1
+LEDGER_MAX_AGE_DAYS = 45
+
+STATUS_LABELS = {
+    "completed": "完成",
+    "partial": "部分完成",
+    "skipped": "跳过",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "blocked": "被阻断",
+}
+
+REASON_LABELS = {
+    "flow_disabled": "流程已关闭",
+    "calendar_disabled": "宿主活动日程未开启",
+    "calendar_unavailable": "活动日程不可用或已过期",
+    "calendar_window_unknown": "活动有效窗口无法确认（规则漂移），未执行",
+    "no_active_activity": "当前没有可执行的活动",
+    "activity_conflict": "同时命中多个活动，无法唯一选择，未执行",
+    "task_disabled": "当前活动对应任务未开启",
+    "not_configured": "当前活动对应任务未配置",
+    "clock_invalid": "运行时钟无效",
+    "activity_executor_unavailable": "BGI 原生严格活动执行器未就绪，安全跳过",
+    "activity_executor_not_strict": "原生执行器不能保证仅活动/未知次数不支付，安全跳过",
+    "no_runnable_steps": "没有启用的可运行日常步骤",
+    "no_runnable_items": "没有启用的自由流程项",
+    "cancelled": "用户取消",
+    "runner_exception": "执行器异常",
+    "runner_result_invalid": "执行器返回无效结果",
+    "no_flow_runner": "流程执行器未注册",
+    "missing_plan": "缺少流程计划",
+}
+
+
+def game_day(now: datetime) -> str:
+    """按原神国服的 04:00 日切返回自然日标签（仅供账本/展示）。"""
+
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_UTC8)
+    local = now.astimezone(_UTC8)
+    return (local - timedelta(hours=4)).date().isoformat()
+
+
+def _now_iso(now: datetime) -> str:
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_UTC8)
+    return now.astimezone(_UTC8).isoformat()
+
+
+class FlowLedger:
+    """账号私有活动完成账本（JSON 原子写，shared 账号之间不共用文件）。"""
+
+    def __init__(self, path: Path | str):
+        self.path = Path(path)
+        self._data: dict[str, Any] = {"version": LEDGER_VERSION, "activity_completions": {}}
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, OSError, json.JSONDecodeError, UnicodeError):
+            return
+        if not isinstance(raw, dict) or raw.get("version") != LEDGER_VERSION:
+            return
+        entries = raw.get("activity_completions")
+        if isinstance(entries, dict):
+            self._data["activity_completions"] = {
+                str(k): v for k, v in entries.items() if isinstance(v, dict)
+            }
+
+    def _prune(self, now: datetime) -> None:
+        cutoff = now.astimezone(_UTC8) - timedelta(days=LEDGER_MAX_AGE_DAYS)
+        kept = {}
+        for key, entry in self._data["activity_completions"].items():
+            try:
+                when = datetime.fromisoformat(str(entry.get("recordedAt") or ""))
+            except ValueError:
+                continue
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=_UTC8)
+            if when >= cutoff:
+                kept[key] = entry
+        self._data["activity_completions"] = kept
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(self.path.name + f".{os.getpid()}.tmp")
+        tmp.write_text(
+            json.dumps(self._data, ensure_ascii=False, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        os.replace(tmp, self.path)
+
+    @staticmethod
+    def activity_key(kind: str, occurrence: str, now: datetime) -> str:
+        """一场活动在一个游戏自然日内至多自动完成一次。"""
+
+        if kind not in ACTIVITY_LABELS:
+            raise ValueError(f"未知活动类型：{kind}")
+        return f"{kind}|{str(occurrence).strip()}|{game_day(now)}"
+
+    def is_activity_done(self, kind: str, occurrence: str, now: datetime) -> bool:
+        self._prune(now)
+        return self.activity_key(kind, occurrence, now) in self._data["activity_completions"]
+
+    def mark_activity_done(
+        self,
+        kind: str,
+        occurrence: str,
+        now: datetime,
+        *,
+        detail: Mapping[str, Any] | None = None,
+    ) -> str:
+        if kind not in ACTIVITY_LABELS:
+            raise ValueError(f"未知活动类型：{kind}")
+        if not str(occurrence).strip():
+            raise ValueError("缺少活动场次标识")
+        self._prune(now)
+        key = self.activity_key(kind, occurrence, now)
+        self._data["activity_completions"][key] = {
+            "kind": kind,
+            "occurrence": str(occurrence).strip(),
+            "gameDay": game_day(now),
+            "recordedAt": _now_iso(now),
+            "detail": dict(detail or {}),
+        }
+        self._save()
+        return key
+
+    def snapshot(self) -> dict[str, Any]:
+        return json.loads(json.dumps(self._data))
+
+
+def format_flow_result(result: Mapping[str, Any]) -> str:
+    flow = str(result.get("flow") or "")
+    label = {"activity": "活动流程", "daily": "日常流程", "free": "自由流程"}.get(flow, flow)
+    status = STATUS_LABELS.get(str(result.get("status") or ""), str(result.get("status") or ""))
+    launches = int(result.get("launches") or 0)
+    details = [
+        REASON_LABELS.get(str(reason), str(reason))
+        for reason in (result.get("reasons") or [])
+    ]
+    line = f"{label}：{status}"
+    if launches:
+        line += f"（BGI 启动 {launches} 次）"
+    if details:
+        line += " — " + "；".join(details)
+    return line
+
+
+def format_flow_results(results: Sequence[Mapping[str, Any]]) -> list[str]:
+    """按固定流程顺序汇总可推送日志行；不因调用方给乱序而改变展示顺序。"""
+
+    by_flow = {str(r.get("flow")): r for r in results if isinstance(r, Mapping)}
+    lines = []
+    for flow in FLOW_ORDER:
+        if flow in by_flow:
+            lines.append(format_flow_result(by_flow[flow]))
+    return lines
+
+
+def missing_flow_results(results: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """补齐未报告流程为 blocked，避免汇总静默漏掉一段。"""
+
+    complete: list[dict[str, Any]] = []
+    for flow in FLOW_ORDER:
+        existing = next(
+            (r for r in results if isinstance(r, Mapping) and r.get("flow") == flow),
+            None,
+        )
+        if existing is not None:
+            complete.append(dict(existing))
+        else:
+            complete.append(
+                make_flow_result(
+                    flow,
+                    "blocked",
+                    reasons=["runner_result_invalid"],
+                    warnings=["运行器没有报告此流程结果"],
+                )
+            )
+    return complete
