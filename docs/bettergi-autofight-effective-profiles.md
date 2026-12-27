@@ -28,7 +28,8 @@ AutoFight 叶子合并进进程级 `config.json`。这会把“没有填写、�
   {
     "name": "省资源队",
     "schema": 2,
-    "settings": { "general": { "lockLostWaitTime": 0.2 } }
+    "settings": { "general": { "lockLostWaitTime": 0.2 } },
+    "authored": { "general": { "lockLostWaitTime": 0.2 } }
   }
 ]
 ```
@@ -43,6 +44,24 @@ AutoFight 叶子合并进进程级 `config.json`。这会把“没有填写、�
   默认策略里用户手工改过的值保持不动。
 - 默认快照固定后，之后原生界面再改同一字段不会自动进入已有 MAS 配置。
   重新创建配置或重新读取原生值才能刷新；这是确定的快照语义，不在运行时混读。
+
+### settings 与 authored 的来源边界
+
+schema=2 的 `settings` 是运行时有效配置的输入：默认项里是完整快照/用户修改，
+自定义项里是增量，迁移还可能在其中写入抵消默认策略差异的值。这些值不能用来
+推断“用户显式要求覆盖自定义组”。
+
+`authored` 单独保存用户真正填写过的字段：默认/自定义项的字段被编辑时记录，
+清除时移除。即使填写值恰好等于原生默认值（例如原生已为 `false`、用户仍明确
+选择 `false`），也凭填写动作保留归因；播种、复制补齐、共享默认值同步和迁移
+抵消项绝不写入 `authored`。
+
+- 内置战斗比较继续使用解析后的完整 `settings`（含继承与迁移抵消）。
+- 自由流程的自定义配置组只消费 `authored`（`parse_explicit_strategies`）；没有
+  作者增量时原组 `pathingConfig.autoFightConfig` 和两个启用开关完全不变，
+  有真实增量时仍按原有组级规则生效。
+- 无 `authored` 的 schema=2 数据按“没有可证实的显式覆盖”处理；schema=1 旧档
+  仍由旧解析器解释其显式 settings。这样不会把完整基线误当作者覆盖。
 
 ### 旧档迁移
 
@@ -94,6 +113,7 @@ AutoFight 叶子合并进进程级 `config.json`。这会把“没有填写、�
 - `tools/fight_profiles.py`：原生快照、schema=2 继承求值、旧档迁移、共享值同步。
 - `AutoProxy`：v2 初始化解析有效策略；规划与物化使用有效值；地脉花私有载体。
 - `GET /bettergi/advanced-strategies/prepared`：编辑页打开时读取原生快照/迁移草稿。
-- 前端 `normalizeAdvancedStrategies`：保留 `schema`、`leylineBase` 与地脉花私有项。
+- 前端 `normalizeAdvancedStrategies`：保留 `schema`、`authored`、`leylineBase` 与地脉花私有项；
+  编辑弹窗用 `recordAuthoredOverride`/`clearAuthoredOverride` 维护真实填写归因。
 - `tests/test_fight_profiles.py`、`tests/test_v2_auto_proxy.py` 与
   `frontend/scripts/test-advanced-strategies.mjs`。

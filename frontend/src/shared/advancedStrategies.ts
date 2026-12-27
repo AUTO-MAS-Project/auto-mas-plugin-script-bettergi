@@ -48,6 +48,8 @@ export type AdvancedStrategy = {
   schema?: number
   /** 地脉花从原生 fightConfig 复制的基线，不覆盖用户显式 leyline 项。 */
   leylineBase?: Record<string, Value>
+  /** 用户真正填写过的增量；与默认快照/迁移抵消项分开，供自由组消费。 */
+  authored?: AdvancedStrategySettings
 }
 
 /**
@@ -69,7 +71,44 @@ export function duplicateAdvancedStrategy(
       ...(settings.leyline ?? {}),
     }
   }
-  return { name, settings, schema: 2 }
+  return {
+    name,
+    settings,
+    schema: 2,
+    ...(source.authored
+      ? { authored: JSON.parse(JSON.stringify(source.authored)) as AdvancedStrategySettings }
+      : {}),
+  }
+}
+
+/** 记录用户真正填写过的覆盖；即使值恰好等于原生默认值也必须保留作者归因。 */
+export function recordAuthoredOverride(
+  strategy: AdvancedStrategy,
+  scope: AdvancedStrategyScope,
+  key: string,
+  value: Value
+): void {
+  strategy.authored = {
+    ...(strategy.authored ?? {}),
+    [scope]: {
+      ...(strategy.authored?.[scope] ?? {}),
+      [key]: value,
+    },
+  }
+}
+
+/** 用户清除某字段时只移除该字段的作者归因，不改变其他显式覆盖。 */
+export function clearAuthoredOverride(
+  strategy: AdvancedStrategy,
+  scope: AdvancedStrategyScope,
+  key: string
+): void {
+  const authored = strategy.authored?.[scope]
+  if (!authored) return
+  delete authored[key]
+  if (Object.keys(authored).length) return
+  delete strategy.authored?.[scope]
+  if (!Object.keys(strategy.authored ?? {}).length) delete strategy.authored
 }
 
 export type AdvancedSettingField = DragonSettingField & {
@@ -403,6 +442,7 @@ export function normalizeAdvancedStrategies(
   let defaultSettings: AdvancedStrategySettings = {}
   let defaultSchema: number | undefined
   let defaultLeylineBase: Record<string, Value> | undefined
+  let defaultAuthored: AdvancedStrategySettings | undefined
   let defaultSeen = false
   const result: AdvancedStrategy[] = []
   const names = new Set<string>()
@@ -415,6 +455,9 @@ export function normalizeAdvancedStrategies(
       if (!defaultSeen) {
         defaultSchema = Number(entry.schema) === 2 ? 2 : undefined
         defaultSettings = sanitizeSettings(entry.settings, defaultSchema === 2)
+        if (defaultSchema === 2 && isRecord(entry.authored)) {
+          defaultAuthored = sanitizeSettings(entry.authored, true)
+        }
         if (defaultSchema === 2 && isRecord(entry.leylineBase)) {
           const base: Record<string, Value> = {}
           for (const [key, value] of Object.entries(entry.leylineBase)) {
@@ -435,6 +478,9 @@ export function normalizeAdvancedStrategies(
       settings: sanitizeSettings(entry.settings, schema === 2),
     }
     if (schema === 2) row.schema = 2
+    if (schema === 2 && isRecord(entry.authored)) {
+      row.authored = sanitizeSettings(entry.authored, true)
+    }
     result.push(row)
   }
 
@@ -451,6 +497,7 @@ export function normalizeAdvancedStrategies(
       settings: defaultSettings,
       ...(defaultSchema === 2 ? { schema: 2 } : {}),
       ...(defaultLeylineBase ? { leylineBase: defaultLeylineBase } : {}),
+      ...(defaultAuthored ? { authored: defaultAuthored } : {}),
     },
     ...result,
   ]

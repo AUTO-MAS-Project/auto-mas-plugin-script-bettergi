@@ -647,9 +647,14 @@ class AutoProxyTask(AutoProxyWorker):
             else []
         )
         # 队伍配置的命名高级战斗策略：真实 AutoFight 字段按五项战斗高级作用域保存。
+        from .tools import fight_profiles
+
+        _raw_advanced = getattr(self.od_fields, "advanced_strategies", "[]")
         _explicit_advanced = (
-            autofight.parse_advanced_strategies(
-                getattr(self.od_fields, "advanced_strategies", "[]")
+            (
+                fight_profiles.parse_explicit_strategies(_raw_advanced)
+                if fight_profiles.is_v2(_raw_advanced)
+                else autofight.parse_advanced_strategies(_raw_advanced)
             )
             if self.use_mas_config
             else []
@@ -660,11 +665,9 @@ class AutoProxyTask(AutoProxyWorker):
         self._advanced_inheritance_v2 = bool(self._flow_v2 and self.use_mas_config)
         self.advanced_strategies_explicit = _explicit_advanced
         if self._advanced_inheritance_v2:
-            from .tools import fight_profiles
-
             self.advanced_strategies = fight_profiles.resolve_strategies(
                 self.script_root_path,
-                getattr(self.od_fields, "advanced_strategies", "[]"),
+                _raw_advanced,
                 getattr(self.od_fields, "auto_fight_defaults", "{}"),
             )
         else:

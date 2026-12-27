@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+from bettergi_adapter.AutoProxy import AutoProxyTask
 from bettergi_adapter.tools import autofight, fight_profiles, one_dragon
 
 # Reuse the isolated v2 worker factory without changing its legacy-model defaults.
@@ -69,6 +72,7 @@ def test_native_baseline_is_complete_and_keeps_leyline_private_values(tmp_path):
     stored = fight_profiles.seed_from_native(tmp_path)
     assert stored[0]["schema"] == 2
     assert stored[0]["settings"]["general"] == baseline["general"]
+    assert stored[0]["authored"] == {}
     assert stored[0]["leylineBase"] == baseline["leyline"]
 
 
@@ -133,6 +137,9 @@ def test_legacy_migration_preserves_old_custom_not_inheriting_old_default(tmp_pa
     migrated = fight_profiles.prepare_for_editor(tmp_path, raw, shared)
     assert migrated[0]["schema"] == 2
     assert set(migrated[0]["settings"]["general"]) == set(fight_profiles.GENERAL_KEYS)
+    assert migrated[0]["authored"] == {"general": {"enableCombatTargeting": True}}
+    # 旧自定义自己真正写过的才算作者增量；迁移补的抵消项不算。
+    assert migrated[1]["authored"] == {"general": {"lockLostWaitTime": 0.2}}
     # 旧自定义原先不继承旧默认策略的索敌开关，迁移用显式值抵消这一变化。
     custom_general = migrated[1]["settings"]["general"]
     assert custom_general["enableCombatTargeting"] is False
@@ -241,7 +248,13 @@ def test_duplicated_default_preserves_effective_leyline_values(tmp_path):
         **source["leylineBase"],
         **copied_settings.get("leyline", {}),
     }
-    stored.append({"name": "默认副本", "schema": 2, "settings": copied_settings})
+    copied_item = {
+        "name": "默认副本",
+        "schema": 2,
+        "settings": copied_settings,
+        "authored": copy.deepcopy(source.get("authored", {})),
+    }
+    stored.append(copied_item)
     resolved = _resolved_by_name(tmp_path, json.dumps(stored, ensure_ascii=False))
     original = resolved["默认高级策略"]["resolved_raw"]
     copied = resolved["默认副本"]["resolved_raw"]
@@ -249,6 +262,69 @@ def test_duplicated_default_preserves_effective_leyline_values(tmp_path):
     assert (
         copied["leyline"]["burstEnabled"] == original["leyline"]["burstEnabled"] is True
     )
+    explicit = fight_profiles.parse_explicit_strategies(
+        json.dumps(stored, ensure_ascii=False)
+    )
+    assert explicit[1]["settings"] == {}  # 复制出的完整基线不是用户显式覆盖
+
+
+def _custom_group_worker(stored: list[dict]):
+    worker = object.__new__(AutoProxyTask)
+    worker.use_teams = False
+    worker.od_fields = SimpleNamespace(party_name="")
+    worker.one_dragon_teams = []
+    worker.advanced_strategies_explicit = fight_profiles.parse_explicit_strategies(
+        json.dumps(stored, ensure_ascii=False)
+    )
+    return worker
+
+
+def test_seeded_default_snapshot_does_not_override_free_custom_group(tmp_path):
+    _write_config(tmp_path, global_fight={"burstEnabled": False})
+    stored = fight_profiles.seed_from_native(tmp_path)
+    # 原生全局 burst=false，而自由组自带 burst=true 且自动战斗/行走开关关闭。
+    original = {
+        "pathingConfig": {
+            "enabled": False,
+            "autoFightEnabled": False,
+            "autoFightConfig": {"burstEnabled": True, "legacy": "keep"},
+        }
+    }
+    segments = [{"scope": "custom", "config": copy.deepcopy(original)}]
+    _custom_group_worker(stored)._apply_advanced_profiles_to_custom_segments(segments)
+    # 默认快照完整 general 里的播种值没有 authored 归因，不构成显式覆盖。
+    assert segments[0]["config"] == original
+    assert "advancedStrategy" not in segments[0]
+    assert (
+        segments[0]["config"]["pathingConfig"]["autoFightConfig"]["burstEnabled"]
+        is True
+    )
+
+
+def test_explicit_custom_group_override_still_applies_even_if_equal_to_native_baseline(
+    tmp_path,
+):
+    _write_config(tmp_path, global_fight={"burstEnabled": False})
+    stored = fight_profiles.seed_from_native(tmp_path)
+    # 用户明确把默认策略的爆发设为 false；值恰好等于原生全局默认也不影响归因。
+    stored[0]["authored"] = {"general": {"burstEnabled": False}}
+    original = {
+        "pathingConfig": {
+            "enabled": True,
+            "autoFightEnabled": False,
+            "autoFightConfig": {"burstEnabled": True, "legacy": "keep"},
+        }
+    }
+    source = copy.deepcopy(original)
+    segments = [{"scope": "custom", "config": source}]
+    _custom_group_worker(stored)._apply_advanced_profiles_to_custom_segments(segments)
+    runtime = segments[0]["config"]["pathingConfig"]
+    assert runtime["autoFightConfig"]["burstEnabled"] is False
+    assert runtime["autoFightConfig"]["legacy"] == "keep"
+    assert runtime["enabled"] is True
+    assert runtime["autoFightEnabled"] is True
+    # 显式覆盖只改运行副本，不反向污染原组配置。
+    assert source == original
 
 
 def _effective_worker(tmp_path: Path, stored: list[dict]):

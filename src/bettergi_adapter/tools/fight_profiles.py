@@ -244,6 +244,11 @@ def _parse_v2(raw: Any) -> list[dict[str, Any]]:
             "schema": SCHEMA_VERSION,
             "settings": _sanitize_v2_settings(entry.get("settings")),
         }
+        # settings 对默认项是完整有效快照（含原生播种值）；authored 只记录用户
+        # 真正填写/修改过的增量。自由流程的自定义组只能消费后者，不能拿
+        # settings 冒充显式覆盖，否则原生默认值会被写进组级配置。
+        if "authored" in entry:
+            item["authored"] = _sanitize_v2_settings(entry.get("authored"))
         base = entry.get("leylineBase")
         if isinstance(base, dict):
             item["leylineBase"] = {
@@ -498,6 +503,7 @@ def migrate_legacy_strategies(
             "name": autofight.ADVANCED_STRATEGY_DEFAULT_NAME,
             "schema": SCHEMA_VERSION,
             "settings": default_settings,
+            "authored": copy.deepcopy(old_default.get("settings") or {}),
             "leylineBase": copy.deepcopy(native_leyline),
         }
     ]
@@ -568,6 +574,7 @@ def migrate_legacy_strategies(
                 "name": old["name"],
                 "schema": SCHEMA_VERSION,
                 "settings": settings,
+                "authored": copy.deepcopy(old_settings),
             }
         )
     return [item for item in resolve_strategies_from_layers(migrated, layers)]
@@ -608,6 +615,7 @@ def seed_from_native(root: Path, raw_shared: Any = "{}") -> list[dict[str, Any]]
             "name": autofight.ADVANCED_STRATEGY_DEFAULT_NAME,
             "schema": SCHEMA_VERSION,
             "settings": {"general": layers["general"]},
+            "authored": {},
             "leylineBase": layers["leyline"],
         }
     ]
@@ -635,6 +643,9 @@ def prepare_for_editor(
         }
         if item is migrated_runtime[0]:
             stored_item["leylineBase"] = copy.deepcopy(item.get("leylineBase") or {})
+        stored_item["authored"] = copy.deepcopy(
+            item.get("authored", item.get("stored_settings", {})) or {}
+        )
         result.append(stored_item)
     return result
 
@@ -651,8 +662,31 @@ def serialize_for_storage(strategies: list[dict[str, Any]]) -> str:
         }
         if isinstance(item.get("leylineBase"), dict):
             clean["leylineBase"] = copy.deepcopy(item["leylineBase"])
+        if isinstance(item.get("authored"), dict):
+            clean["authored"] = copy.deepcopy(item["authored"])
         stored.append(clean)
     return json.dumps(stored, ensure_ascii=False, separators=(",", ":"))
+
+
+def parse_explicit_strategies(raw: Any) -> list[dict[str, Any]]:
+    """只返回真正由用户填写的高级覆盖，供自由流程的自定义组使用。
+
+    schema=2 的 ``settings`` 保存默认项完整快照、以及为迁移保留旧行为生成的
+    抵消项；它们不是用户可以归因的显式覆盖。``authored`` 才是编辑过程中记录
+    的增量。无 ``authored`` 的旧数据按“没有可证实的显式覆盖”处理；仍在使用的
+    schema=1 旧档则保持原解析语义。
+    """
+
+    if not is_v2(raw):
+        return autofight.parse_advanced_strategies(raw)
+    return [
+        {
+            "name": item["name"],
+            "schema": SCHEMA_VERSION,
+            "settings": copy.deepcopy(item.get("authored") or {}),
+        }
+        for item in _parse_v2(raw)
+    ]
 
 
 def sync_shared_defaults(
