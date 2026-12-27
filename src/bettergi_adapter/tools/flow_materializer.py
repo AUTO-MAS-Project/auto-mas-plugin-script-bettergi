@@ -71,3 +71,51 @@ def inject_into_slot(slot: Mapping[str, Any], plan: DailyContainerPlan) -> dict[
     except (TypeError, ValueError):
         pass
     return config
+
+
+def materialize_daily_slot(
+    root_path: Any,
+    *,
+    script_id: str,
+    user_id: str,
+    owner: str,
+    native_groups: list[str],
+    queue: list[dict[str, Any]],
+    orders: Mapping[str, Any],
+    party_name: str = "",
+    daily_reward_party_name: str = "",
+    auto_boss_strategy_name: str = "",
+) -> dict[str, Any]:
+    """只读种子物化原生日常槽位，再插入独立容器计划。
+
+    返回本次运行诊断（槽位名、任务顺序）。不读取或回写账号 owner 的
+    ``MAS独立配置`` 缓存；只写 BGI 运行时槽位，由现有清理流程恢复。
+    该入口仍须由隔离 P0 验证后才能接入生产 AutoProxy。
+    """
+    from . import one_dragon
+
+    seed = one_dragon.load_seed_template()
+    if not isinstance(seed, dict) or not seed:
+        raise RuntimeError("无法读取只读原生种子模板")
+    # 原生容器只负责树脂和领奖；战斗体力由独立 MAS 组在 TaskOrder 中承载。
+    native_names = {"合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励"}
+    native_queue = [
+        r for r in queue
+        if r.get("kind") == "builtin" and r.get("name") in native_names
+    ]
+    one_dragon.write_user_one_dragon(
+        root_path, script_id, user_id, [g for g in native_groups if g in native_names],
+        daily_reward_party_name=daily_reward_party_name,
+        party_name=party_name,
+        auto_boss_strategy_name=auto_boss_strategy_name,
+        custom_groups=[], manage_custom_groups=False,
+        queue=native_queue, exclude_task_names=[],
+        materialize_custom_groups=False, owner=owner,
+        seed_config=seed, persist_owner=False,
+    )
+    slot_name = one_dragon.launch_slot_name()
+    native_slot = one_dragon.load_one_dragon(root_path, slot_name)
+    plan = build_daily_plan(orders)
+    container = inject_into_slot(native_slot, plan)
+    one_dragon.write_one_dragon(root_path, slot_name, container)
+    return {"slot": slot_name, "tasks": plan.names(), "taskOrder": list(container["TaskOrder"])}
