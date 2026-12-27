@@ -573,3 +573,44 @@ run_account_v2:
 - **前端详细设置**：新三流程面板当前是布局/开关/排序与迁移入口；活动三任务的深入队伍/副本字段仍借底部旧队列活动专用实例编辑。自由流程已可在新面板从真实目录候选添加配置组/JS/录制/地图追踪、移除、启停、拖拽；候选会过滤默认组、MAS 资产与不合法名称，后端仍二次校验。尚未把旧的完整标签页选择/飞行路线文件夹交互和 `ProjectEditor` 右栏完全搬到新面板，需继续覆盖折叠体内拖拽与真实宿主交互测试。
 - **报告/历史/通知/OBS/掉落/错误截图**仍按旧执行层/一条龙两相合并，尚未改为 Activity→Daily→Free 的真实流程结果；真实调度切换前必须完成。
 - **Pulonia/R5** 仅完成源码范围核对，未做隔离实机探针或取得上游兼容承诺。
+
+### 16.3 2026-12-27 后续：FlowRunner 生产接线（离线验证完成，实机 P0 仍待验收）
+
+- **先恢复防护闸门再接线**：先提交 `c0e9084` 恢复 v2 自动执行阻断（旧两阶段
+  `AutoProxy` 不得消费 v2 配置）；随后才在同一会话内完成下面的新运行器接线并解除阻断。
+- `tools/flow_runner.py`：把 v2 运行事务做成可离线单测的纯部件——
+  `select_daily_stamina_steps()` 只按 v2 `daily.staminaOrder`/开关与 Plan 实例 uid
+  选步（引用缺失或类型不符 fail-closed，不读旧 queue/groups）；`free_queue()` 只取
+  非内置自由项；`RuntimeReceipt` 在写前整份快照运行时槽位/旁路标记/执行层段文件/
+  owner 缓存/全局 config.json 叶子，`cleanup()` 幂等逐字节恢复（owner 摘要变化直接报错）。
+  `prepare_daily_run()` 一次事务完成全局设置写入、原生容器物化（两次合成树脂 UID 不同）、
+  原生右栏设置（合成树脂国家/保留数等）从只读 owner 副本带入并强制
+  `CompletionAction=无`；`write_free_run()` 只写自由自定义段并同样带回执。
+- `AutoProxy.run_account`：v2 分支不再调用旧 `_write_one_dragon_config`/两阶段启动，改由
+  `tools/flow_runtime.run_account_flows` 驱动 `_run_daily_flow_v2` / `_run_free_flow_v2`：
+  日常恰好一次 `startOneDragon MAS独立配置`（体力组作为合成组嵌在 TaskOrder 中，不再单独启动
+  内置体力段），自由流程只排日常之后独立一次 `--startGroups`；失败不自动重试、不切换引擎；
+  活动在无宿主日历与严格 ResinPlan 入口时只跳过；每流程 `finally` 清理，`on_crash`/收尾仍有
+  `_restore_one_dragon_config` 兜底。报告按日常→自由顺序合并，日常容器任务名在物化时捕获。
+- **实机失败根因更正**：复查宿主 `debug/app.log`（`D:\nhljz\Documents\GitHub\AUTO-MAS\debug\app.log`）
+  显示 12:33:22 的记录是 `任务进程归属登记失败（pid 35792）: (5, 'OpenProcess', '拒绝访问。')`
+  导致 `run_account` 异常、后续 `startOneDragon` 被残留实例吞掉；此前 12:33 还在日志里明确
+  警告「托管开启了以管理员权限运行，但 MAS 未提权」。对照 BGI 0.68.0
+  `App.xaml.cs` 的 `.UseElevated()` 与 `RuntimeHelper.RestartAsElevated()`：BGI 启动时无条件
+  自行 runas 提权。因此 149fee5 那次「OCR 初始化后停住」不能证明容器注入被 BGI 读取失败，
+  但也不能当成注入可行证据；仍禁止恢复 149fee5 或用真实 owner 做实验。新 v2 在
+  `prepare_account` 拉起任何进程前检查 `IS_ELEVATED`，未提权明确中止并提示，不当成可运行。
+- **单进程容器内的多高级策略**：旧执行层靠「一策略批次一 BGI 进程」切全局 AutoFight 叶子。
+  v2 在启动前用纯函数 `autofight.advanced_strategy_global_leaves()` 汇总所有体力实例生效的
+  `(策略, 作用域)` 叶子；互不冲突则一次性写入（共享默认先、高级策略后）并在流程结束还原，
+  同一全局叶子被要求不同值则 `advanced_strategy_global_conflict` fail-closed、不启动 BGI。
+- 离线测试（新增 `tests/test_flow_runner.py`、`tests/test_v2_auto_proxy.py`）：验证 v2 选择
+  不看旧队列、两次合成树脂 UID 不同且顺序固定、`NextTaskId` 为空/`CompletionAction=无`、
+  owner 缓存 SHA-256 不变、槽位/全局叶子/物化组在成功/失败/异常后恢复、流程固定顺序与
+  跳过/部分失败汇总、自由流程仅写自定义段、全局策略冲突不启动。全量 pytest 通过（见提交记录）。
+- **仍未完成 / 未验证**：实机隔离 P0 尚未执行——需要在已登录专用测试账号的隔离 BetterGI
+  0.68.0 上验证原生日志能读到全部任务、BGI 等嵌入 MAS 组异步完成、两个合成树脂 UID 都实际
+  执行、三次 BGI 退出后游戏 PID 不变、真实 owner 缓存未被改写、取消/强杀清理与游戏不被流程
+  异常关闭。宿主活动日历只读契约与 BGI 严格「仅活动/未知次数不支付」入口仍未就绪，活动流程
+  继续安全跳过；`finish_account` 的 v2 报告只完成顺序/任务名合并，掉落统计/路线专区/通知
+  版式尚未按三流程重做（逐流程清理后路线目录无法再读已删除的临时组，属已知未完成项）。
