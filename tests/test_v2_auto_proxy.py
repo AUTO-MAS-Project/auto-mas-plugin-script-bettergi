@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -127,10 +128,21 @@ async def test_daily_runner_embeds_stamina_group_then_cleans_everything(tmp_path
         return True, True
 
     worker._launch_v2_native_once = fake_launch
-    result = await worker._run_daily_flow_v2(
-        {"action": "run", "engine": "native_daily_container",
-         "steps": flows.plan_daily(cfg)}
+    proxy_module = importlib.import_module("bettergi_adapter.AutoProxy")
+    log_lines: list[str] = []
+    sink = proxy_module.logger.add(lambda message: log_lines.append(str(message)), level="INFO")
+    try:
+        result = await worker._run_daily_flow_v2(
+            {"action": "run", "engine": "native_daily_container",
+             "steps": flows.plan_daily(cfg)}
+        )
+    finally:
+        proxy_module.logger.remove(sink)
+    task_order_line = next(
+        (line for line in log_lines if "三流程日常容器 TaskOrder:" in line), ""
     )
+    assert "%s" not in task_order_line
+    assert f"合成树脂 → {GROUP} → 合成树脂 → 领取邮件" in task_order_line
     assert result["flow"] == "daily"
     assert result["status"] == "completed"
     assert result["engine"] == "native_daily_container"

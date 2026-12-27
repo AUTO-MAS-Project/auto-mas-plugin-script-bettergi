@@ -1776,8 +1776,7 @@ class AutoProxyTask(AutoProxyWorker):
                 # 不能悄悄只套一套策略。fail-closed，不启动 BGI、不耗任何资源。
                 logger.warning(
                     "三流程日常容器：高级策略全局叶子冲突，已安全跳过且未启动 "
-                    "BetterGI：%s",
-                    "；".join(conflicts),
+                    f"BetterGI：{'；'.join(conflicts)}"
                 )
                 return flow_model.make_flow_result(
                     "daily",
@@ -1837,7 +1836,7 @@ class AutoProxyTask(AutoProxyWorker):
             self._v2_daily_task_names = one_dragon.enabled_one_dragon_task_names(
                 one_dragon.load_one_dragon(self.script_root_path, run.slot)
             )
-            logger.info("三流程日常容器 TaskOrder: %s", " → ".join(run.tasks))
+            logger.info(f"三流程日常容器 TaskOrder: {' → '.join(run.tasks)}")
         except Exception as exc:
             logger.warning(f"读取日常容器任务名失败: {exc}")
             self._v2_daily_task_names = []
