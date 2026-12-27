@@ -4,6 +4,7 @@ import type { UserActions } from './userActions'
 import type { Catalogs, PathingNode } from './useCatalogs'
 import type { Boss, Domain, Option } from '../../shared/api'
 import type { Entry } from '../../shared/queue'
+import { isAbortError } from '../../shared/operations'
 import FlowGroupSettings from './FlowGroupSettings.vue'
 import GroupProjects from './GroupProjects.vue'
 import FlowQueuePane from './FlowQueuePane.vue'
@@ -194,7 +195,7 @@ async function persist(next: FlowsConfig, quiet = false) {
     flows.value = response.data.flows
     if (response.data.plan !== undefined) planRaw.value = response.data.plan || ''
   } catch (cause) {
-    if (!quiet) {
+    if (!quiet && !isAbortError(cause)) {
       error.value = cause instanceof Error ? cause.message : String(cause)
       props.editor.report(cause)
     }
@@ -221,7 +222,9 @@ async function load() {
       await persist(copy(response.data.flows), true).catch(() => undefined)
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    if (!isAbortError(cause)) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    }
   } finally {
     loading.value = false
   }

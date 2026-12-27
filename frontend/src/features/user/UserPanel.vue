@@ -14,6 +14,7 @@ import { useBetterGiAccount, type Boss, type Domain, type Option } from '../../s
 import {
   assertSaved,
   configChanges,
+  isAbortError,
   translate,
   useOperationStatus,
   type Value,
@@ -564,8 +565,11 @@ async function loadOptions() {
   const [strategyResult, domainResult] = results
   if (strategyResult.status === 'fulfilled') strategyAssets.value = strategyResult.value.data
   if (domainResult.status === 'fulfilled') domains.value = domainResult.value.data
-  const failure = results.find(result => result.status === 'rejected')
-  if (failure?.status === 'rejected') assetError.value = String(failure.reason)
+  const failure = results.find(
+    (result): result is PromiseRejectedResult =>
+      result.status === 'rejected' && !isAbortError(result.reason)
+  )
+  if (failure) assetError.value = String(failure.reason)
 }
 
 /**
@@ -581,7 +585,11 @@ async function loadBossCatalog() {
       bosses.value = result.data ?? []
     }
   } catch (cause) {
-    if (version === bossesVersion && revision === configRevision.value) {
+    if (
+      version === bossesVersion &&
+      revision === configRevision.value &&
+      !isAbortError(cause)
+    ) {
       assetError.value = String(cause)
     }
   }
@@ -598,7 +606,13 @@ async function loadOneDragonConfigs() {
       oneDragonConfigs.value = result.data ?? []
     }
   } catch (cause) {
-    if (version === configsVersion && revision === configRevision.value) report(cause)
+    if (
+      version === configsVersion &&
+      revision === configRevision.value &&
+      !isAbortError(cause)
+    ) {
+      report(cause)
+    }
   }
 }
 

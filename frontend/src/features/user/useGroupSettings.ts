@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref } from 'vue'
-import type { Value } from '../../shared/operations'
+import { isAbortError, type Value } from '../../shared/operations'
 import type { DragonSettingField, DragonSettingSection } from '../../shared/groupSettingsSchema'
 import type { UserActions } from './userActions'
 import { MAS_CONFIG_NAME } from './useDragonQueue'
@@ -159,7 +159,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       })
       return result.data ?? {}
     } catch (cause) {
-      report(cause)
+      if (!isAbortError(cause)) report(cause)
       return null
     }
   }
@@ -198,7 +198,9 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       }
       store.value = merged
     } catch (cause) {
-      if (version === readVersion) loadError.value = String(cause)
+      if (version === readVersion && !isAbortError(cause)) {
+        loadError.value = String(cause)
+      }
     } finally {
       if (version === readVersion) loading.value = false
     }
@@ -344,7 +346,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
         return { ok: failed.length === 0, saved, failed }
       })
       .catch(cause => {
-        report(cause)
+        if (!isAbortError(cause)) report(cause)
         return { ok: false, saved: [], failed: [] }
       })
     return chain

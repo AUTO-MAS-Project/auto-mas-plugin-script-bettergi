@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import type { Value } from './operations'
+import { isAbortError, type Value } from './operations.ts'
 
 export type DraftSettings = Record<string, Value>
 
@@ -109,7 +109,7 @@ export function useAutosaveDraft<Raw>(options: Options<Raw>) {
         options.onSaved?.(result)
         ok = true
       } catch (cause) {
-        options.report(cause)
+        if (!isAbortError(cause)) options.report(cause)
       } finally {
         inFlight = null
         saving.value = false
@@ -162,7 +162,7 @@ export function useAutosaveDraft<Raw>(options: Options<Raw>) {
       options.onLoaded?.(result)
       return true
     } catch (cause) {
-      if (version === loadVersion) {
+      if (version === loadVersion && !isAbortError(cause)) {
         loadError.value = String(cause)
         options.report(cause)
       }

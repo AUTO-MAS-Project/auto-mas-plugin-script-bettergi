@@ -11,7 +11,7 @@ import draggable from 'vuedraggable'
 import { NoData } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
 import { RequestError, type Option } from '../../shared/api'
-import type { Value } from '../../shared/operations'
+import { isAbortError, type Value } from '../../shared/operations'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import { pathingDisplayName, type Entry } from '../../shared/queue'
 import type { Catalogs, PathingTreeNode } from './useCatalogs'
@@ -179,7 +179,7 @@ async function load() {
     // JS / 路径 / 录制 尚无 per-user 副本：合成为单项目配置组，便于继续追加脚本
     if (cause instanceof RequestError && cause.code === 404 && props.row.kind !== 'scriptgroup') {
       group.value = { projects: [makeProject(props.row.kind, props.row.name)] }
-    } else {
+    } else if (!isAbortError(cause)) {
       loadError.value = String(cause)
     }
   } finally {
