@@ -30,8 +30,14 @@ def test_materialize_uses_readonly_seed_and_never_writes_owner(tmp_path, monkeyp
         ],
         orders={"before_resin": True, "stamina_groups": ["MAS-x-执行层段1"], "normal_resin": True,
                 "rewards": ["领取邮件", "领取尘歌壶奖励", "领取每日奖励"]},
+        stamina_segments=[{"projects": [{"name": "体力验证", "type": "JS", "folderName": "MASOneDragon"}]}],
     )
-    assert result["tasks"] == ["合成树脂", "MAS-x-执行层段1", "合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励"]
+    group = "MAS-11111111-执行层段1"
+    assert result["tasks"] == ["合成树脂", group, "合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励"]
+    assert len(result["createdGroups"]) == 1
+    assert result["createdGroups"][0].endswith(group + ".json")
+    assert (root / "User" / "ScriptGroup" / f"{group}.json").is_file()
+    assert (root / "User" / "JsScript" / "MASOneDragon" / "main.js").is_file()
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before
     slot = json.loads((root / "User" / "OneDragon" / "MAS独立配置.json").read_text(encoding="utf-8-sig"))
     assert [slot["TaskDefinitions"][uid] for uid in slot["TaskOrder"]] == result["tasks"]
