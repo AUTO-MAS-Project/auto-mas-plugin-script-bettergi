@@ -4,7 +4,7 @@ import type { UserActions } from './userActions'
 import type { Catalogs, PathingNode } from './useCatalogs'
 import type { Boss, Domain, Option } from '../../shared/api'
 import type { Entry } from '../../shared/queue'
-import GroupSettings from './GroupSettings.vue'
+import FlowGroupSettings from './FlowGroupSettings.vue'
 import GroupProjects from './GroupProjects.vue'
 import FlowQueuePane from './FlowQueuePane.vue'
 import {
@@ -462,7 +462,7 @@ watch(
             <p v-if="ACTIVITY_FIXED_KINDS.includes(selectedActivity)" class="bgi-fixed-rule-note">
               {{ t('bettergiFlowActivityFixed60Note') }}
             </p>
-            <GroupSettings
+            <FlowGroupSettings
               :key="`activity:${selectedActivity}:${selectedActivityTask.stepUid}:${accountKey}`"
               :editor="editor"
               :group="ACTIVITY_BASE_TYPES[selectedActivity]"
@@ -524,7 +524,7 @@ watch(
               </div>
               <div class="bgi-legacy-detail-pane">
                 <template v-if="selectedStamina">
-                  <GroupSettings
+                  <FlowGroupSettings
                     :key="`stamina:${selectedStamina.uid}:${staminaInstance(selectedStamina)}:${accountKey}`"
                     :editor="editor"
                     :group="STAMINA_GROUP[selectedStamina.type]"
@@ -592,7 +592,7 @@ watch(
               </div>
             </div>
             <div v-if="selectedResin === 'normal'" id="bgi-param-resin-normal" class="bgi-task-params">
-              <GroupSettings
+              <FlowGroupSettings
                 :key="`resin:normal:${accountKey}`"
                 :editor="editor"
                 :group="'合成树脂'"
@@ -606,7 +606,7 @@ watch(
             </div>
             <div v-if="selectedResin === 'before'" id="bgi-param-resin-before" class="bgi-task-params">
               <p class="bgi-fixed-rule-note">{{ t('bettergiFlowResinBeforeStaminaHint') }}</p>
-              <GroupSettings
+              <FlowGroupSettings
                 :key="`resin:before:${accountKey}`"
                 :editor="editor"
                 :group="'合成树脂'"
@@ -654,7 +654,7 @@ watch(
               </div>
             </div>
             <div v-if="selectedReward" :id="`bgi-param-reward-${selectedReward}`" class="bgi-task-params">
-              <GroupSettings
+              <FlowGroupSettings
                 v-if="REWARD_GROUPS[selectedReward]"
                 :key="`reward:${selectedReward}:${accountKey}`"
                 :editor="editor"

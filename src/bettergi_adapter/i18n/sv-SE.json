@@ -611,7 +611,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "Kopierade {count} inställningar från ”{name}” och aktiverade den här konfigurationen.",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "Avancerade strategier samlar AutoFight-inställningar för strid. ”Standard avancerad strategi” är den fasta första posten som standardteamet använder; andra team eller uppgifter faller tillbaka på den när ingen strategi valts eller en referens är ogiltig. Öppna Avancerade strategiinställningar för att redigera standard- och namngivna strategier.",
   "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "Ny anpassad grupp",
-  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "Det gick inte att skapa den anpassade gruppen: backend returnerade inget gruppnamn.",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "Det gick inte att skapa gruppen: backend returnerade inget gruppnamn.",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingTab": "Rörelse längs rutt",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingNotice": "Det här är den anpassade ScriptGroupens egna inbyggda pathingConfig-rörelseinställningar. De gäller bara när rutter eller skript i gruppen faktiskt går in i AutoPathing. Ändringar sparas i en adapterkopia för aktuellt konto; den inbyggda gruppen ändras inte.",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingSource": "Datakälla",
@@ -1018,5 +1018,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "Aktivitets­leylinjer och materialdomäner är fasta på 60 harts (tre körningar med originalharts). Inställningar för antal och harts är låsta och visas inte här.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "Endast de fyra inbyggda stridsuppgifterna kan läggas till i staminastrider.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "Anpassade grupper kan inte läggas till i staminastrider. Skapa dem i det fria flödet i stället.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "Det här objektet kan inte läggas till i det fria flödet."
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "Det här objektet kan inte läggas till i det fria flödet.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowAddCombatTask": "Lägg till stridsuppgift",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatTasks": "Rensa stridsuppgifter",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatConfirm": "Ta bort alla stridsuppgifter?",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowNewGroup": "Ny grupp",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroups": "Rensa grupper",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroupsConfirm": "Ta bort alla grupper?",
+  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "Avsluta förstoring"
 }

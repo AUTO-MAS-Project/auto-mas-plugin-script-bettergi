@@ -611,7 +611,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "已複製「{name}」的 {count} 項設定，並啟用目前設定。",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "高級策略用於集中管理戰鬥的 AutoFight 高級設定。「預設高級策略」是高級策略清單首項的固定名稱，預設隊伍固定使用它；其他隊伍或任務未指定高級策略、或參照失效時也會回落到它。點擊「高級策略設定」可以編輯預設策略和各命名策略。",
   "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "新建自訂配置組",
-  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "新建自訂配置組失敗：後端未傳回配置組名稱。",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "新建設定組失敗：後端未回傳設定組名稱。",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingTab": "地圖追蹤行走",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingNotice": "以下為目前自訂配置組自己的原生 pathingConfig 行走設定。只對組內實際進入地圖追蹤的路徑或腳本生效；修改會儲存到目前帳號的適配層副本，不改原生配置組。",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingSource": "資料來源",
@@ -1018,5 +1018,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "活動地脈花 / 秘境素材固定只刷取 60 體力（3 次原粹樹脂），次數與樹脂設定已鎖定，不在此處開放。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "體力作戰只能加入四種內建戰鬥任務。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "體力作戰不能新建自訂設定組，請在自由流程中建立。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "此項目不能加入自由流程。"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "此項目不能加入自由流程。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowAddCombatTask": "新增作戰任務",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatTasks": "清空作戰任務",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatConfirm": "移除所有作戰任務？",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowNewGroup": "新建設定組",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroups": "清空設定組",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroupsConfirm": "移除所有設定組？",
+  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "退出放大"
 }

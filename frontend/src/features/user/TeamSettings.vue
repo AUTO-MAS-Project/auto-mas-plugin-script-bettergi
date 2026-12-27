@@ -6,6 +6,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   FolderOpenOutlined,
+  FullscreenOutlined,
   HolderOutlined,
   LockOutlined,
   PlusOutlined,
@@ -44,6 +45,9 @@ import StrategyPickerModal from './StrategyPickerModal.vue'
 import TeamAdvancedStrategyModal from './TeamAdvancedStrategyModal.vue'
 
 const pluginPopupContainer = usePopupContainer()
+/** 队伍配置表格放大：仅移动同一份 DOM，不复制表格状态/编辑器实例。 */
+const teamZoomOpen = ref(false)
+const teamZoomBody = ref<HTMLElement | null>(null)
 
 type Scene = 'domain' | 'leyline' | 'boss'
 type Condition = Record<string, string>
@@ -489,12 +493,18 @@ const bossesInRegion = (region?: string): Option[] =>
             <template #icon><PlusOutlined /></template>
             {{ t('bettergiTeamAdd') }}
           </a-button>
+          <a-button @click="teamZoomOpen = true">
+            <template #icon><FullscreenOutlined /></template>
+            {{ t('bettergiGroupSettingsZoom') }}
+          </a-button>
           <a-button v-if="openTarget" :disabled="disabled" @click="openTarget('autoFight')">
             <template #icon><FolderOpenOutlined /></template>
             {{ t('bettergiTeamOpenStrategyDir') }}
           </a-button>
         </div>
 
+        <!-- 放大：只把同一份表格 DOM 移入弹窗，状态、编辑弹窗与拖拽实例不复制。 -->
+        <Teleport :to="teamZoomBody" :disabled="!teamZoomOpen">
         <div class="bgi-team-table" role="table">
           <div class="bgi-team-table-header" role="row">
             <span role="columnheader" />
@@ -731,6 +741,18 @@ const bossesInRegion = (region?: string): Option[] =>
             </template>
           </draggable>
         </div>
+        </Teleport>
+        <a-modal
+          v-model:open="teamZoomOpen"
+          :get-container="pluginPopupContainer"
+          :footer="null"
+          :title="t('bettergiTeamConfig')"
+          :width="'94vw'"
+          :style="{ top: '3vh', paddingBottom: '3vh' }"
+          wrap-class-name="bgi-team-zoom-modal"
+        >
+          <div ref="teamZoomBody" class="bgi-team-zoom-body" />
+        </a-modal>
         <a-alert v-if="inlineError" type="error" show-icon :message="inlineError" />
 
         <a-modal
@@ -912,6 +934,17 @@ const bossesInRegion = (region?: string): Option[] =>
   border-radius: 8px;
   overflow-x: auto;
   background: var(--ant-color-bg-container);
+}
+
+/* 放大弹窗正文：表格 DOM 进入宿主弹层槽位，滚动交给弹窗正文。 */
+.bgi-team-zoom-body {
+  min-height: 160px;
+  max-height: calc(100vh - 170px);
+  overflow: auto;
+}
+
+.bgi-team-zoom-body .bgi-team-table {
+  overflow: visible;
 }
 
 .bgi-team-table-header {

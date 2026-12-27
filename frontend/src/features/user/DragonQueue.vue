@@ -11,6 +11,12 @@ defineProps<{
   queue: DragonQueue
   disabled: boolean
   t: (key: string) => string
+  addLabel?: string
+  createBlankLabel?: string
+  clearLabel?: string
+  clearConfirmTitle?: string
+  showCreateBlank?: boolean
+  addChoices?: { value: string; label: string }[]
 }>()
 
 const emit = defineEmits<{
@@ -20,6 +26,7 @@ const emit = defineEmits<{
   copy: [row: Entry]
   remove: [row: Entry]
   removeMany: [rows: Entry[]]
+  addChoice: [value: string]
 }>()
 </script>
 
@@ -28,11 +35,18 @@ const emit = defineEmits<{
     :queue="queue"
     :disabled="disabled"
     :t="t"
+    :add-label="addLabel"
+    :create-blank-label="createBlankLabel"
+    :clear-label="clearLabel"
+    :clear-confirm-title="clearConfirmTitle"
+    :show-create-blank="showCreateBlank"
+    :add-choices="addChoices"
     @add="emit('add')"
     @duplicate="emit('duplicate', $event)"
     @rename="emit('rename', $event)"
     @copy="emit('copy', $event)"
     @remove="emit('remove', $event)"
     @remove-many="emit('removeMany', $event)"
+    @add-choice="emit('addChoice', $event)"
   />
 </template>

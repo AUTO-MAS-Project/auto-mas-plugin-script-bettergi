@@ -611,7 +611,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "{count} Einstellungen aus „{name}“ kopiert und diese Konfiguration aktiviert.",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "Erweiterte Strategien bündeln die AutoFight-Kampfeinstellungen. „Standardmäßige erweiterte Strategie“ ist der feste erste Eintrag, den das Standardteam verwendet; andere Teams oder Aufgaben fallen darauf zurück, wenn keine Strategie gewählt oder eine Referenz ungültig ist. Unter „Erweiterte Strategieeinstellungen“ lassen sich Standard- und benannte Strategien bearbeiten.",
   "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "Neue benutzerdefinierte Gruppe",
-  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "Die benutzerdefinierte Gruppe konnte nicht erstellt werden: Das Backend hat keinen Gruppennamen zurückgegeben.",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "Die Gruppe konnte nicht erstellt werden: Der Backend hat keinen Gruppennamen zurückgegeben.",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingTab": "Pfadbewegung",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingNotice": "Dies sind die eigenen nativen pathingConfig-Bewegungseinstellungen dieser benutzerdefinierten ScriptGroup. Sie gelten nur, wenn Pfade oder Skripte der Gruppe tatsächlich AutoPathing betreten. Änderungen werden in einer Adapterkopie des aktuellen Kontos gespeichert; die native Gruppe bleibt unverändert.",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingSource": "Datenquelle",
@@ -1018,5 +1018,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "Aktivitäts-Leylinien und Materialdomänen sind auf 60 Harz festgelegt (drei Runden mit Originalharz). Anzahl- und Harzeinstellungen sind gesperrt und werden hier nicht angezeigt.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "Zu Ausdauerkämpfen können nur die vier integrierten Kampfaufgaben hinzugefügt werden.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "Eigene Gruppen können nicht zu Ausdauerkämpfen hinzugefügt werden. Erstelle sie stattdessen im freien Ablauf.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "Dieses Element kann nicht zum freien Ablauf hinzugefügt werden."
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "Dieses Element kann nicht zum freien Ablauf hinzugefügt werden.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowAddCombatTask": "Kampfaufgabe hinzufügen",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatTasks": "Kampfaufgaben leeren",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatConfirm": "Alle Kampfaufgaben entfernen?",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowNewGroup": "Neue Gruppe",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroups": "Gruppen leeren",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroupsConfirm": "Alle Gruppen entfernen?",
+  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "Vergrößerung beenden"
 }

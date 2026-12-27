@@ -4,7 +4,7 @@ import type { UserActions } from './userActions'
 import type { Catalogs } from './useCatalogs'
 import type { DragonQueue } from './useDragonQueue'
 import type { Entry, Kind } from '../../shared/queue'
-import { COMBAT_TYPES, type FlowsConfig, type StaminaItem } from '../../shared/flows'
+import type { FlowsConfig, StaminaItem } from '../../shared/flows'
 import DragonQueueView from './DragonQueue.vue'
 import AddGroupModal from './AddGroupModal.vue'
 import RenameGroupModal from './RenameGroupModal.vue'
@@ -43,6 +43,18 @@ const paneDisabled = computed(() => Boolean(props.disabled) || !adapter.editable
 const ADDABLE_KINDS: Record<FlowQueueMode, Kind[]> = {
   stamina: ['builtin'],
   free: ['scriptgroup', 'js', 'keymouse', 'pathing'],
+}
+const combatChoices = computed(() =>
+  [
+    ['自动秘境', 'bettergiGroupDomain'],
+    ['自动地脉花', 'bettergiGroupLeyLine'],
+    ['自动幽境危战', 'bettergiGroupStygian'],
+    ['自动首领讨伐', 'bettergiGroupBoss'],
+  ].map(([value, key]) => ({ value, label: props.t(key) }))
+)
+
+function onAddChoice(value: string) {
+  adapter.add({ kind: 'builtin', key: value })
 }
 
 function rowKey(row: Entry): string | number {
@@ -122,7 +134,14 @@ function removeRows(rows: Entry[]) {
       :queue="queue"
       :disabled="paneDisabled"
       :t="t"
+      :add-label="mode === 'stamina' ? t('bettergiFlowAddCombatTask') : undefined"
+      :create-blank-label="mode === 'free' ? t('bettergiFlowNewGroup') : undefined"
+      :clear-label="t(mode === 'stamina' ? 'bettergiFlowClearCombatTasks' : 'bettergiFlowClearGroups')"
+      :clear-confirm-title="t(mode === 'stamina' ? 'bettergiFlowClearCombatConfirm' : 'bettergiFlowClearGroupsConfirm')"
+      :show-create-blank="mode === 'free'"
+      :add-choices="mode === 'stamina' ? combatChoices : undefined"
       @add="addOpen = true"
+      @add-choice="onAddChoice"
       @duplicate="openDuplicate"
       @rename="openRename"
       @copy="(row: Entry) => adapter.duplicate(row)"
@@ -130,13 +149,13 @@ function removeRows(rows: Entry[]) {
       @remove-many="removeRows"
     />
     <AddGroupModal
+      v-if="mode === 'free'"
       v-model:open="addOpen"
       :catalogs="catalogs"
       :queue="queue"
       :disabled="paneDisabled"
       :t="t"
       :allowed-kinds="ADDABLE_KINDS[mode]"
-      :builtin-candidates="mode === 'stamina' ? COMBAT_TYPES : undefined"
     />
     <RenameGroupModal
       v-model:open="renameOpen"

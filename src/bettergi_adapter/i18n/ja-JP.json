@@ -611,7 +611,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedCopyDone": "「{name}」から {count} 件の設定をコピーし、この設定を有効にしました。",
   "plugins.bettergi_adapter.panel.editor.bettergiAdvancedSettingsHelp": "高級戦略は戦闘の AutoFight 高級設定をまとめて管理します。「デフォルト高級戦略」は一覧先頭の固定名で、デフォルトチームが常に使用します。他のチームやタスクで未指定または参照が無効な場合もこれに戻ります。「高級戦略設定」からデフォルトと各名前付き戦略を編集できます。",
   "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroup": "カスタム設定グループを新規作成",
-  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "カスタム設定グループを作成できませんでした。バックエンドからグループ名が返されませんでした。",
+  "plugins.bettergi_adapter.panel.editor.bettergiNewCustomGroupFailed": "設定グループを作成できませんでした。バックエンドからグループ名が返されませんでした。",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingTab": "経路移動",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingNotice": "このカスタム ScriptGroup 自身のネイティブ pathingConfig 移動設定です。グループ内の経路やスクリプトが実際に AutoPathing へ入った場合のみ有効です。変更は現在のアカウント用アダプター副本へ保存され、ネイティブ設定は変更しません。",
   "plugins.bettergi_adapter.panel.editor.bettergiWalkingSource": "データ元",
@@ -1018,5 +1018,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "活動の地脈の花と秘境素材は 60 樹脂（原石樹脂 3 回分）に固定されています。回数と樹脂の設定はロックされ、ここには表示されません。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "体力タスクには4種類の内蔵戦闘タスクだけを追加できます。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "体力タスクにカスタム設定グループは作成できません。フリー流程で作成してください。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "この項目はフリー流程に追加できません。"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "この項目はフリー流程に追加できません。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowAddCombatTask": "戦闘タスクを追加",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatTasks": "戦闘タスクをクリア",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearCombatConfirm": "すべての戦闘タスクを削除しますか？",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowNewGroup": "設定グループを新規作成",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroups": "設定グループをクリア",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroupsConfirm": "すべての設定グループを削除しますか？",
+  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "拡大を終了"
 }

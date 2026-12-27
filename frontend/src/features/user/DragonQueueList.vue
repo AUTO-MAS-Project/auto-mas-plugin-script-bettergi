@@ -19,6 +19,14 @@ const props = defineProps<{
   queue: DragonQueue
   disabled: boolean
   t: (key: string) => string
+  /** 工具栏文案可由新流程覆盖；缺省保持旧队列原文案。 */
+  addLabel?: string
+  createBlankLabel?: string
+  clearLabel?: string
+  clearConfirmTitle?: string
+  showCreateBlank?: boolean
+  /** 提供时“添加”按钮改为下拉菜单，点击某项直接触发 addChoice。 */
+  addChoices?: { value: string; label: string }[]
 }>()
 
 const emit = defineEmits<{
@@ -29,6 +37,7 @@ const emit = defineEmits<{
   remove: [row: Entry]
   /** 批量移除：由页面统一做二次确认后调用 `queue.removeMany`。 */
   removeMany: [rows: Entry[]]
+  addChoice: [value: string]
 }>()
 
 const rows = computed({
@@ -121,38 +130,55 @@ function removeMarked() {
   if (!movable.value || !markedRows.value.length) return
   emit('removeMany', markedRows.value)
 }
+function chooseAdd(info: { key: string | number }) {
+  emit('addChoice', String(info.key))
+}
 </script>
 
 <template>
   <div class="bettergi-groups-pane bettergi-groups-list-pane">
     <div class="bettergi-groups-toolbar">
       <a-space size="small">
-        <a-button type="primary" ghost size="small" :disabled="!movable" @click="emit('add')">
+        <a-dropdown v-if="addChoices?.length" :trigger="['click']" :disabled="!movable">
+          <a-button type="primary" ghost size="small" :disabled="!movable">
+            <template #icon><PlusOutlined /></template>
+            {{ addLabel || t('bettergiAddToDragon') }}
+          </a-button>
+          <template #overlay>
+            <a-menu @click="chooseAdd">
+              <a-menu-item v-for="choice in addChoices" :key="choice.value">
+                {{ choice.label }}
+              </a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
+        <a-button v-else type="primary" ghost size="small" :disabled="!movable" @click="emit('add')">
           <template #icon><PlusOutlined /></template>
-          {{ t('bettergiAddToDragon') }}
+          {{ addLabel || t('bettergiAddToDragon') }}
         </a-button>
         <a-button
+          v-if="showCreateBlank !== false"
           size="small"
           :loading="creatingBlank"
           :disabled="!movable"
           @click="createBlank"
         >
           <template #icon><FileAddOutlined /></template>
-          {{ t('bettergiNewCustomGroup') }}
+          {{ createBlankLabel || t('bettergiNewCustomGroup') }}
         </a-button>
         <ConfirmActionButton
           size="small"
           danger
           tone="danger"
           :title="t('bettergiClearDragon')"
-          :description="t('bettergiClearDragonTitle')"
+          :description="clearConfirmTitle || t('bettergiClearDragonTitle')"
           :ok-text="t('confirm')"
           :cancel-text="t('cancel')"
           :disabled="!movable || !rows.length"
           :confirm="() => queue.clear()"
         >
           <template #icon><ClearOutlined /></template>
-          {{ t('bettergiClearDragon') }}
+          {{ clearLabel || t('bettergiClearDragon') }}
         </ConfirmActionButton>
       </a-space>
     </div>
