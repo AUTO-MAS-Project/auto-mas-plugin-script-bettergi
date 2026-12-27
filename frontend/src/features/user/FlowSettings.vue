@@ -79,8 +79,6 @@ const STAMINA_GROUP: Record<CombatType, string> = {
   自动幽境危战: '自动幽境危战',
   自动首领讨伐: '自动首领讨伐',
 }
-/** 与后端 flows.RESIN_BEFORE_STAMINA_INSTANCE 一致：独立原生 owner 副本，schema 仍是合成树脂。 */
-const RESIN_BEFORE_INSTANCE = '合成树脂-体力作战前'
 const RESIN_BEFORE_LABEL = 'bettergiFlowResinBeforeStamina'
 /** 活动地脉/素材固定 60 体力，面板不开放「次数与树脂」。 */
 const ACTIVITY_FIXED_KINDS: ActivityKind[] = ['leyline_overflow', 'material_overflow']
@@ -612,7 +610,7 @@ watch(
                 :key="`resin:before:${accountKey}`"
                 :editor="editor"
                 :group="'合成树脂'"
-                :instance="RESIN_BEFORE_INSTANCE"
+                :instance="'合成树脂'"
                 :strategies="strategies"
                 :domains="domains"
                 :bosses="bosses"

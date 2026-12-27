@@ -105,10 +105,6 @@ ACTIVITY_FIXED_NATIVE_SETTINGS: dict[str, dict[str, Any]] = {
     },
 }
 
-# 战前合成使用独立的原生 owner 副本名（schema 仍复用“合成树脂”字段组）。
-RESIN_BEFORE_STAMINA_INSTANCE = "合成树脂-体力作战前"
-
-
 def enforce_activity_fixed_settings(
     settings: Mapping[str, Any] | None, kind: str
 ) -> dict[str, Any]:
@@ -545,7 +541,8 @@ def validate_flows(raw: Any) -> dict[str, Any]:
             "resin": {
                 "enabled": _bool(resin.get("enabled"), True),
                 # v2 早期数据只有一个“战前合成”联动开关；读到它时等价迁移为独立的
-                # 战前任务，普通任务保持原开关，之后二者可以分别启停/配置。
+                # 战前任务开关，普通任务保持原开关。两个任务分别启停，但共用同一份
+                # 合成树脂参数（OneDragon 原生任务没有 per-entry 设置）。
                 "beforeStaminaEnabled": (
                     _bool(resin.get("beforeStaminaEnabled"), False)
                     if "beforeStaminaEnabled" in resin
