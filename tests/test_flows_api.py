@@ -23,6 +23,8 @@ async def test_read_migrates_in_memory_then_save_persists_without_touching_files
     assert before["needsMigration"] is True
     assert before["flowVersion"] == 0
     assert before["activityExecutorReady"] is False
+    # 前端参数面板需要从同一次读取拿到 Plan uid → 实例名映射。
+    assert json.loads(before["plan"])["steps"]
     assert [x["type"] for x in before["flows"]["daily"]["staminaOrder"]] == [
         "自动幽境危战",
         "自动地脉花",
@@ -52,6 +54,11 @@ async def test_read_migrates_in_memory_then_save_persists_without_touching_files
     plan_ids = {s["uid"] for s in plan["steps"]}
     assert {x["uid"] for x in incoming["daily"]["staminaOrder"]} <= plan_ids
     assert {x["stepUid"] for x in incoming["activity"]["tasks"].values()} <= plan_ids
+    assert {s["name"] for s in json.loads(saved["plan"])["steps"]} >= {
+        "自动地脉花-活动-地脉移涌",
+        "自动秘境-活动-盛材移涌",
+        "自动幽境危战-活动-幽境危战",
+    }
     # 保存后再次读取，以持久化值为准
     assert api_service.read_flows(sid, uid)["flows"] == incoming
 

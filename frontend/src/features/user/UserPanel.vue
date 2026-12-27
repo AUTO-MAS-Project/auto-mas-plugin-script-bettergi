@@ -981,77 +981,14 @@ function removeRows(rows: Entry[]) {
               </a-col>
             </a-row>
 
-            <FlowSettings :editor="editor" :catalogs="catalogs" />
+            <FlowSettings
+              :editor="editor"
+              :catalogs="catalogs"
+              :strategies="strategies"
+              :domains="domains"
+              :bosses="bosses"
+            />
 
-            <details class="bettergi-legacy-queue">
-              <summary>{{ t('bettergiLegacyQueue') }}</summary>
-              <p class="bettergi-legacy-queue-hint">{{ t('bettergiLegacyQueueHint') }}</p>
-              <div class="bettergi-groups-layout">
-              <DragonQueue
-                :queue="queue"
-                :disabled="disabled"
-                :t="t"
-                @add="openAdd"
-                @duplicate="openDuplicate"
-                @rename="openRename"
-                @copy="(row: Entry) => queue.duplicate(row)"
-                @remove="removeRow"
-                @remove-many="removeRows"
-              />
-
-              <div class="bettergi-groups-detail-pane">
-                <template v-if="bound">
-                  <div class="bettergi-groups-detail-header">
-                    <div class="bettergi-groups-detail-title">
-                      <a-tag size="small">{{ queue.prefixLabel(bound) }}</a-tag>
-                      <span class="bettergi-groups-detail-name">{{ queue.label(bound) }}</span>
-                    </div>
-                    <div
-                      class="config-group-item-capsule"
-                      :class="{ active: queue.enabled(bound) }"
-                      role="switch"
-                      :aria-checked="queue.enabled(bound)"
-                      @click="queue.toggle(bound)"
-                    >
-                      <span class="config-group-item-dot"></span>
-                    </div>
-                  </div>
-
-                  <template v-if="context?.rootConfigured">
-                    <!-- 状态在页面级（settings），所以不需要按 uid 重建；放大时只渲染弹窗那一份，
-                         避免同一组出现两个面板实例互相覆盖草稿 -->
-                    <GroupSettings
-                      v-if="bound.kind === 'builtin' && !zoomOpen"
-                      :editor="editor"
-                      :group="bound.name"
-                      :instance="queue.groupName(bound)"
-                      :strategies="strategies"
-                      :domains="domains"
-                      :bosses="bosses"
-                      :disabled="paneDisabled"
-                      :t="t"
-                      :settings="settings"
-                      :on-pick-strategy="openStrategyPicker"
-                      @zoom="zoomOpen = true"
-                    />
-                    <GroupProjects
-                      v-else-if="bound.kind !== 'builtin'"
-                      :key="`project:${bound.uid}:${config.info?.mode ?? ''}`"
-                      :editor="editor"
-                      :row="bound"
-                      :name="projectGroupName"
-                      :catalogs="catalogs"
-                      :disabled="paneDisabled"
-                      :t="t"
-                    />
-                  </template>
-                </template>
-                <div v-else class="bettergi-groups-detail-empty">
-                  {{ t('choose') }}
-                </div>
-              </div>
-              </div>
-            </details>
           </template>
         </div>
       </SectionCard>

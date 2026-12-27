@@ -1003,5 +1003,14 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Add custom task",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "Close picker",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "No eligible custom tasks found. Create configuration groups, JS, recordings or map routes in BetterGI first.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Remove"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Remove",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOn": "Enabled",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOff": "Disabled",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowEnableTaskFirst": "Enable this task before editing its own settings.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowOpenParams": "Open settings",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "Select a stamina task on the left to view and edit its own settings.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "Select a free-flow item on the left to view and edit its settings.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "Temporarily uses the legacy two-pane layout; each task keeps its settings on its own execution instance.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "Resin crafting is a separate task. Select its button to expand or collapse the settings.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "Mail collection has no extra settings. When enabled, it runs in the listed task order."
 }

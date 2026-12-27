@@ -1003,5 +1003,14 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Lägg till egen uppgift",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "Stäng listan",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "Inga egna uppgifter hittades. Skapa först konfigurationsgrupper, JS, inspelningar eller kartrutter i BetterGI.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Ta bort"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Ta bort",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOn": "Aktiverad",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOff": "Inaktiverad",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowEnableTaskFirst": "Aktivera uppgiften innan du redigerar dess egna inställningar.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowOpenParams": "Öppna inställningar",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "Välj en staminauppgift till vänster för att visa och redigera dess egna inställningar.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "Välj ett fritt flödesobjekt till vänster för att visa och redigera dess inställningar.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "Använder tills vidare den gamla tvåspaltslayouten. Varje uppgift sparar sina inställningar på sin egen körningsinstans.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "Hartsbearbetning är en separat uppgift. Klicka på knappen för att fälla ut eller ihop inställningarna.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "Postinsamling har inga extra inställningar. När den är aktiverad körs den i angiven uppgiftsordning."
 }

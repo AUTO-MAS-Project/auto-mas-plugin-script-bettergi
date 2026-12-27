@@ -1003,5 +1003,14 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "カスタムタスクを追加",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "追加リストを閉じる",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "追加できるカスタムタスクがありません。先に BetterGI で設定グループ、JS、録画、マップルートを作成してください。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "削除"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "削除",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOn": "有効",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOff": "無効",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowEnableTaskFirst": "このタスクを有効にしてから個別設定を編集してください。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowOpenParams": "設定を展開",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "左側の体力タスクを選択すると、専用の設定を表示・編集できます。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "左側のフリー項目を選択すると、設定を表示・編集できます。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "当面は旧キューの左右分割レイアウトを使用します。各設定は専用の実行インスタンスに保存されます。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "合成樹脂は独立したタスクです。ボタンをクリックすると設定を開閉できます。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "メール受取に追加設定はありません。有効にすると一覧の順に実行されます。"
 }

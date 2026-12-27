@@ -1069,6 +1069,7 @@ def read_flows(script_id: str, user_id: str) -> dict[str, Any]:
         "flowVersion": fields.flow_version,
         "needsMigration": payload is not None,
         "flows": resolved,
+        "plan": str((payload.get("plan") if payload else fields.plan) or ""),
         "migrationPlan": payload.get("plan") if payload else None,
         "activityExecutorReady": False,
         "activityExecutorReason": "activity_executor_unavailable",

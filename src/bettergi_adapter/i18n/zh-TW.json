@@ -1003,5 +1003,14 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "加入自訂任務",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "收起加入清單",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "沒有可加入的自訂任務。請先在 BetterGI 建立配置組、JS、錄製或地圖追蹤。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "移除"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "移除",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOn": "已啟用",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOff": "已關閉",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowEnableTaskFirst": "請先啟用此任務，再編輯獨立參數。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowOpenParams": "展開參數",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "從左側選擇一項體力作戰，檢視並編輯它的獨立參數。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "從左側選擇一個自由流程項目，檢視並編輯它的參數。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "暫用舊佇列的左右分欄版面；每項參數獨立儲存在自己的執行實例中。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "合成樹脂是獨立任務，單擊任務按鈕展開或收起參數設定。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "領取郵件沒有額外參數，啟用後會按任務順序執行。"
 }

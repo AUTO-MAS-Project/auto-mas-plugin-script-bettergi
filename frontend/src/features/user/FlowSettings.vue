@@ -2,6 +2,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { UserActions } from './userActions'
 import type { Catalogs, PathingNode } from './useCatalogs'
+import type { Boss, Domain, Option } from '../../shared/api'
+import type { Entry } from '../../shared/queue'
+import GroupSettings from './GroupSettings.vue'
+import GroupProjects from './GroupProjects.vue'
 import {
   ACTIVITY_ORDER,
   COMBAT_TYPES,
@@ -18,7 +22,13 @@ import {
   type StaminaItem,
 } from '../../shared/flows'
 
-const props = defineProps<{ editor: UserActions; catalogs: Catalogs }>()
+const props = defineProps<{
+  editor: UserActions
+  catalogs: Catalogs
+  strategies: Option[]
+  domains: Domain[]
+  bosses: Boss[]
+}>()
 
 const flows = ref<FlowsConfig | null>(null)
 const loading = ref(false)
@@ -29,7 +39,17 @@ const disabled = computed(() => props.editor.disabled.value || saving.value)
 const expanded = reactive<Record<FlowKey, boolean>>({ activity: false, daily: false, free: true })
 const drag = ref<{ list: 'stamina' | 'free'; index: number } | null>(null)
 const freePickerOpen = ref(false)
+/** 参数编辑采用“任务按钮单击展开”：每个作用域只展开一个设置面板。 */
+const selectedActivity = ref<ActivityKind | null>(null)
+const resinExpanded = ref(false)
+const selectedReward = ref<RewardKey | null>(null)
+const selectedStaminaUid = ref<string | null>(null)
+const selectedFreeUid = ref<number | null>(null)
+const planRaw = ref('')
 const t = (key: string, params?: Record<string, string | number>) => props.editor.t(key, params)
+const accountKey = computed(
+  () => `${props.editor.panel.target.scriptId ?? ''}:${props.editor.panel.target.userId ?? ''}`
+)
 
 const ACTIVITY_LABELS: Record<ActivityKind, string> = {
   leyline_overflow: 'bettergiFlowActivityLeyline',
@@ -40,6 +60,99 @@ const REWARD_LABELS: Record<RewardKey, string> = {
   mail: 'bettergiGroupMail',
   serenitea: 'bettergiGroupTeapot',
   daily: 'bettergiGroupDailyReward',
+}
+const ACTIVITY_BASE_TYPES: Record<ActivityKind, CombatType> = {
+  leyline_overflow: '自动地脉花',
+  material_overflow: '自动秘境',
+  stygian_outbreak: '自动幽境危战',
+}
+const ACTIVITY_FALLBACK_INSTANCE: Record<ActivityKind, string> = {
+  leyline_overflow: '自动地脉花-活动-地脉移涌',
+  material_overflow: '自动秘境-活动-盛材移涌',
+  stygian_outbreak: '自动幽境危战-活动-幽境危战',
+}
+const STAMINA_GROUP: Record<CombatType, string> = {
+  自动秘境: '自动秘境',
+  自动地脉花: '自动地脉花',
+  自动幽境危战: '自动幽境危战',
+  自动首领讨伐: '自动首领讨伐',
+}
+const REWARD_GROUPS: Record<RewardKey, string> = {
+  mail: '',
+  serenitea: '领取尘歌壶奖励',
+  daily: '领取每日奖励',
+}
+
+type PlanStep = { uid: string; name: string; settings?: Record<string, unknown> }
+const planSteps = computed<PlanStep[]>(() => {
+  try {
+    const parsed = JSON.parse(planRaw.value || '[]')
+    const list = Array.isArray(parsed) ? parsed : parsed?.steps
+    return Array.isArray(list) ? list.filter((item): item is PlanStep => Boolean(item?.uid && item?.name)) : []
+  } catch {
+    return []
+  }
+})
+const selectedStamina = computed(
+  () => flows.value?.daily.staminaOrder.find(item => item.uid === selectedStaminaUid.value) || null
+)
+const selectedActivityTask = computed(() =>
+  selectedActivity.value && flows.value
+    ? flows.value.activity.tasks[selectedActivity.value]
+    : null
+)
+const selectedFree = computed(() =>
+  flows.value?.free.items.find((item, index) => freeRowUid(item, index) === selectedFreeUid.value) || null
+)
+const selectedFreeRow = computed<Entry | null>(() => {
+  if (!selectedFree.value || !flows.value) return null
+  const index = flows.value.free.items.indexOf(selectedFree.value)
+  return freeToEntry(selectedFree.value, index)
+})
+
+function stepNameFor(uid: string, fallback: string) {
+  return planSteps.value.find(step => step.uid === uid)?.name || fallback
+}
+
+function activityInstance(kind: ActivityKind) {
+  const task = flows.value?.activity.tasks[kind]
+  if (!task) return kind
+  return stepNameFor(task.stepUid, ACTIVITY_FALLBACK_INSTANCE[kind])
+}
+
+function staminaInstance(item: StaminaItem) {
+  return stepNameFor(item.uid, item.type)
+}
+
+function freeRowUid(item: FreeItem, index: number) {
+  return Number.isFinite(Number(item.uid)) ? Number(item.uid) : 100000 + index
+}
+
+function freeToEntry(item: FreeItem, index: number): Entry {
+  return {
+    uid: freeRowUid(item, index),
+    kind: item.kind,
+    name: item.name,
+    displayName: item.displayName,
+    suffix: item.suffix,
+    enabled: item.enabled !== false,
+    step: item.step,
+    planUid: item.planUid,
+  }
+}
+
+function toggleActivityPanel(kind: ActivityKind) {
+  selectedActivity.value = selectedActivity.value === kind ? null : kind
+}
+function toggleRewardPanel(key: RewardKey) {
+  selectedReward.value = selectedReward.value === key ? null : key
+}
+function pickStamina(item: StaminaItem) {
+  selectedStaminaUid.value = selectedStaminaUid.value === item.uid ? null : item.uid
+}
+function pickFree(item: FreeItem, index: number) {
+  const uid = freeRowUid(item, index)
+  selectedFreeUid.value = selectedFreeUid.value === uid ? null : uid
 }
 
 function copy<T>(value: T): T {
@@ -52,9 +165,10 @@ async function persist(next: FlowsConfig, quiet = false) {
   try {
     const response = await props.editor.post<{
       code: number
-      data: { flows: FlowsConfig }
+      data: { flows: FlowsConfig; plan?: string }
     }>('flows', { flows: next })
     flows.value = response.data.flows
+    if (response.data.plan !== undefined) planRaw.value = response.data.plan || ''
   } catch (cause) {
     if (!quiet) {
       error.value = cause instanceof Error ? cause.message : String(cause)
@@ -73,9 +187,10 @@ async function load() {
   try {
     const response = await props.editor.get<{
       code: number
-      data: { flows: FlowsConfig; needsMigration?: boolean }
+      data: { flows: FlowsConfig; needsMigration?: boolean; plan?: string }
     }>('flows')
     flows.value = response.data.flows
+    planRaw.value = response.data.plan || String(props.editor.values.value.one_dragon?.plan || '')
     if (response.data.needsMigration) {
       // 首次打开：把旧队列的确定性迁移结果落库；旧字段仍保留供当前运行器使用。
       await persist(copy(response.data.flows), true).catch(() => undefined)
@@ -286,20 +401,43 @@ watch(
             <strong>{{ t('bettergiFlowActivityGateTitle') }}</strong>
             <span>{{ t('bettergiFlowActivityGateDesc') }}</span>
           </div>
-          <div class="bgi-activity-grid">
-            <div v-for="kind in ACTIVITY_ORDER" :key="kind" class="bgi-activity-card">
-              <div class="bgi-activity-head">
-                <span>{{ t(ACTIVITY_LABELS[kind]) }}</span>
-                <a-switch
-                  size="small"
-                  :checked="flows.activity.tasks[kind].enabled"
-                  :disabled="disabled || !flows.activity.enabled"
-                  :aria-label="t(ACTIVITY_LABELS[kind])"
-                  @change="(v: unknown) => toggleActivity(kind, Boolean(v))"
-                />
-              </div>
-              <p>{{ t('bettergiFlowActivityTaskHint') }}</p>
+          <!-- 活动三任务：一行并排按钮；单击按钮下拉该任务独立参数。 -->
+          <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiFlowActivity')">
+            <div v-for="kind in ACTIVITY_ORDER" :key="kind" class="bgi-task-tile" :class="{ 'is-active': selectedActivity === kind, 'is-on': flows.activity.tasks[kind].enabled }">
+              <button
+                type="button"
+                class="bgi-task-button"
+                role="tab"
+                :aria-selected="selectedActivity === kind"
+                :aria-expanded="selectedActivity === kind"
+                :aria-controls="`bgi-param-activity-${kind}`"
+                @click="toggleActivityPanel(kind)"
+              >
+                <span class="bgi-task-button-title">{{ t(ACTIVITY_LABELS[kind]) }}</span>
+                <span class="bgi-task-button-meta">{{ flows.activity.tasks[kind].enabled ? t('bettergiFlowTaskOn') : t('bettergiFlowTaskOff') }} · {{ selectedActivity === kind ? '▴' : '▾' }}</span>
+              </button>
+              <a-switch
+                size="small"
+                :checked="flows.activity.tasks[kind].enabled"
+                :disabled="disabled || !flows.activity.enabled"
+                :aria-label="t(ACTIVITY_LABELS[kind])"
+                @change="(v: unknown) => toggleActivity(kind, Boolean(v))"
+                @click.stop
+              />
             </div>
+          </div>
+          <div v-if="selectedActivity && selectedActivityTask" :id="`bgi-param-activity-${selectedActivity}`" class="bgi-task-params">
+            <GroupSettings
+              :key="`activity:${selectedActivity}:${selectedActivityTask.stepUid}:${accountKey}`"
+              :editor="editor"
+              :group="ACTIVITY_BASE_TYPES[selectedActivity]"
+              :instance="activityInstance(selectedActivity)"
+              :strategies="strategies"
+              :domains="domains"
+              :bosses="bosses"
+              :disabled="disabled"
+              :t="t"
+            />
           </div>
         </div>
       </article>
@@ -330,87 +468,177 @@ watch(
           />
         </div>
         <div v-show="expanded.daily" id="bgi-flow-daily" class="bgi-flow-body">
+          <!-- 2.1 体力作战：先复用旧队列的左右分栏（左列表/右参数）。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">2.1</span>{{ t('bettergiFlowStamina') }}</header>
             <p class="bgi-daily-help">{{ t('bettergiFlowStaminaHint') }}</p>
-            <div
-              class="bgi-stamina-list"
-              role="list"
-              :aria-label="t('bettergiFlowStamina')"
-            >
-              <div
-                v-for="(item, index) in flows.daily.staminaOrder"
-                :key="item.uid"
-                class="bgi-stamina-row"
-                :class="{ 'is-dragging': drag?.list === 'stamina' && drag.index === index }"
-                role="listitem"
-                draggable="true"
-                @dragstart="onDragStart('stamina', index, $event)"
-                @dragover.prevent
-                @drop="onDrop('stamina', index, $event)"
-                @dragend="drag = null"
-              >
-                <span class="bgi-drag-handle" title="拖拽排序" aria-hidden="true">⋮⋮</span>
-                <span class="bgi-stamina-index">{{ index + 1 }}</span>
-                <span class="bgi-stamina-name">{{ t(`bettergiGroup${
-                  item.type === '自动秘境' ? 'Domain' :
-                  item.type === '自动地脉花' ? 'LeyLine' :
-                  item.type === '自动幽境危战' ? 'Stygian' : 'Boss'
-                }`) }}</span>
-                <a-switch
-                  size="small"
-                  :checked="item.enabled"
-                  :disabled="disabled || !flows.daily.enabled"
-                  :aria-label="item.type"
-                  @change="(v: unknown) => toggleStamina(item, Boolean(v))"
-                />
+            <div class="bgi-legacy-split">
+              <div class="bgi-legacy-list-pane">
+                <div
+                  class="bgi-stamina-list"
+                  role="list"
+                  :aria-label="t('bettergiFlowStamina')"
+                >
+                  <div
+                    v-for="(item, index) in flows.daily.staminaOrder"
+                    :key="item.uid"
+                    class="bgi-stamina-row"
+                    :class="{ 'is-dragging': drag?.list === 'stamina' && drag.index === index, 'is-picked': selectedStaminaUid === item.uid }"
+                    role="listitem"
+                    draggable="true"
+                    tabindex="0"
+                    :aria-label="`${item.type} ${t('bettergiFlowOpenParams')}`"
+                    @click="pickStamina(item)"
+                    @keydown.enter.prevent="pickStamina(item)"
+                    @keydown.space.prevent="pickStamina(item)"
+                    @dragstart="onDragStart('stamina', index, $event)"
+                    @dragover.prevent
+                    @drop="onDrop('stamina', index, $event)"
+                    @dragend="drag = null"
+                  >
+                    <span class="bgi-drag-handle" title="拖拽排序" aria-hidden="true">⋮⋮</span>
+                    <span class="bgi-stamina-index">{{ index + 1 }}</span>
+                    <span class="bgi-stamina-name">{{ t(`bettergiGroup${
+                      item.type === '自动秘境' ? 'Domain' :
+                      item.type === '自动地脉花' ? 'LeyLine' :
+                      item.type === '自动幽境危战' ? 'Stygian' : 'Boss'
+                    }`) }}</span>
+                    <span class="bgi-row-chevron" aria-hidden="true">{{ selectedStaminaUid === item.uid ? '▾' : '▸' }}</span>
+                    <a-switch
+                      size="small"
+                      :checked="item.enabled"
+                      :disabled="disabled || !flows.daily.enabled"
+                      :aria-label="item.type"
+                      @click.stop
+                      @change="(v: unknown) => toggleStamina(item, Boolean(v))"
+                    />
+                  </div>
+                  <div v-if="!flows.daily.staminaOrder.length" class="bgi-flow-empty">
+                    {{ t('bettergiFlowStaminaEmpty') }}
+                  </div>
+                </div>
+                <p class="bgi-daily-help bgi-legacy-tip">{{ t('bettergiFlowStaminaLegacyHint') }}</p>
               </div>
-              <div v-if="!flows.daily.staminaOrder.length" class="bgi-flow-empty">
-                {{ t('bettergiFlowStaminaEmpty') }}
+              <div class="bgi-legacy-detail-pane">
+                <template v-if="selectedStamina">
+                  <GroupSettings
+                    :key="`stamina:${selectedStamina.uid}:${staminaInstance(selectedStamina)}:${accountKey}`"
+                    :editor="editor"
+                    :group="STAMINA_GROUP[selectedStamina.type]"
+                    :instance="staminaInstance(selectedStamina)"
+                    :strategies="strategies"
+                    :domains="domains"
+                    :bosses="bosses"
+                    :disabled="disabled"
+                    :t="t"
+                  />
+                </template>
+                <div v-else class="bgi-legacy-detail-empty">{{ t('bettergiFlowPickStamina') }}</div>
               </div>
             </div>
           </section>
 
+          <!-- 2.2 合成树脂：与活动任务一致的一行任务按钮，单击按钮下拉参数。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">2.2</span>{{ t('bettergiGroupResin') }}</header>
-            <div class="bgi-resin-row">
-              <a-switch
-                size="small"
-                :checked="flows.daily.resin.enabled"
-                :disabled="disabled || !flows.daily.enabled"
-                :aria-label="t('bettergiGroupResin')"
-                @change="(v: unknown) => void update(draft => { draft.daily.resin.enabled = Boolean(v) })"
-              />
-              <span>{{ t('bettergiFlowResinEnabled') }}</span>
+            <p class="bgi-daily-help">{{ t('bettergiFlowResinTaskHint') }}</p>
+            <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiGroupResin')">
+              <div class="bgi-task-tile" :class="{ 'is-active': resinExpanded, 'is-on': flows.daily.resin.enabled }">
+                <button
+                  type="button"
+                  class="bgi-task-button"
+                  role="tab"
+                  :aria-selected="resinExpanded"
+                  :aria-expanded="resinExpanded"
+                  aria-controls="bgi-param-resin"
+                  @click="resinExpanded = !resinExpanded"
+                >
+                  <span class="bgi-task-button-title">{{ t('bettergiGroupResin') }}</span>
+                  <span class="bgi-task-button-meta">{{ flows.daily.resin.enabled ? t('bettergiFlowTaskOn') : t('bettergiFlowTaskOff') }} · {{ resinExpanded ? '▴' : '▾' }}</span>
+                </button>
+                <a-switch
+                  size="small"
+                  :checked="flows.daily.resin.enabled"
+                  :disabled="disabled || !flows.daily.enabled"
+                  :aria-label="t('bettergiGroupResin')"
+                  @click.stop
+                  @change="(v: unknown) => void update(draft => { draft.daily.resin.enabled = Boolean(v) })"
+                />
+              </div>
             </div>
-            <label class="bgi-resin-pre">
-              <a-switch
-                :checked="flows.daily.resin.craftBeforeStamina"
-                :disabled="disabled || !flows.daily.enabled || !flows.daily.resin.enabled"
-                @change="(v: unknown) => void update(draft => { draft.daily.resin.craftBeforeStamina = Boolean(v) })"
+            <div v-if="resinExpanded" id="bgi-param-resin" class="bgi-task-params">
+              <label class="bgi-resin-pre bgi-resin-pre-box">
+                <a-switch
+                  :checked="flows.daily.resin.craftBeforeStamina"
+                  :disabled="disabled || !flows.daily.enabled"
+                  @change="(v: unknown) => void update(draft => { draft.daily.resin.craftBeforeStamina = Boolean(v) })"
+                />
+                <span>
+                  <strong>{{ t('bettergiFlowCraftBeforeStamina') }}</strong>
+                  <em>{{ t('bettergiFlowCraftBeforeStaminaHint') }}</em>
+                </span>
+              </label>
+              <GroupSettings
+                :key="`resin:${accountKey}`"
+                :editor="editor"
+                :group="'合成树脂'"
+                :instance="'合成树脂'"
+                :strategies="strategies"
+                :domains="domains"
+                :bosses="bosses"
+                :disabled="disabled"
+                :t="t"
               />
-              <span>
-                <strong>{{ t('bettergiFlowCraftBeforeStamina') }}</strong>
-                <em>{{ t('bettergiFlowCraftBeforeStaminaHint') }}</em>
-              </span>
-            </label>
+            </div>
           </section>
 
+          <!-- 2.3 日常奖励：一行三个任务按钮，内部顺序固定；单击下拉各自参数。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">2.3</span>{{ t('bettergiFlowDailyRewards') }}</header>
             <p class="bgi-daily-help">{{ t('bettergiFlowDailyRewardsHint') }}</p>
-            <div class="bgi-reward-list">
-              <div v-for="(key, index) in REWARD_ORDER" :key="key" class="bgi-reward-row">
-                <span class="bgi-reward-index">{{ index + 1 }}</span>
-                <span class="bgi-reward-name">{{ t(REWARD_LABELS[key]) }}</span>
+            <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiFlowDailyRewards')">
+              <div
+                v-for="(key, index) in REWARD_ORDER"
+                :key="key"
+                class="bgi-task-tile"
+                :class="{ 'is-active': selectedReward === key, 'is-on': flows.daily.rewards[key] }"
+              >
+                <button
+                  type="button"
+                  class="bgi-task-button"
+                  role="tab"
+                  :aria-selected="selectedReward === key"
+                  :aria-expanded="selectedReward === key"
+                  :aria-controls="`bgi-param-reward-${key}`"
+                  @click="toggleRewardPanel(key)"
+                >
+                  <span class="bgi-task-button-title"><span class="bgi-reward-order">{{ index + 1 }}</span>{{ t(REWARD_LABELS[key]) }}</span>
+                  <span class="bgi-task-button-meta">{{ flows.daily.rewards[key] ? t('bettergiFlowTaskOn') : t('bettergiFlowTaskOff') }} · {{ selectedReward === key ? '▴' : '▾' }}</span>
+                </button>
                 <a-switch
                   size="small"
                   :checked="flows.daily.rewards[key]"
                   :disabled="disabled || !flows.daily.enabled"
                   :aria-label="t(REWARD_LABELS[key])"
+                  @click.stop
                   @change="(v: unknown) => toggleReward(key, Boolean(v))"
                 />
               </div>
+            </div>
+            <div v-if="selectedReward" :id="`bgi-param-reward-${selectedReward}`" class="bgi-task-params">
+              <GroupSettings
+                v-if="REWARD_GROUPS[selectedReward]"
+                :key="`reward:${selectedReward}:${accountKey}`"
+                :editor="editor"
+                :group="REWARD_GROUPS[selectedReward]"
+                :instance="REWARD_GROUPS[selectedReward]"
+                :strategies="strategies"
+                :domains="domains"
+                :bosses="bosses"
+                :disabled="disabled"
+                :t="t"
+              />
+              <p v-else class="bgi-flow-empty">{{ t('bettergiFlowMailNoParams') }}</p>
             </div>
           </section>
           <p class="bgi-daily-preview">{{ t('bettergiFlowActualOrder') }}：{{ dailySequence(flows).map(x => x.kind.startsWith('reward') ? t(REWARD_LABELS[x.kind.slice(7) as RewardKey]) : x.kind.startsWith('resin') ? t('bettergiGroupResin') : t(`bettergiGroup${
@@ -452,63 +680,90 @@ watch(
           <p v-if="!flows.free.enabled" class="bgi-flow-empty">{{ t('bettergiFlowFreeOffHint') }}</p>
           <template v-else>
             <p class="bgi-daily-help">{{ t('bettergiFlowFreeHint') }}</p>
-            <div class="bgi-free-list" role="list">
-              <div
-                v-for="(item, index) in flows.free.items"
-                :key="`${item.uid ?? item.name}:${index}`"
-                class="bgi-stamina-row"
-                :class="{ 'is-dragging': drag?.list === 'free' && drag.index === index }"
-                role="listitem"
-                draggable="true"
-                @dragstart="onDragStart('free', index, $event)"
-                @dragover.prevent
-                @drop="onDrop('free', index, $event)"
-                @dragend="drag = null"
-              >
-                <span class="bgi-drag-handle" aria-hidden="true">⋮⋮</span>
-                <span class="bgi-stamina-index">{{ index + 1 }}</span>
-                <span class="bgi-stamina-name">{{ freeLabel(item) }}</span>
-                <span v-if="!isFreeEligibleName(item.name)" class="bgi-free-invalid">!</span>
-                <a-switch
-                  size="small"
-                  :checked="item.enabled !== false"
+            <!-- 自由流程先复用旧队列的左右分栏：左侧队列 + 右侧 ProjectEditor。 -->
+            <div class="bgi-legacy-split">
+              <div class="bgi-legacy-list-pane">
+                <div class="bgi-free-list" role="list">
+                  <div
+                    v-for="(item, index) in flows.free.items"
+                    :key="`${item.uid ?? item.name}:${index}`"
+                    class="bgi-stamina-row"
+                    :class="{ 'is-dragging': drag?.list === 'free' && drag.index === index, 'is-picked': selectedFreeUid === freeRowUid(item, index) }"
+                    role="listitem"
+                    tabindex="0"
+                    draggable="true"
+                    :aria-label="`${freeLabel(item)} ${t('bettergiFlowOpenParams')}`"
+                    @click="pickFree(item, index)"
+                    @keydown.enter.prevent="pickFree(item, index)"
+                    @keydown.space.prevent="pickFree(item, index)"
+                    @dragstart="onDragStart('free', index, $event)"
+                    @dragover.prevent
+                    @drop="onDrop('free', index, $event)"
+                    @dragend="drag = null"
+                  >
+                    <span class="bgi-drag-handle" aria-hidden="true">⋮⋮</span>
+                    <span class="bgi-stamina-index">{{ index + 1 }}</span>
+                    <span class="bgi-stamina-name">{{ freeLabel(item) }}</span>
+                    <span v-if="!isFreeEligibleName(item.name)" class="bgi-free-invalid">!</span>
+                    <span class="bgi-row-chevron" aria-hidden="true">{{ selectedFreeUid === freeRowUid(item, index) ? '▾' : '▸' }}</span>
+                    <a-switch
+                      size="small"
+                      :checked="item.enabled !== false"
+                      :disabled="disabled"
+                      :aria-label="freeLabel(item)"
+                      @click.stop
+                      @change="(v: unknown) => toggleFree(item, Boolean(v))"
+                    />
+                    <button
+                      type="button"
+                      class="bgi-row-remove"
+                      :disabled="disabled"
+                      :aria-label="`${t('bettergiFlowFreeRemove')} ${freeLabel(item)}`"
+                      :title="t('bettergiFlowFreeRemove')"
+                      @click.stop="removeFree(index)"
+                    >×</button>
+                  </div>
+                  <div v-if="!flows.free.items.length" class="bgi-flow-empty">
+                    {{ t('bettergiFlowFreeEmpty') }}
+                  </div>
+                </div>
+                <div class="bgi-free-add-row">
+                  <a-button size="small" :disabled="disabled" @click="freePickerOpen = !freePickerOpen">
+                    {{ freePickerOpen ? t('bettergiFlowFreeAddClose') : t('bettergiFlowFreeAdd') }}
+                  </a-button>
+                </div>
+                <div v-if="freePickerOpen" class="bgi-free-picker">
+                  <div v-if="!freeCandidates.length" class="bgi-flow-empty">{{ t('bettergiFlowFreeNoCandidates') }}</div>
+                  <button
+                    v-for="candidate in freeCandidates"
+                    :key="`${candidate.kind}:${candidate.name}`"
+                    type="button"
+                    class="bgi-free-candidate"
+                    :disabled="disabled"
+                    @click="addFree(candidate)"
+                  >
+                    <span class="bgi-free-candidate-kind">{{ candidate.kind }}</span>
+                    <span>{{ candidate.label }}</span>
+                  </button>
+                </div>
+                <p class="bgi-daily-help bgi-legacy-tip">{{ t('bettergiFlowFreeLegacyEditHint') }}</p>
+              </div>
+              <div class="bgi-legacy-detail-pane">
+                <GroupProjects
+                  v-if="selectedFree && selectedFreeRow"
+                  :key="`free:${selectedFreeRow.uid}:${selectedFreeRow.step || selectedFreeRow.name}:${accountKey}`"
+                  :editor="editor"
+                  :row="selectedFreeRow"
+                  :name="selectedFree.step || selectedFree.name"
+                  :catalogs="catalogs"
                   :disabled="disabled"
-                  :aria-label="freeLabel(item)"
-                  @change="(v: unknown) => toggleFree(item, Boolean(v))"
+                  :t="t"
                 />
-                <button
-                  type="button"
-                  class="bgi-row-remove"
-                  :disabled="disabled"
-                  :aria-label="`${t('bettergiFlowFreeRemove')} ${freeLabel(item)}`"
-                  :title="t('bettergiFlowFreeRemove')"
-                  @click="removeFree(index)"
-                >×</button>
-              </div>
-              <div v-if="!flows.free.items.length" class="bgi-flow-empty">
-                {{ t('bettergiFlowFreeEmpty') }}
+                <div v-else class="bgi-legacy-detail-empty">
+                  {{ flows.free.items.length ? t('bettergiFlowPickFree') : t('bettergiFlowFreeEmpty') }}
+                </div>
               </div>
             </div>
-            <div class="bgi-free-add-row">
-              <a-button size="small" :disabled="disabled" @click="freePickerOpen = !freePickerOpen">
-                {{ freePickerOpen ? t('bettergiFlowFreeAddClose') : t('bettergiFlowFreeAdd') }}
-              </a-button>
-            </div>
-            <div v-if="freePickerOpen" class="bgi-free-picker">
-              <div v-if="!freeCandidates.length" class="bgi-flow-empty">{{ t('bettergiFlowFreeNoCandidates') }}</div>
-              <button
-                v-for="candidate in freeCandidates"
-                :key="`${candidate.kind}:${candidate.name}`"
-                type="button"
-                class="bgi-free-candidate"
-                :disabled="disabled"
-                @click="addFree(candidate)"
-              >
-                <span class="bgi-free-candidate-kind">{{ candidate.kind }}</span>
-                <span>{{ candidate.label }}</span>
-              </button>
-            </div>
-            <p class="bgi-daily-help">{{ t('bettergiFlowFreeLegacyEditHint') }}</p>
           </template>
         </div>
       </article>
@@ -565,8 +820,31 @@ watch(
 .bgi-resin-pre > span:last-child { display: flex; flex-direction: column; gap: 3px; line-height: 1.5; }
 .bgi-resin-pre em { font-style: normal; font-size: 12px; opacity: .7; }
 .bgi-daily-preview { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(64,150,255,.07); font-size: 12px; line-height: 1.65; word-break: break-word; }
+.bgi-task-row { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
+.bgi-task-tile { flex: 1 1 180px; min-width: 0; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(128,128,128,.24); border-radius: 10px; padding: 8px 10px 8px 0; background: rgba(128,128,128,.035); transition: border-color .15s ease, background .15s ease, box-shadow .15s ease; }
+.bgi-task-tile.is-on { background: rgba(64,150,255,.055); }
+.bgi-task-tile.is-active { border-color: #4096ff; box-shadow: 0 0 0 1px rgba(64,150,255,.16); background: rgba(64,150,255,.1); }
+.bgi-task-button { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 5px 6px 5px 12px; border-radius: 8px; cursor: pointer; }
+.bgi-task-button:focus-visible { outline: 2px solid #4096ff; outline-offset: 1px; }
+.bgi-task-button-title { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; font-weight: 650; line-height: 1.4; }
+.bgi-task-button-meta { font-size: 12px; opacity: .68; white-space: nowrap; }
+.bgi-reward-order { width: 19px; height: 19px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; background: rgba(128,128,128,.16); }
+.bgi-task-params { margin-top: 10px; border: 1px solid rgba(64,150,255,.28); border-radius: 10px; padding: 12px; background: rgba(64,150,255,.035); animation: bgi-flow-drop .18s ease-out; }
+@keyframes bgi-flow-drop { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+.bgi-legacy-split { display: grid; grid-template-columns: minmax(250px, 0.85fr) minmax(0, 1.5fr); gap: 14px; align-items: start; }
+.bgi-legacy-list-pane { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.bgi-legacy-detail-pane { min-width: 0; border: 1px solid rgba(128,128,128,.2); border-radius: 10px; padding: 12px; background: rgba(128,128,128,.025); min-height: 150px; }
+.bgi-legacy-detail-empty { min-height: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; opacity: .68; text-align: center; line-height: 1.6; }
+.bgi-legacy-tip { margin: 4px 0 0; }
+.bgi-stamina-row.is-picked { border-color: #4096ff; background: rgba(64,150,255,.1); }
+.bgi-stamina-row:focus-visible { outline: 2px solid #4096ff; outline-offset: 1px; }
+.bgi-row-chevron { flex: none; font-size: 11px; opacity: .55; }
+.bgi-reward-list:empty { display: none; }
+.bgi-resin-pre-box { padding: 10px 12px; border: 1px dashed rgba(128,128,128,.28); border-radius: 8px; margin: 0 0 12px; background: rgba(128,128,128,.035); }
 @media (max-width: 760px) {
   .bgi-activity-grid { grid-template-columns: 1fr; }
   .bgi-flow-summary { display: none; }
+  .bgi-legacy-split { grid-template-columns: 1fr; }
+  .bgi-task-tile { flex-basis: 150px; }
 }
 </style>

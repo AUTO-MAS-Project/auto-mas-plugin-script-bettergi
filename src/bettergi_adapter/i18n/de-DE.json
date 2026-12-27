@@ -1003,5 +1003,14 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Eigene Aufgabe hinzufügen",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAddClose": "Auswahl schließen",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeNoCandidates": "Keine passenden eigenen Aufgaben gefunden. Erstelle zuerst Konfigurationsgruppen, JS, Aufzeichnungen oder Kartenrouten in BetterGI.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Entfernen"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeRemove": "Entfernen",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOn": "Aktiviert",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowTaskOff": "Deaktiviert",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowEnableTaskFirst": "Aktiviere diese Aufgabe, bevor du ihre eigenen Einstellungen bearbeitest.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowOpenParams": "Einstellungen öffnen",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "Wähle links eine Ausdauer-Aufgabe aus, um ihre eigenen Einstellungen zu bearbeiten.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "Wähle links einen freien Ablauf aus, um seine Einstellungen zu bearbeiten.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "Verwendet vorerst das alte Zweispalten-Layout; jede Aufgabe speichert ihre Einstellungen in ihrer eigenen Ausführungsinstanz.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "Harz-Verarbeitung ist eine eigene Aufgabe. Klicke auf die Schaltfläche, um die Einstellungen ein- oder auszuklappen.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "Postabholung hat keine weiteren Einstellungen. Aktiviert läuft sie in der angezeigten Reihenfolge."
 }
