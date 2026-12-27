@@ -215,7 +215,7 @@ function submitName() {
     return
   }
   if (nameMode.value === 'create') {
-    draftStrategies.value.push({ name: nextName, settings: {} })
+    draftStrategies.value.push({ name: nextName, settings: {}, schema: 2 })
     selectedName.value = nextName
     activeTab.value = 'general'
   } else {
@@ -244,6 +244,7 @@ function duplicateStrategy(sourceName: string) {
   const copy: AdvancedStrategy = {
     name,
     settings: JSON.parse(JSON.stringify(source.settings)) as AdvancedStrategySettings,
+    schema: 2,
   }
   draftStrategies.value.splice(sourceIndex + 1, 0, copy)
   selectedName.value = name

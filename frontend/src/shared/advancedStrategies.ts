@@ -44,6 +44,10 @@ export type AdvancedStrategySettings = Partial<
 export type AdvancedStrategy = {
   name: string
   settings: AdvancedStrategySettings
+  /** schema=2：默认项是原生快照，自定义项相对默认项增量继承。 */
+  schema?: number
+  /** 地脉花从原生 fightConfig 复制的基线，不覆盖用户显式 leyline 项。 */
+  leylineBase?: Record<string, Value>
 }
 
 export type AdvancedSettingField = DragonSettingField & {
@@ -313,7 +317,7 @@ export const ADVANCED_FIELDS_BY_SCOPE = Object.fromEntries(
 
 /** ---- 策略命名、副本与持久化规范化 ---- */
 
-function sanitizeSettings(raw: unknown): AdvancedStrategySettings {
+function sanitizeSettings(raw: unknown, schema2 = false): AdvancedStrategySettings {
   if (!isRecord(raw)) return {}
   const general: Record<string, Value> = {}
   const generalAllowed = ADVANCED_FIELDS_BY_SCOPE.general
@@ -337,10 +341,13 @@ function sanitizeSettings(raw: unknown): AdvancedStrategySettings {
       if (!cloned.ok) continue
       // 旧存档把多项共用字段分别存在专属作用域；升级时迁入通用基线（已有通用值不覆盖）。
       const applicable = ADVANCED_GENERAL_APPLICABILITY[key]
-      if (applicable?.includes(scope) && !(key in general)) {
+      if (!schema2 && applicable?.includes(scope) && !(key in general)) {
         general[key] = cloned.value as Value
       }
-      if (allowed.has(key)) clean[key] = cloned.value as Value
+      // schema=2 的地脉花保存自己的原生基线/显式覆盖，即使该键也是通用字段。
+      if (allowed.has(key) || (schema2 && scope === 'leyline' && applicable?.includes(scope))) {
+        clean[key] = cloned.value as Value
+      }
     }
     if (Object.keys(clean).length) specific[scope] = clean
   }
@@ -372,6 +379,8 @@ export function normalizeAdvancedStrategies(
   }
   const entries = Array.isArray(items) ? items : []
   let defaultSettings: AdvancedStrategySettings = {}
+  let defaultSchema: number | undefined
+  let defaultLeylineBase: Record<string, Value> | undefined
   let defaultSeen = false
   const result: AdvancedStrategy[] = []
   const names = new Set<string>()
@@ -382,14 +391,29 @@ export function normalizeAdvancedStrategies(
     if (!name) continue
     if (name === DEFAULT_ADVANCED_STRATEGY_NAME) {
       if (!defaultSeen) {
-        defaultSettings = sanitizeSettings(entry.settings)
+        defaultSchema = Number(entry.schema) === 2 ? 2 : undefined
+        defaultSettings = sanitizeSettings(entry.settings, defaultSchema === 2)
+        if (defaultSchema === 2 && isRecord(entry.leylineBase)) {
+          const base: Record<string, Value> = {}
+          for (const [key, value] of Object.entries(entry.leylineBase)) {
+            const cloned = cloneJsonValue(value)
+            if (cloned.ok) base[key] = cloned.value as Value
+          }
+          defaultLeylineBase = base
+        }
         defaultSeen = true
       }
       continue
     }
     if (names.has(name)) continue
     names.add(name)
-    result.push({ name, settings: sanitizeSettings(entry.settings) })
+    const schema = Number(entry.schema) === 2 ? 2 : defaultSchema
+    const row: AdvancedStrategy = {
+      name,
+      settings: sanitizeSettings(entry.settings, schema === 2),
+    }
+    if (schema === 2) row.schema = 2
+    result.push(row)
   }
 
   for (const rawName of referencedNames) {
@@ -400,7 +424,12 @@ export function normalizeAdvancedStrategies(
   }
 
   return [
-    { name: DEFAULT_ADVANCED_STRATEGY_NAME, settings: defaultSettings },
+    {
+      name: DEFAULT_ADVANCED_STRATEGY_NAME,
+      settings: defaultSettings,
+      ...(defaultSchema === 2 ? { schema: 2 } : {}),
+      ...(defaultLeylineBase ? { leylineBase: defaultLeylineBase } : {}),
+    },
     ...result,
   ]
 }

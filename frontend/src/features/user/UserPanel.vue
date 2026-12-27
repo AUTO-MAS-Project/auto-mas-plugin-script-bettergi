@@ -45,6 +45,7 @@ import {
   DEFAULT_ADVANCED_STRATEGY_NAME,
   effectiveAdvancedStrategyName,
   normalizeAdvancedStrategies,
+  type AdvancedStrategy,
   type AdvancedStrategySavePayload,
 } from '../../shared/advancedStrategies'
 import { usePopupContainer } from '../../shared/popup'
@@ -453,15 +454,25 @@ const advancedTeamRows = computed<ManagedAdvancedTeamRow[]>(() => {
     return []
   }
 })
+const preparedAdvancedProfiles = ref<AdvancedStrategy[] | null>(null)
 const advancedProfiles = computed(() =>
   normalizeAdvancedStrategies(
-    oneDragon.value.advanced_strategies,
+    preparedAdvancedProfiles.value ?? oneDragon.value.advanced_strategies,
     advancedTeamRows.value.map(row => row.advancedStrategy)
   )
 )
 function openAdvancedManage() {
   if (disabled.value) return
-  advancedManageOpen.value = true
+  void runOperation(async () => {
+    const result = await editor.get<{ data: { strategies: AdvancedStrategy[] } }>(
+      'advanced-strategies/prepared'
+    )
+    preparedAdvancedProfiles.value = normalizeAdvancedStrategies(
+      result.data.strategies,
+      advancedTeamRows.value.map(row => row.advancedStrategy)
+    )
+    advancedManageOpen.value = true
+  })
 }
 
 async function saveManagedAdvanced(payload: AdvancedStrategySavePayload) {
@@ -481,6 +492,7 @@ async function saveManagedAdvanced(payload: AdvancedStrategySavePayload) {
         teams: JSON.stringify(nextTeams),
         default_advanced_strategy: DEFAULT_ADVANCED_STRATEGY_NAME,
       })
+      preparedAdvancedProfiles.value = null
       advancedManageOpen.value = false
     })
   } finally {

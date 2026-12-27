@@ -1107,6 +1107,43 @@ async def save_bettergi_autofight_defaults_api(
 
 
 @router.get(
+    "/bettergi/advanced-strategies/prepared",
+    tags=["BetterGI"],
+    summary="获取迁移后的完整默认高级策略基线（仅编辑草稿）",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    operation_id="get_bettergi_advanced_strategies_prepared_api",
+)
+async def get_bettergi_advanced_strategies_prepared_api(
+    scriptId: str, userId: str
+) -> BetterGIOneDragonSettingsOut:
+    """读取原生快照并把旧策略换算为 schema=2；不直接写用户配置。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.prepare_advanced_strategies(scriptId, userId)
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="已从 BetterGI 原生配置准备高级策略基线",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_advanced_strategies_prepared_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {e}",
+            data={},
+        )
+
+
+@router.get(
     "/bettergi/script-group/autofight",
     tags=["BetterGI"],
     summary="获取自定义配置组的组级 AutoFight 高级设置",

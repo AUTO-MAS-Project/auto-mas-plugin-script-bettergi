@@ -712,6 +712,11 @@ def advanced_strategy_raw_values(
     通用项只向自己标注适用的任务投影；专属页同名键随后覆盖为仅该任务使用的值。
     """
 
+    # schema=2 的有效策略（fight_profiles.resolve_strategies）已经把默认基线和
+    # 本实例增量求成各作用域的完整 raw 值；任务级覆盖仍从原始 settings 读取。
+    resolved = strategy.get("resolved_raw")
+    if isinstance(resolved, dict) and isinstance(resolved.get(scope), dict):
+        return copy.deepcopy(resolved[scope])
     if scope not in ("domain", "leyline", "boss", "stygian", "custom"):
         return {}
     settings = strategy.get("settings")
@@ -756,7 +761,10 @@ def advanced_strategy_task_overrides(
 
 
 def advanced_strategy_global_leaves(
-    strategy: dict[str, Any], scope: str
+    strategy: dict[str, Any],
+    scope: str,
+    *,
+    private_leyline_only: bool = False,
 ) -> dict[tuple[str, ...], Any]:
     """返回高级策略在某作用域需写入全局 config.json 的叶子及目标值（纯函数）。
 
@@ -782,6 +790,15 @@ def advanced_strategy_global_leaves(
     if not normalized:
         return {}
 
+    # 地脉花在原生 0.68 中使用自己的 AutoLeyLineOutcropFightConfig；把同样的
+    # 值再镜像到公共 autoFightConfig 会制造假冲突并污染其他任务。schema=2
+    # 日常只写地脉花私有载体；旧路径保持原样以便独立回退。
+    if private_leyline_only and scope == "leyline":
+        return {
+            ("autoLeyLineOutcropConfig", "fightConfig", key): value
+            for key, value in normalized.items()
+            if key in _SHARED_LEYLINE_KEYS
+        }
     leaves: dict[tuple[str, ...], Any] = {}
     for key, value in normalized.items():
         if key.startswith("finishDetectConfig."):
@@ -804,6 +821,7 @@ def apply_advanced_strategy_globals(
     scope: str,
     *,
     origin: dict[tuple[str, ...], tuple[bool, Any]] | None = None,
+    private_leyline_only: bool = False,
 ) -> set[tuple[str, ...]]:
     """把队伍高级策略的内置战斗 AutoFight 覆盖写入原生全局/地脉花载体。
 
@@ -812,7 +830,9 @@ def apply_advanced_strategy_globals(
     精确还原。调用顺序：先共享默认，再队伍高级策略，因此队伍策略优先。
     """
 
-    leaves = advanced_strategy_global_leaves(strategy, scope)
+    leaves = advanced_strategy_global_leaves(
+        strategy, scope, private_leyline_only=private_leyline_only
+    )
     if not leaves:
         return set()
     from . import one_dragon

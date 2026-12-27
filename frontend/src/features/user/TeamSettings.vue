@@ -95,9 +95,10 @@ const generalStrategyValue = computed(() =>
  * 当前账号的全部高级策略。旧版自由文本引用会补成空策略；
  * 第一项始终是受保护的「默认高级策略」。
  */
+const preparedAdvancedStrategies = ref<AdvancedStrategy[] | null>(null)
 const advancedStrategies = computed<AdvancedStrategy[]>(() =>
   normalizeAdvancedStrategies(
-    oneDragon.value.advanced_strategies,
+    preparedAdvancedStrategies.value ?? oneDragon.value.advanced_strategies,
     rows.value.map(row => row.advancedStrategy)
   )
 )
@@ -316,9 +317,18 @@ function advancedName(raw: unknown): string {
 
 function openAdvancedStrategy(at: number) {
   if (disabled.value || modalOpen.value) return
-  inlineEdit.value = null
-  advancedTargetIndex.value = at
-  advancedModalOpen.value = true
+  void runOperation(async () => {
+    const result = await editor.get<{ data: { strategies: AdvancedStrategy[] } }>(
+      'advanced-strategies/prepared'
+    )
+    preparedAdvancedStrategies.value = normalizeAdvancedStrategies(
+      result.data.strategies,
+      rows.value.map(row => row.advancedStrategy)
+    )
+    inlineEdit.value = null
+    advancedTargetIndex.value = at
+    advancedModalOpen.value = true
+  })
 }
 
 /**
@@ -342,6 +352,7 @@ async function saveAdvancedStrategies(payload: AdvancedStrategySavePayload) {
         teams: JSON.stringify(nextTeams),
         default_advanced_strategy: DEFAULT_ADVANCED_STRATEGY_NAME,
       })
+      preparedAdvancedStrategies.value = null
       advancedModalOpen.value = false
     })
   } finally {

@@ -443,3 +443,30 @@ test('从命名策略提取当前任务设置时仅带出适用且显式设置�
     kazuhaPickupEnabled: false,
   })
 })
+
+test('schema=2 preserves inherited model metadata and leyline private values', () => {
+  const stored = [
+    {
+      name: DEFAULT_ADVANCED_STRATEGY_NAME,
+      schema: 2,
+      settings: { general: { lockLostWaitTime: 0.4 }, leyline: { burstEnabled: true } },
+      leylineBase: { burstEnabled: false, swimmingEnabled: true },
+    },
+    {
+      name: 'delta',
+      schema: 2,
+      settings: {
+        general: { enableCombatTargeting: true },
+        leyline: { burstEnabled: false },
+      },
+    },
+  ]
+  const normalized = normalizeAdvancedStrategies(stored)
+  assert.equal(normalized[0].schema, 2)
+  assert.deepEqual(normalized[0].leylineBase, stored[0].leylineBase)
+  assert.equal(normalized[0].settings.leyline?.burstEnabled, true)
+  assert.equal(normalized[1].schema, 2)
+  assert.deepEqual(normalized[1].settings.general, { enableCombatTargeting: true })
+  assert.equal(normalized[1].settings.leyline?.burstEnabled, false)
+  assert.equal('burstEnabled' in (normalized[1].settings.general ?? {}), false)
+})
