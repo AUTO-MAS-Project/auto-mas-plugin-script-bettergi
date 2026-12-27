@@ -2189,6 +2189,8 @@ def write_user_one_dragon(
     materialize_custom_groups: bool = True,
     *,
     owner: str | None = None,
+    seed_config: dict[str, Any] | None = None,
+    persist_owner: bool = True,
 ) -> tuple[list[Path], list[dict[str, Any]]]:
     """把组开关与队伍/策略设置应用到一条龙配置，写入 BGI 运行时槽位并缓存 owner 副本。
 
@@ -2226,7 +2228,9 @@ def write_user_one_dragon(
     config_name = _MAS_ONE_DRAGON_SLOT_NAME
     user_path = per_owner_one_dragon_path(script_id, owner, config_name)
 
-    config = read_file(user_path)
+    # 三流程 FlowRunner 使用只读种子与独立运行回执，不读取/改写可被 BGI
+    # 上一次运行裁剪的 owner 缓存；旧调用方缺省行为保持不变。
+    config = copy.deepcopy(seed_config) if isinstance(seed_config, dict) else read_file(user_path)
     if not config or not isinstance(config, dict):
         # 缓存缺失/为空：以纯内置模板开始（不回退 BGI 实配，实配不是权威源）
         config = load_seed_template()
@@ -2254,7 +2258,8 @@ def write_user_one_dragon(
     account_config = dict(slot_config)
     if disabled:
         account_config["MasDisabledExecutionGroups"] = disabled
-    write_file(user_path, account_config)
+    if persist_owner:
+        write_file(user_path, account_config)
     # 顶部快捷覆盖只作用于运行时槽位：非空才写，留空则槽位维持副本（BetterGI 现有）值
     if daily_reward_party_name:
         slot_config["DailyRewardPartyName"] = daily_reward_party_name
