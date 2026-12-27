@@ -44,6 +44,71 @@ export type AdvancedStrategySettings = Partial<
 export type AdvancedStrategy = {
   name: string
   settings: AdvancedStrategySettings
+  /** schema=2：默认项是原生快照，自定义项相对默认项增量继承。 */
+  schema?: number
+  /** 地脉花从原生 fightConfig 复制的基线，不覆盖用户显式 leyline 项。 */
+  leylineBase?: Record<string, Value>
+  /** 用户真正填写过的增量；与默认快照/迁移抵消项分开，供自由组消费。 */
+  authored?: AdvancedStrategySettings
+}
+
+/**
+ * 复制一个高级策略为新的独立策略。
+ *
+ * 默认策略的 settings.general 是完整原生快照。直接把它复制成自定义项的显式
+ * general，会把完整基线（包括原生 global 与地脉花不同的字段）压到地脉花上。
+ * schema=2 复制默认项时补全自己已生效的 leyline 增量，使副本在所有作用域与
+ * 原件等价；普通自定义项本来就是增量，直接深拷即可。
+ */
+export function duplicateAdvancedStrategy(
+  source: AdvancedStrategy,
+  name: string
+): AdvancedStrategy {
+  const settings = JSON.parse(JSON.stringify(source.settings)) as AdvancedStrategySettings
+  if (source.name === DEFAULT_ADVANCED_STRATEGY_NAME && source.schema === 2) {
+    settings.leyline = {
+      ...(source.leylineBase ?? {}),
+      ...(settings.leyline ?? {}),
+    }
+  }
+  return {
+    name,
+    settings,
+    schema: 2,
+    ...(source.authored
+      ? { authored: JSON.parse(JSON.stringify(source.authored)) as AdvancedStrategySettings }
+      : {}),
+  }
+}
+
+/** 记录用户真正填写过的覆盖；即使值恰好等于原生默认值也必须保留作者归因。 */
+export function recordAuthoredOverride(
+  strategy: AdvancedStrategy,
+  scope: AdvancedStrategyScope,
+  key: string,
+  value: Value
+): void {
+  strategy.authored = {
+    ...(strategy.authored ?? {}),
+    [scope]: {
+      ...(strategy.authored?.[scope] ?? {}),
+      [key]: value,
+    },
+  }
+}
+
+/** 用户清除某字段时只移除该字段的作者归因，不改变其他显式覆盖。 */
+export function clearAuthoredOverride(
+  strategy: AdvancedStrategy,
+  scope: AdvancedStrategyScope,
+  key: string
+): void {
+  const authored = strategy.authored?.[scope]
+  if (!authored) return
+  delete authored[key]
+  if (Object.keys(authored).length) return
+  delete strategy.authored?.[scope]
+  if (!Object.keys(strategy.authored ?? {}).length) delete strategy.authored
 }
 
 export type AdvancedSettingField = DragonSettingField & {
@@ -313,7 +378,7 @@ export const ADVANCED_FIELDS_BY_SCOPE = Object.fromEntries(
 
 /** ---- 策略命名、副本与持久化规范化 ---- */
 
-function sanitizeSettings(raw: unknown): AdvancedStrategySettings {
+function sanitizeSettings(raw: unknown, schema2 = false): AdvancedStrategySettings {
   if (!isRecord(raw)) return {}
   const general: Record<string, Value> = {}
   const generalAllowed = ADVANCED_FIELDS_BY_SCOPE.general
@@ -337,10 +402,13 @@ function sanitizeSettings(raw: unknown): AdvancedStrategySettings {
       if (!cloned.ok) continue
       // 旧存档把多项共用字段分别存在专属作用域；升级时迁入通用基线（已有通用值不覆盖）。
       const applicable = ADVANCED_GENERAL_APPLICABILITY[key]
-      if (applicable?.includes(scope) && !(key in general)) {
+      if (!schema2 && applicable?.includes(scope) && !(key in general)) {
         general[key] = cloned.value as Value
       }
-      if (allowed.has(key)) clean[key] = cloned.value as Value
+      // schema=2 的地脉花保存自己的原生基线/显式覆盖，即使该键也是通用字段。
+      if (allowed.has(key) || (schema2 && scope === 'leyline' && applicable?.includes(scope))) {
+        clean[key] = cloned.value as Value
+      }
     }
     if (Object.keys(clean).length) specific[scope] = clean
   }
@@ -372,6 +440,9 @@ export function normalizeAdvancedStrategies(
   }
   const entries = Array.isArray(items) ? items : []
   let defaultSettings: AdvancedStrategySettings = {}
+  let defaultSchema: number | undefined
+  let defaultLeylineBase: Record<string, Value> | undefined
+  let defaultAuthored: AdvancedStrategySettings | undefined
   let defaultSeen = false
   const result: AdvancedStrategy[] = []
   const names = new Set<string>()
@@ -382,14 +453,35 @@ export function normalizeAdvancedStrategies(
     if (!name) continue
     if (name === DEFAULT_ADVANCED_STRATEGY_NAME) {
       if (!defaultSeen) {
-        defaultSettings = sanitizeSettings(entry.settings)
+        defaultSchema = Number(entry.schema) === 2 ? 2 : undefined
+        defaultSettings = sanitizeSettings(entry.settings, defaultSchema === 2)
+        if (defaultSchema === 2 && isRecord(entry.authored)) {
+          defaultAuthored = sanitizeSettings(entry.authored, true)
+        }
+        if (defaultSchema === 2 && isRecord(entry.leylineBase)) {
+          const base: Record<string, Value> = {}
+          for (const [key, value] of Object.entries(entry.leylineBase)) {
+            const cloned = cloneJsonValue(value)
+            if (cloned.ok) base[key] = cloned.value as Value
+          }
+          defaultLeylineBase = base
+        }
         defaultSeen = true
       }
       continue
     }
     if (names.has(name)) continue
     names.add(name)
-    result.push({ name, settings: sanitizeSettings(entry.settings) })
+    const schema = Number(entry.schema) === 2 ? 2 : defaultSchema
+    const row: AdvancedStrategy = {
+      name,
+      settings: sanitizeSettings(entry.settings, schema === 2),
+    }
+    if (schema === 2) row.schema = 2
+    if (schema === 2 && isRecord(entry.authored)) {
+      row.authored = sanitizeSettings(entry.authored, true)
+    }
+    result.push(row)
   }
 
   for (const rawName of referencedNames) {
@@ -400,7 +492,13 @@ export function normalizeAdvancedStrategies(
   }
 
   return [
-    { name: DEFAULT_ADVANCED_STRATEGY_NAME, settings: defaultSettings },
+    {
+      name: DEFAULT_ADVANCED_STRATEGY_NAME,
+      settings: defaultSettings,
+      ...(defaultSchema === 2 ? { schema: 2 } : {}),
+      ...(defaultLeylineBase ? { leylineBase: defaultLeylineBase } : {}),
+      ...(defaultAuthored ? { authored: defaultAuthored } : {}),
+    },
     ...result,
   ]
 }

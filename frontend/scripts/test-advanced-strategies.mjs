@@ -11,9 +11,12 @@ import {
   ADVANCED_UNIVERSAL_KEYS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
   advancedStrategyTaskSettings,
+  clearAuthoredOverride,
+  duplicateAdvancedStrategy,
   effectiveAdvancedStrategyName,
   nextAdvancedStrategyCopyName,
   normalizeAdvancedStrategies,
+  recordAuthoredOverride,
   validateAdvancedStrategyName,
 } from '../src/shared/advancedStrategies.ts'
 
@@ -442,4 +445,76 @@ test('从命名策略提取当前任务设置时仅带出适用且显式设置�
     pickDropsAfterFightEnabled: true,
     kazuhaPickupEnabled: false,
   })
+})
+
+test('schema=2 preserves inherited model metadata and leyline private values', () => {
+  const stored = [
+    {
+      name: DEFAULT_ADVANCED_STRATEGY_NAME,
+      schema: 2,
+      settings: { general: { lockLostWaitTime: 0.4 }, leyline: { burstEnabled: true } },
+      leylineBase: { burstEnabled: false, swimmingEnabled: true },
+      authored: { general: { burstEnabled: false } },
+    },
+    {
+      name: 'delta',
+      schema: 2,
+      settings: {
+        general: { enableCombatTargeting: true },
+        leyline: { burstEnabled: false },
+      },
+      authored: { general: { enableCombatTargeting: true } },
+    },
+  ]
+  const normalized = normalizeAdvancedStrategies(stored)
+  assert.equal(normalized[0].schema, 2)
+  assert.deepEqual(normalized[0].leylineBase, stored[0].leylineBase)
+  assert.deepEqual(normalized[0].authored, { general: { burstEnabled: false } })
+  assert.equal(normalized[0].settings.leyline?.burstEnabled, true)
+  assert.equal(normalized[1].schema, 2)
+  assert.deepEqual(normalized[1].authored, { general: { enableCombatTargeting: true } })
+  assert.deepEqual(normalized[1].settings.general, { enableCombatTargeting: true })
+  assert.equal(normalized[1].settings.leyline?.burstEnabled, false)
+  assert.equal('burstEnabled' in (normalized[1].settings.general ?? {}), false)
+})
+
+test('copying schema=2 default keeps the effective leylline values instead of leaking global baseline', () => {
+  const source = {
+    name: DEFAULT_ADVANCED_STRATEGY_NAME,
+    schema: 2,
+    settings: {
+      general: { burstEnabled: false, lockLostWaitTime: 0.5 },
+      leyline: { burstEnabled: true },
+    },
+    leylineBase: { burstEnabled: true, swimmingEnabled: true },
+  }
+  const copied = duplicateAdvancedStrategy(source, '副本')
+  assert.equal(copied.name, '副本')
+  assert.equal(copied.schema, 2)
+  assert.equal(copied.settings.leyline?.burstEnabled, true)
+  // 通用完整快照保留用于自定义组/任务继承，但副本有等价的地脉花显式值。
+  assert.equal(copied.settings.general?.burstEnabled, false)
+  assert.equal(copied.settings.leyline?.swimmingEnabled, true)
+  // 播种/补齐的完整 settings 不是作者增量；只有用户真正写过的才进入 authored。
+  assert.equal(copied.authored, undefined)
+
+  source.authored = { general: { burstEnabled: false } }
+  const explicitCopy = duplicateAdvancedStrategy(source, 'explicit-copy')
+  assert.deepEqual(explicitCopy.authored, { general: { burstEnabled: false } })
+  assert.notEqual(explicitCopy.authored, source.authored)
+})
+
+test('authored provenance records explicit values equal to native defaults and clears only that field', () => {
+  const strategy = { name: 'default', schema: 2, settings: { general: { burstEnabled: false } } }
+  recordAuthoredOverride(strategy, 'general', 'burstEnabled', false)
+  assert.deepEqual(strategy.authored, { general: { burstEnabled: false } })
+  recordAuthoredOverride(strategy, 'custom', 'timeout', 90)
+  assert.deepEqual(strategy.authored, {
+    general: { burstEnabled: false },
+    custom: { timeout: 90 },
+  })
+  clearAuthoredOverride(strategy, 'general', 'burstEnabled')
+  assert.deepEqual(strategy.authored, { custom: { timeout: 90 } })
+  clearAuthoredOverride(strategy, 'custom', 'timeout')
+  assert.equal(strategy.authored, undefined)
 })

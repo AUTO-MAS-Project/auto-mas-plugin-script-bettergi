@@ -491,18 +491,64 @@ def read_autofight_defaults(script_id: str, user_id: str) -> dict:
     return autofight.normalize_shared_defaults(raw, strict=False)
 
 
+def prepare_advanced_strategies(script_id: str, user_id: str) -> dict[str, Any]:
+    """编辑高级策略前，把旧存档迁移为完整默认基线模型（只返回，不落盘）。
+
+    新建账号的旧空策略会在这里首次读取原生 ``autoFightConfig`` 与地脉花
+    ``fightConfig``；用户点保存后前端才把 schema=2 的基线写回任务字段。
+    """
+
+    from bettergi_adapter.tools import autofight, fight_profiles
+
+    script_config = _bettergi_script_config(script_id)
+    _bettergi_user_id(script_config, user_id)
+    root = _bettergi_root(script_config)
+    fields = _task_group(script_config, user_id)
+    strategies = fight_profiles.prepare_for_editor(
+        root,
+        getattr(fields, "advanced_strategies", "[]"),
+        getattr(fields, "auto_fight_defaults", "{}"),
+    )
+    defaults = autofight.normalize_shared_defaults(
+        getattr(fields, "auto_fight_defaults", "{}"), strict=False
+    )
+    return {
+        "strategies": strategies,
+        "schema": fight_profiles.SCHEMA_VERSION,
+        "source": "native",
+        "defaults": defaults,
+    }
+
+
 async def save_autofight_defaults(script_id: str, user_id: str, settings: dict) -> dict:
     """校验并保存共享 AutoFight 高级默认值；不直接写 BGI 原生配置。"""
 
-    from bettergi_adapter.tools import autofight
+    from bettergi_adapter.tools import autofight, fight_profiles
 
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     normalized = autofight.normalize_shared_defaults(settings, strict=True)
+    fields = _task_group(script_config, user_id)
+    raw_strategies = getattr(fields, "advanced_strategies", "[]")
+    extra: dict[str, Any] = {}
+    if fight_profiles.is_v2(raw_strategies):
+        # schema=2 的共享默认是默认高级策略快照的一部分，不再是运行时独立
+        # 全局层。保存共享默认时，只同步“仍等于旧共享值”的字段；用户手改过
+        # 的默认策略值不覆盖。清晰保留的是显式修改，其余跟随共享开关。
+        root = _bettergi_root(script_config)
+        old = autofight.normalize_shared_defaults(
+            getattr(fields, "auto_fight_defaults", "{}"), strict=False
+        )
+        stored = fight_profiles.sync_shared_defaults(
+            root, raw_strategies, old, normalized
+        )
+        if stored is not None:
+            extra["advanced_strategies"] = fight_profiles.serialize_for_storage(stored)
     await _commit_task_fields(
         script_config,
         user_id,
         auto_fight_defaults=autofight.dump_shared_defaults(normalized),
+        **extra,
     )
     return normalized
 

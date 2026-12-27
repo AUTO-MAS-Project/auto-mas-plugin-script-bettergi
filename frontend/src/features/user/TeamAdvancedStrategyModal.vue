@@ -13,16 +13,18 @@ import {
   ADVANCED_SCOPE_SHORT_LABELS,
   ADVANCED_STRATEGY_TABS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
+  duplicateAdvancedStrategy,
   effectiveAdvancedStrategyName,
   advancedStrategyLabel,
   nextAdvancedStrategyCopyName,
   normalizeAdvancedStrategies,
+  recordAuthoredOverride,
+  clearAuthoredOverride,
   validateAdvancedStrategyName,
   type AdvancedStrategy,
   type AdvancedStrategyNameError,
   type AdvancedStrategySavePayload,
   type AdvancedStrategyScope,
-  type AdvancedStrategySettings,
 } from '../../shared/advancedStrategies'
 import { usePopupContainer } from '../../shared/popup'
 import AdvancedStrategyField from './AdvancedStrategyField.vue'
@@ -147,6 +149,9 @@ function setSetting(scope: AdvancedStrategyScope, key: string, value: Value) {
     ...(selectedStrategy.value.settings[scope] ?? {}),
     [key]: value,
   }
+  // 单独记录作者真正填写过的字段，不能从完整 settings 反推：默认值/迁移抵消
+  // 项与用户显式把字段设成同值在 settings 中看起来完全一样。
+  recordAuthoredOverride(selectedStrategy.value, scope, key, value)
 }
 
 function clearSetting(scope: AdvancedStrategyScope, key: string) {
@@ -155,6 +160,7 @@ function clearSetting(scope: AdvancedStrategyScope, key: string) {
   if (!values) return
   delete values[key]
   if (!Object.keys(values).length) delete selectedStrategy.value.settings[scope]
+  clearAuthoredOverride(selectedStrategy.value, scope, key)
 }
 
 function openCreateNameDialog() {
@@ -215,7 +221,7 @@ function submitName() {
     return
   }
   if (nameMode.value === 'create') {
-    draftStrategies.value.push({ name: nextName, settings: {} })
+    draftStrategies.value.push({ name: nextName, settings: {}, schema: 2, authored: {} })
     selectedName.value = nextName
     activeTab.value = 'general'
   } else {
@@ -241,10 +247,7 @@ function duplicateStrategy(sourceName: string) {
   if (sourceIndex < 0) return
   const source = draftStrategies.value[sourceIndex]
   const name = nextAdvancedStrategyCopyName(source.name, draftStrategies.value)
-  const copy: AdvancedStrategy = {
-    name,
-    settings: JSON.parse(JSON.stringify(source.settings)) as AdvancedStrategySettings,
-  }
+  const copy = duplicateAdvancedStrategy(source, name)
   draftStrategies.value.splice(sourceIndex + 1, 0, copy)
   selectedName.value = name
 }

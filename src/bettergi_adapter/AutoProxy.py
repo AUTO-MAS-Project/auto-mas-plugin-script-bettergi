@@ -647,13 +647,31 @@ class AutoProxyTask(AutoProxyWorker):
             else []
         )
         # 队伍配置的命名高级战斗策略：真实 AutoFight 字段按五项战斗高级作用域保存。
-        self.advanced_strategies = (
-            autofight.parse_advanced_strategies(
-                getattr(self.od_fields, "advanced_strategies", "[]")
+        from .tools import fight_profiles
+
+        _raw_advanced = getattr(self.od_fields, "advanced_strategies", "[]")
+        _explicit_advanced = (
+            (
+                fight_profiles.parse_explicit_strategies(_raw_advanced)
+                if fight_profiles.is_v2(_raw_advanced)
+                else autofight.parse_advanced_strategies(_raw_advanced)
             )
             if self.use_mas_config
             else []
         )
+        # 三流程 v2：默认高级策略是创建时从原生读取的完整快照，自定义策略是在它
+        # 之上的增量。运行时先求完整有效配置，之后才可能发现“A 覆盖、B 继承”的
+        # 差异；不能继续拿各自声明的少量叶子直接合并全局。
+        self._advanced_inheritance_v2 = bool(self._flow_v2 and self.use_mas_config)
+        self.advanced_strategies_explicit = _explicit_advanced
+        if self._advanced_inheritance_v2:
+            self.advanced_strategies = fight_profiles.resolve_strategies(
+                self.script_root_path,
+                _raw_advanced,
+                getattr(self.od_fields, "auto_fight_defaults", "{}"),
+            )
+        else:
+            self.advanced_strategies = _explicit_advanced
         # 战斗步骤 uid → 生效高级策略名；执行层物化时按 (策略, 任务作用域) 分批。
         self.advanced_step_profiles: dict[str, str] = {}
         # 可视化队列（有序条目，含重复实例）：决定运行时 TaskOrder 重建顺序；
@@ -1488,7 +1506,9 @@ class AutoProxyTask(AutoProxyWorker):
                 party = str(pathing.get("partyName") or "").strip()
             profile_name = self._advanced_profile_for_team(party, matched=bool(party))
             strategy = autofight.find_advanced_strategy(
-                getattr(self, "advanced_strategies", []), profile_name
+                getattr(self, "advanced_strategies_explicit", [])
+                or getattr(self, "advanced_strategies", []),
+                profile_name,
             )
             updated = autofight.apply_advanced_strategy_to_group(config, strategy)
             if updated is not config:
@@ -1539,6 +1559,10 @@ class AutoProxyTask(AutoProxyWorker):
         return str(profiles[index]) if index < len(profiles) else ""
 
     def _shared_autofight_settings_enabled(self) -> bool:
+        if getattr(self, "_advanced_inheritance_v2", False):
+            # 新模型在创建/迁移默认高级策略时已经把共享默认值折入完整基线，
+            # 运行时不能再以全局层叠加一次：否则会盖过实例自己的增量。
+            return False
         if not self.use_mas_config:
             return False
         defaults = autofight.normalize_shared_defaults(
@@ -1822,7 +1846,13 @@ class AutoProxyTask(AutoProxyWorker):
             uid = str(step.get("uid") or "").strip()
             profile = str(profiles.get(uid, autofight.ADVANCED_STRATEGY_DEFAULT_NAME))
             strategy = autofight.find_advanced_strategy(strategies, profile)
-            leaves = autofight.advanced_strategy_global_leaves(strategy, scope)
+            leaves = autofight.advanced_strategy_global_leaves(
+                strategy,
+                scope,
+                private_leyline_only=bool(
+                    getattr(self, "_advanced_inheritance_v2", False)
+                ),
+            )
             if not leaves:
                 continue
             pair = (profile, scope)
@@ -1937,6 +1967,9 @@ class AutoProxyTask(AutoProxyWorker):
                         strategy,
                         scope,
                         origin=self._reseed_global_config,
+                        private_leyline_only=bool(
+                            getattr(self, "_advanced_inheritance_v2", False)
+                        ),
                     )
                     if touched:
                         logger.info(
