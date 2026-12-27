@@ -1047,9 +1047,7 @@ async def save_shared_fields(
     return config_source.shared_field_payload(script_config.shared)
 
 
-def _flow_owner_fields(
-    script_config: RuntimeBetterGIConfig, user: BetterGIUserConfig
-):
+def _flow_owner_fields(script_config: RuntimeBetterGIConfig, user: BetterGIUserConfig):
     """返回 (可写任务字段对象, 待迁移 payload)。"""
 
     from .tools import config_source
@@ -1106,8 +1104,7 @@ def _ensure_flow_plan_steps(plan_json: str, flows: dict[str, Any]) -> str:
     parsed = parse_one_dragon_plan(steps)
     parsed_by_uid = {str(s.get("uid")): s for s in parsed}
     referenced_activity = {
-        kind: task["stepUid"]
-        for kind, task in flows["activity"]["tasks"].items()
+        kind: task["stepUid"] for kind, task in flows["activity"]["tasks"].items()
     }
     for kind in flow_model.ACTIVITY_ORDER:
         uid = referenced_activity[kind]
@@ -1138,8 +1135,16 @@ def _ensure_flow_plan_steps(plan_json: str, flows: dict[str, Any]) -> str:
         if step is None:
             # 旧队列左栏的“添加/复制”允许新增体力实例；为它补一份独立 Plan 步骤，
             # 之后右侧 GroupSettings 即可按 uid → 实例名读写这份独立配置。
-            used_names = {str(entry.get("name") or "") for entry in steps if isinstance(entry, dict)}
-            instance = item["type"] if item["type"] not in used_names else f"{item['type']}-{uid}"
+            used_names = {
+                str(entry.get("name") or "")
+                for entry in steps
+                if isinstance(entry, dict)
+            }
+            instance = (
+                item["type"]
+                if item["type"] not in used_names
+                else f"{item['type']}-{uid}"
+            )
             new_step = {
                 "uid": uid,
                 "kind": "builtin",
@@ -1160,9 +1165,7 @@ def _ensure_flow_plan_steps(plan_json: str, flows: dict[str, Any]) -> str:
     return json.dumps(raw, ensure_ascii=False)
 
 
-async def save_flows(
-    script_id: str, user_id: str, incoming: Any
-) -> dict[str, Any]:
+async def save_flows(script_id: str, user_id: str, incoming: Any) -> dict[str, Any]:
     """校验并保存三流程配置（shared 写共享段，independent 写账号段）。
 
     保存时如果旧队列尚未迁移，先把旧配置转换为 v2 并补全 Plan 默认实例；不会
@@ -1179,11 +1182,7 @@ async def save_flows(
         raise ValueError("原生直通模式不使用三流程配置")
     fields, migration = _flow_owner_fields(script_config, user)
     validated = flow_model.validate_flows(incoming)
-    base_plan = (
-        migration["plan"]
-        if migration is not None
-        else str(fields.plan or "")
-    )
+    base_plan = migration["plan"] if migration is not None else str(fields.plan or "")
     plan_json = _ensure_flow_plan_steps(base_plan, validated)
     payload = {
         "flow_version": flow_model.FLOW_SCHEMA_VERSION,

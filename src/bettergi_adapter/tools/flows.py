@@ -105,6 +105,7 @@ ACTIVITY_FIXED_NATIVE_SETTINGS: dict[str, dict[str, Any]] = {
     },
 }
 
+
 def enforce_activity_fixed_settings(
     settings: Mapping[str, Any] | None, kind: str
 ) -> dict[str, Any]:
@@ -113,6 +114,7 @@ def enforce_activity_fixed_settings(
     clean = deepcopy(dict(settings or {}))
     clean.update(deepcopy(ACTIVITY_FIXED_PLAN_SETTINGS.get(kind, {})))
     return clean
+
 
 # 自由流程禁止的默认组与运行期内部资产。自由流程只允许用户自己的非内置内容。
 RUNTIME_GROUP_NAMES = frozenset(
@@ -217,7 +219,11 @@ def _legacy_rows(
     if_use_custom_groups: bool,
 ) -> list[dict[str, Any]]:
     raw_queue = _parse_json(queue_raw)
-    rows = [dict(x) for x in raw_queue if isinstance(x, dict)] if isinstance(raw_queue, list) else []
+    rows = (
+        [dict(x) for x in raw_queue if isinstance(x, dict)]
+        if isinstance(raw_queue, list)
+        else []
+    )
     selected = {str(x) for x in (groups or [])}
     if not rows:
         # 旧运行时 queue 为空时沿用原生 TaskOrder；模板/前端的八项顺序如下。
@@ -403,7 +409,9 @@ def migrate_legacy_task_fields(
     raw_steps = steps
     for kind in ACTIVITY_ORDER:
         uid = activity_step_uid(kind)
-        if not any(str(s.get("uid") or "") == uid for s in raw_steps if isinstance(s, dict)):
+        if not any(
+            str(s.get("uid") or "") == uid for s in raw_steps if isinstance(s, dict)
+        ):
             raw_steps.append(
                 {
                     "uid": uid,
@@ -488,7 +496,10 @@ def validate_flows(raw: Any) -> dict[str, Any]:
         uid = str(task.get("stepUid") or "").strip()
         if uid != activity_step_uid(kind):
             raise ValueError(f"活动任务 {kind} 的实例 uid 无效")
-        clean_tasks[kind] = {"enabled": _bool(task.get("enabled"), False), "stepUid": uid}
+        clean_tasks[kind] = {
+            "enabled": _bool(task.get("enabled"), False),
+            "stepUid": uid,
+        }
     for kind in tasks:
         if kind not in ACTIVITY_ORDER:
             raise ValueError(f"未支持的活动类型：{kind}")
@@ -685,14 +696,24 @@ def effective_activity_window(
         return None
     if kind != ACTIVITY_STYGIAN:
         return (start_dt, end_dt) if kind in ACTIVITY_ORDER else None
-    explicit_start, explicit_end = _parse_time(outbreak_start), _parse_time(outbreak_end)
+    explicit_start, explicit_end = (
+        _parse_time(outbreak_start),
+        _parse_time(outbreak_end),
+    )
     if explicit_start is not None and explicit_end is not None:
-        if explicit_end <= explicit_start or explicit_start < start_dt - timedelta(hours=1):
+        if explicit_end <= explicit_start or explicit_start < start_dt - timedelta(
+            hours=1
+        ):
             return None
         return explicit_start, min(explicit_end, end_dt)
     if explicit_start is not None or explicit_end is not None:
         return None
-    if (start_dt.hour, start_dt.minute, start_dt.second, start_dt.microsecond) != (10, 0, 0, 0):
+    if (start_dt.hour, start_dt.minute, start_dt.second, start_dt.microsecond) != (
+        10,
+        0,
+        0,
+        0,
+    ):
         return None
     # 开启日 D 的 10:00 → D+10 日的 04:00（公告显示 D+10 03:59 结束）。
     derived_end = datetime.combine(
@@ -760,13 +781,16 @@ def decide_activity(
             kind,
             entry.get("start") or entry.get("startTime"),
             entry.get("end") or entry.get("endTime"),
-            outbreak_start=entry.get("outbreakStart")
-            or entry.get("outbreak_start"),
+            outbreak_start=entry.get("outbreakStart") or entry.get("outbreak_start"),
             outbreak_end=entry.get("outbreakEnd") or entry.get("outbreak_end"),
         )
         if window is None:
             diagnostics.append(
-                {"kind": kind, "name": str(entry.get("name") or ""), "status": _WINDOW_DRIFT}
+                {
+                    "kind": kind,
+                    "name": str(entry.get("name") or ""),
+                    "status": _WINDOW_DRIFT,
+                }
             )
             continue
         start_dt, end_dt = window
@@ -778,11 +802,20 @@ def decide_activity(
                 "name": str(entry.get("name") or ""),
                 "effectiveStart": start_dt.isoformat(),
                 "effectiveEnd": end_dt.isoformat(),
-                "status": "active" if start_dt <= now_dt < end_dt else ("upcoming" if now_dt < start_dt else "ended"),
+                "status": "active"
+                if start_dt <= now_dt < end_dt
+                else ("upcoming" if now_dt < start_dt else "ended"),
             }
         )
     if not active:
-        reason = "calendar_window_unknown" if any(d["status"] == _WINDOW_DRIFT for d in diagnostics) and not any(d["status"] in ("upcoming", "ended", "active") for d in diagnostics) else "no_active_activity"
+        reason = (
+            "calendar_window_unknown"
+            if any(d["status"] == _WINDOW_DRIFT for d in diagnostics)
+            and not any(
+                d["status"] in ("upcoming", "ended", "active") for d in diagnostics
+            )
+            else "no_active_activity"
+        )
         return {"action": "skip", "reason": reason, "diagnostics": diagnostics}
     if len(active) > 1:
         return {
@@ -794,10 +827,20 @@ def decide_activity(
     kind = next(iter(active))
     task = (activity.get("tasks") or {}).get(kind) or {}
     if not _bool(task.get("enabled"), False):
-        return {"action": "skip", "reason": "task_disabled", "activityKind": kind, "diagnostics": diagnostics}
+        return {
+            "action": "skip",
+            "reason": "task_disabled",
+            "activityKind": kind,
+            "diagnostics": diagnostics,
+        }
     uid = str(task.get("stepUid") or "").strip()
     if not uid:
-        return {"action": "skip", "reason": "not_configured", "activityKind": kind, "diagnostics": diagnostics}
+        return {
+            "action": "skip",
+            "reason": "not_configured",
+            "activityKind": kind,
+            "diagnostics": diagnostics,
+        }
     return {
         "action": "run",
         "activityKind": kind,
@@ -861,7 +904,9 @@ def build_run_plan(
         if daily_steps
         else {
             "action": "skip",
-            "reason": "flow_disabled" if not cfg["daily"]["enabled"] else "no_runnable_steps",
+            "reason": "flow_disabled"
+            if not cfg["daily"]["enabled"]
+            else "no_runnable_steps",
         }
     )
     free_items = plan_free(cfg)
@@ -870,7 +915,9 @@ def build_run_plan(
         if free_items
         else {
             "action": "skip",
-            "reason": "flow_disabled" if not cfg["free"]["enabled"] else "no_runnable_items",
+            "reason": "flow_disabled"
+            if not cfg["free"]["enabled"]
+            else "no_runnable_items",
         }
     )
     return {
@@ -1010,7 +1057,9 @@ async def execute_flow_plan(
             result = await runner(entry)
         except asyncio.CancelledError:
             results.append(
-                make_flow_result(flow, "cancelled", reasons=["cancelled"], resource_possible=True)
+                make_flow_result(
+                    flow, "cancelled", reasons=["cancelled"], resource_possible=True
+                )
             )
             stopped = "cancelled"
             continue

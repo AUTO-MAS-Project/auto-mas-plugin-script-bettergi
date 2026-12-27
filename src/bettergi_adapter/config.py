@@ -254,8 +254,8 @@ class ShareableTaskFields(ConfigGroup):
         legacy(group="Shared", name="UseExecutionLayer"),
     ] = Field(
         default_factory=lambda: True,
-            description="是否启用「直连执行层」：战斗 4 项由 MAS 自编排 Plan 驱动（按需求恒开，预留开关）。",
-        )
+        description="是否启用「直连执行层」：战斗 4 项由 MAS 自编排 Plan 驱动（按需求恒开，预留开关）。",
+    )
 
     flow_version: Annotated[
         int,

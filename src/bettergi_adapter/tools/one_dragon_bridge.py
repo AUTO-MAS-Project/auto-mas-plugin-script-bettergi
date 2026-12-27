@@ -286,9 +286,7 @@ def build_execution_segments(
     return segments
 
 
-def execution_group_paths(
-    root_path: Path, user_id: str, count: int
-) -> list[Path]:
+def execution_group_paths(root_path: Path, user_id: str, count: int) -> list[Path]:
     """返回 ``write_execution_groups`` 将为本次段数写入的路径（不触碰磁盘）。
 
     三流程运行器需要在写入前快照这些确定性路径，才能在结束后精确恢复/清理。

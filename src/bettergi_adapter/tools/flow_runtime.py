@@ -86,7 +86,10 @@ class FlowLedger:
 
     def __init__(self, path: Path | str):
         self.path = Path(path)
-        self._data: dict[str, Any] = {"version": LEDGER_VERSION, "activity_completions": {}}
+        self._data: dict[str, Any] = {
+            "version": LEDGER_VERSION,
+            "activity_completions": {},
+        }
         self._load()
 
     def _load(self) -> None:
@@ -135,7 +138,10 @@ class FlowLedger:
 
     def is_activity_done(self, kind: str, occurrence: str, now: datetime) -> bool:
         self._prune(now)
-        return self.activity_key(kind, occurrence, now) in self._data["activity_completions"]
+        return (
+            self.activity_key(kind, occurrence, now)
+            in self._data["activity_completions"]
+        )
 
     def mark_activity_done(
         self,
@@ -167,8 +173,12 @@ class FlowLedger:
 
 def format_flow_result(result: Mapping[str, Any]) -> str:
     flow = str(result.get("flow") or "")
-    label = {"activity": "活动流程", "daily": "日常流程", "free": "自由流程"}.get(flow, flow)
-    status = STATUS_LABELS.get(str(result.get("status") or ""), str(result.get("status") or ""))
+    label = {"activity": "活动流程", "daily": "日常流程", "free": "自由流程"}.get(
+        flow, flow
+    )
+    status = STATUS_LABELS.get(
+        str(result.get("status") or ""), str(result.get("status") or "")
+    )
     launches = int(result.get("launches") or 0)
     details = [
         REASON_LABELS.get(str(reason), str(reason))
@@ -252,11 +262,7 @@ def record_completed_activity(
     if not kind or not occurrence:
         return False
     activity_result = next(
-        (
-            r
-            for r in results
-            if isinstance(r, Mapping) and r.get("flow") == "activity"
-        ),
+        (r for r in results if isinstance(r, Mapping) and r.get("flow") == "activity"),
         None,
     )
     if not activity_result or activity_result.get("status") != "completed":

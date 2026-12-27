@@ -56,11 +56,15 @@ def test_migration_default_has_four_stamina_in_fixed_order_and_new_defaults():
     ids = {s["uid"] for s in plan["steps"]}
     assert all(x["uid"] in ids for x in daily["staminaOrder"])
     assert set(flows.activity_step_uid(k) for k in flows.ACTIVITY_ORDER) <= ids
-    activity_plan = {
-        s["name"]: s["settings"] for s in plan["steps"] if s["uid"] in ids
-    }
-    assert activity_plan["自动地脉花-活动-地脉移涌"] == flows.ACTIVITY_FIXED_PLAN_SETTINGS[flows.ACTIVITY_LEGEND]
-    assert activity_plan["自动秘境-活动-盛材移涌"] == flows.ACTIVITY_FIXED_PLAN_SETTINGS[flows.ACTIVITY_MATERIAL]
+    activity_plan = {s["name"]: s["settings"] for s in plan["steps"] if s["uid"] in ids}
+    assert (
+        activity_plan["自动地脉花-活动-地脉移涌"]
+        == flows.ACTIVITY_FIXED_PLAN_SETTINGS[flows.ACTIVITY_LEGEND]
+    )
+    assert (
+        activity_plan["自动秘境-活动-盛材移涌"]
+        == flows.ACTIVITY_FIXED_PLAN_SETTINGS[flows.ACTIVITY_MATERIAL]
+    )
     # 确定性幂等：再次迁移同一个内存配置不改变结果
     again, plan_again = flows.migrate_legacy_task_fields(**legacy)
     assert again == migrated and plan_again == plan_json
@@ -81,16 +85,47 @@ def test_migration_preserves_plan_instance_settings_and_separates_free_order():
     plan = {
         "version": 1,
         "steps": [
-            {"uid": "p-domain", "kind": "builtin", "name": "自动秘境", "enabled": True, "settings": {"domainName": "A"}},
-            {"uid": "p-domain2", "kind": "builtin", "name": "自动秘境-13", "enabled": False, "settings": {"domainName": "B"}},
-            {"uid": "p-ley", "kind": "builtin", "name": "自动地脉花", "enabled": True, "settings": {"country": "蒙德"}},
-            {"uid": "p-orphan", "kind": "builtin", "name": "自动首领讨伐", "enabled": True, "settings": {"bossName": "X"}},
+            {
+                "uid": "p-domain",
+                "kind": "builtin",
+                "name": "自动秘境",
+                "enabled": True,
+                "settings": {"domainName": "A"},
+            },
+            {
+                "uid": "p-domain2",
+                "kind": "builtin",
+                "name": "自动秘境-13",
+                "enabled": False,
+                "settings": {"domainName": "B"},
+            },
+            {
+                "uid": "p-ley",
+                "kind": "builtin",
+                "name": "自动地脉花",
+                "enabled": True,
+                "settings": {"country": "蒙德"},
+            },
+            {
+                "uid": "p-orphan",
+                "kind": "builtin",
+                "name": "自动首领讨伐",
+                "enabled": True,
+                "settings": {"bossName": "X"},
+            },
         ],
     }
     migrated, plan_json = flows.migrate_legacy_task_fields(
         queue=json.dumps(legacy_rows, ensure_ascii=False),
         plan=json.dumps(plan, ensure_ascii=False),
-        groups=["自动秘境", "合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励", "自动地脉花"],
+        groups=[
+            "自动秘境",
+            "合成树脂",
+            "领取邮件",
+            "领取尘歌壶奖励",
+            "领取每日奖励",
+            "自动地脉花",
+        ],
         custom_groups=json.dumps([{"name": "我的探索", "enabled": True}]),
         if_use_custom_groups=True,
     )
@@ -120,12 +155,26 @@ def test_migrated_default_plan_steps_get_deterministic_names():
     a, pa = flows.migrate_legacy_task_fields(
         queue="[]",
         plan="",
-        groups=["自动秘境", "自动地脉花", "自动首领讨伐", "自动幽境危战", "合成树脂", "领取邮件"],
+        groups=[
+            "自动秘境",
+            "自动地脉花",
+            "自动首领讨伐",
+            "自动幽境危战",
+            "合成树脂",
+            "领取邮件",
+        ],
     )
     b, pb = flows.migrate_legacy_task_fields(
         queue="[]",
         plan="",
-        groups=["自动秘境", "自动地脉花", "自动首领讨伐", "自动幽境危战", "合成树脂", "领取邮件"],
+        groups=[
+            "自动秘境",
+            "自动地脉花",
+            "自动首领讨伐",
+            "自动幽境危战",
+            "合成树脂",
+            "领取邮件",
+        ],
     )
     assert a == b and pa == pb
     assert len({x["uid"] for x in a["daily"]["staminaOrder"]}) == 4
@@ -139,13 +188,20 @@ def test_validate_rejects_default_or_runtime_items_in_free_and_unknown_stamina()
     bad["free"]["items"] = [{"kind": "builtin", "name": "自动秘境", "enabled": True}]
     with pytest.raises(ValueError, match="不能添加默认配置组"):
         flows.validate_flows(bad)
-    for name in ("MASOneDragon", "MAS切换账号", "MAS-123-执行层段1", flows.ACTIVITY_STEP_NAMES[flows.ACTIVITY_STYGIAN]):
+    for name in (
+        "MASOneDragon",
+        "MAS切换账号",
+        "MAS-123-执行层段1",
+        flows.ACTIVITY_STEP_NAMES[flows.ACTIVITY_STYGIAN],
+    ):
         bad = json.loads(json.dumps(base))
         bad["free"]["items"] = [{"kind": "js", "name": name}]
         with pytest.raises(ValueError):
             flows.validate_flows(bad)
     bad = json.loads(json.dumps(base))
-    bad["daily"]["staminaOrder"].append({"uid": "x", "type": "合成树脂", "enabled": True})
+    bad["daily"]["staminaOrder"].append(
+        {"uid": "x", "type": "合成树脂", "enabled": True}
+    )
     with pytest.raises(ValueError, match="只能添加四种战斗"):
         flows.validate_flows(bad)
 
@@ -160,7 +216,10 @@ def test_daily_order_and_pre_craft_sequence():
     ]
     daily["rewards"] = {"daily": True, "mail": True, "serenitea": False}
     steps = flows.plan_daily(flows_cfg)
-    assert [(s["kind"], s.get("type") or s.get("position") or s.get("reward")) for s in steps] == [
+    assert [
+        (s["kind"], s.get("type") or s.get("position") or s.get("reward"))
+        for s in steps
+    ] == [
         ("stamina", "自动秘境"),
         ("stamina", "自动首领讨伐"),
         ("resin", "after_stamina"),
@@ -169,7 +228,10 @@ def test_daily_order_and_pre_craft_sequence():
     ]
     daily["resin"]["beforeStaminaEnabled"] = True
     steps = flows.plan_daily(flows_cfg)
-    assert [(s["kind"], s.get("type") or s.get("position") or s.get("reward")) for s in steps] == [
+    assert [
+        (s["kind"], s.get("type") or s.get("position") or s.get("reward"))
+        for s in steps
+    ] == [
         ("resin", "before_stamina"),
         ("stamina", "自动秘境"),
         ("stamina", "自动首领讨伐"),
@@ -209,7 +271,11 @@ def test_early_v2_resin_flag_is_normalized_to_independent_before_stamina_task():
     normalized = flows.validate_flows(cfg)["daily"]["resin"]
     assert normalized == {"enabled": True, "beforeStaminaEnabled": True}
     # 新字段存在时不再读取旧字段，之后两个任务可以独立关闭/开启。
-    cfg["daily"]["resin"] = {"enabled": True, "beforeStaminaEnabled": False, "craftBeforeStamina": True}
+    cfg["daily"]["resin"] = {
+        "enabled": True,
+        "beforeStaminaEnabled": False,
+        "craftBeforeStamina": True,
+    }
     assert flows.validate_flows(cfg)["daily"]["resin"] == {
         "enabled": True,
         "beforeStaminaEnabled": False,
@@ -247,9 +313,12 @@ def test_stygian_uses_outbreak_not_full_window():
     w = flows.effective_activity_window(flows.ACTIVITY_STYGIAN, start, end)
     assert w == (start, datetime(2027, 1, 2, 4, 0, tzinfo=CST))
     # 只给整体窗口但开启时刻不再符合已核对规则：规则漂移，不推导
-    assert flows.effective_activity_window(
-        flows.ACTIVITY_STYGIAN, start.replace(hour=9), end
-    ) is None
+    assert (
+        flows.effective_activity_window(
+            flows.ACTIVITY_STYGIAN, start.replace(hour=9), end
+        )
+        is None
+    )
     # 显式爆发期优先且不可超出整体
     explicit = flows.effective_activity_window(
         flows.ACTIVITY_STYGIAN,
@@ -264,7 +333,10 @@ def test_stygian_uses_outbreak_not_full_window():
         flows.ACTIVITY_LEGEND,
         "2026-12-07T04:00:00+08:00",
         "2026-12-14T03:59:59+08:00",
-    ) == (datetime(2026, 12, 7, 4, tzinfo=CST), datetime(2026, 12, 14, 3, 59, 59, tzinfo=CST))
+    ) == (
+        datetime(2026, 12, 7, 4, tzinfo=CST),
+        datetime(2026, 12, 14, 3, 59, 59, tzinfo=CST),
+    )
 
 
 def _enable(cfg, kind):
@@ -288,14 +360,33 @@ def test_activity_decision_preconditions_fail_closed():
     # 流程关闭/宿主关闭/过期/不可用均跳过，不抛异常
     cfg_off = json.loads(json.dumps(cfg))
     cfg_off["activity"]["enabled"] = False
-    assert flows.decide_activity(cfg_off, _snapshot(sty), during_outbreak)["reason"] == "flow_disabled"
-    assert flows.decide_activity(cfg, {"enabled": False, "status": "ready", "activities": [sty]}, during_outbreak)["reason"] == "calendar_disabled"
-    assert flows.decide_activity(cfg, None, during_outbreak)["reason"] == "calendar_unavailable"
+    assert (
+        flows.decide_activity(cfg_off, _snapshot(sty), during_outbreak)["reason"]
+        == "flow_disabled"
+    )
+    assert (
+        flows.decide_activity(
+            cfg,
+            {"enabled": False, "status": "ready", "activities": [sty]},
+            during_outbreak,
+        )["reason"]
+        == "calendar_disabled"
+    )
+    assert (
+        flows.decide_activity(cfg, None, during_outbreak)["reason"]
+        == "calendar_unavailable"
+    )
     stale = _snapshot(sty, expires_at="2026-12-26T22:00:00+08:00")
-    assert flows.decide_activity(cfg, stale, during_outbreak)["reason"] == "calendar_unavailable"
+    assert (
+        flows.decide_activity(cfg, stale, during_outbreak)["reason"]
+        == "calendar_unavailable"
+    )
     # 未启用任务/未配置（虽然日历命中）
     default = flows.default_flow_config()
-    assert flows.decide_activity(default, _snapshot(sty), during_outbreak)["reason"] == "task_disabled"
+    assert (
+        flows.decide_activity(default, _snapshot(sty), during_outbreak)["reason"]
+        == "task_disabled"
+    )
 
 
 def test_activity_decision_examples_and_conflicts():
@@ -309,7 +400,9 @@ def test_activity_decision_examples_and_conflicts():
     d = flows.decide_activity(cfg, _snapshot(ley), now)
     assert d["action"] == "run" and d["activityKind"] == flows.ACTIVITY_LEGEND
     # 结束时刻是半开区间：正好等于 end 不再执行
-    d = flows.decide_activity(cfg, _snapshot(ley), datetime(2026, 12, 14, 3, 59, 59, tzinfo=CST))
+    d = flows.decide_activity(
+        cfg, _snapshot(ley), datetime(2026, 12, 14, 3, 59, 59, tzinfo=CST)
+    )
     assert d["action"] == "skip"
     # 多活动同时命中不猜
     material = {
@@ -323,13 +416,26 @@ def test_activity_decision_examples_and_conflicts():
     assert d["candidates"] == sorted([flows.ACTIVITY_LEGEND, flows.ACTIVITY_MATERIAL])
     # 未知活动与不在需求的祝圣移涌不触发
     cfg3 = _enable(flows.default_flow_config(), flows.ACTIVITY_MATERIAL)
-    other = {"name": "「祝圣移涌」活动", "startTime": "2026-12-07T04:00:00", "endTime": "2026-12-14T03:59:59"}
-    assert flows.decide_activity(cfg3, _snapshot(other), now)["reason"] == "no_active_activity"
+    other = {
+        "name": "「祝圣移涌」活动",
+        "startTime": "2026-12-07T04:00:00",
+        "endTime": "2026-12-14T03:59:59",
+    }
+    assert (
+        flows.decide_activity(cfg3, _snapshot(other), now)["reason"]
+        == "no_active_activity"
+    )
     # 规则漂移不拿整体兜底
     cfg_s = _enable(flows.default_flow_config(), flows.ACTIVITY_STYGIAN)
     d = flows.decide_activity(
         cfg_s,
-        _snapshot({"name": "幽境危战", "startTime": "2026-12-07T09:00:00", "endTime": "2027-01-01T03:59:59"}),
+        _snapshot(
+            {
+                "name": "幽境危战",
+                "startTime": "2026-12-07T09:00:00",
+                "endTime": "2027-01-01T03:59:59",
+            }
+        ),
         now,
     )
     assert d["action"] == "skip" and d["reason"] == "calendar_window_unknown"
@@ -337,8 +443,14 @@ def test_activity_decision_examples_and_conflicts():
 
 
 def test_activity_execution_requires_strict_native_capability():
-    assert flows.activity_execution_capability(None) == (False, "activity_executor_unavailable")
-    assert flows.activity_execution_capability({"activity_only_resin_plan": True}) == (False, "activity_executor_not_strict")
+    assert flows.activity_execution_capability(None) == (
+        False,
+        "activity_executor_unavailable",
+    )
+    assert flows.activity_execution_capability({"activity_only_resin_plan": True}) == (
+        False,
+        "activity_executor_not_strict",
+    )
     assert flows.activity_execution_capability(
         {"activity_only_resin_plan": True, "requires_known_event_claims": True}
     ) == (True, "")
@@ -366,7 +478,11 @@ def test_build_run_plan_safe_degrade_and_normal_launch_counts():
     cfg_full["free"]["items"] = [{"kind": "scriptgroup", "name": "A", "enabled": True}]
     caps = {"activity_only_resin_plan": True, "requires_known_event_claims": True}
     plan = flows.build_run_plan(cfg_full, _snapshot(sty), now, caps)
-    assert [plan["flows"][k]["action"] for k in ("activity", "daily", "free")] == ["run", "run", "run"]
+    assert [plan["flows"][k]["action"] for k in ("activity", "daily", "free")] == [
+        "run",
+        "run",
+        "run",
+    ]
     assert plan["normalBgiLaunches"] == 3
     assert plan["flows"]["daily"]["steps"][-3:] == [
         {"kind": "reward", "reward": "mail"},
@@ -379,7 +495,9 @@ def test_build_run_plan_safe_degrade_and_normal_launch_counts():
     cfg_off["daily"]["enabled"] = False
     plan = flows.build_run_plan(cfg_off, None, now, caps)
     assert plan["normalBgiLaunches"] == 0
-    assert all(plan["flows"][k]["action"] == "skip" for k in ("activity", "daily", "free"))
+    assert all(
+        plan["flows"][k]["action"] == "skip" for k in ("activity", "daily", "free")
+    )
 
 
 def test_flow_result_model_and_account_aggregation():
@@ -388,13 +506,31 @@ def test_flow_result_model_and_account_aggregation():
     )
     assert skipped["status"] == "skipped" and skipped["launches"] == 0
     assert skipped["reasons"] == ["activity_executor_unavailable"]
-    done = flows.make_flow_result("daily", "completed", engine="native_daily_container", launches=1)
-    partial = flows.make_flow_result("free", "partial", engine="mas_execution_layer", launches=1, resource_possible=True)
+    done = flows.make_flow_result(
+        "daily", "completed", engine="native_daily_container", launches=1
+    )
+    partial = flows.make_flow_result(
+        "free",
+        "partial",
+        engine="mas_execution_layer",
+        launches=1,
+        resource_possible=True,
+    )
     assert flows.aggregate_account_status([skipped]) == "skipped"
     assert flows.aggregate_account_status([skipped, done]) == "completed"
     assert flows.aggregate_account_status([skipped, done, partial]) == "partial"
-    assert flows.aggregate_account_status([skipped, flows.make_flow_result("daily", "failed", launches=1)]) == "failed"
-    assert flows.aggregate_account_status([flows.make_flow_result("daily", "cancelled", launches=1)]) == "cancelled"
+    assert (
+        flows.aggregate_account_status(
+            [skipped, flows.make_flow_result("daily", "failed", launches=1)]
+        )
+        == "failed"
+    )
+    assert (
+        flows.aggregate_account_status(
+            [flows.make_flow_result("daily", "cancelled", launches=1)]
+        )
+        == "cancelled"
+    )
     assert flows.total_normal_launches([skipped, done, partial]) == 2
     with pytest.raises(ValueError):
         flows.make_flow_result("activity", "unknown")
@@ -418,11 +554,19 @@ async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
 
     async def daily(entry):
         calls.append("daily")
-        return flows.make_flow_result("daily", "completed", engine=entry["engine"], launches=1)
+        return flows.make_flow_result(
+            "daily", "completed", engine=entry["engine"], launches=1
+        )
 
     async def free(entry):
         calls.append("free")
-        return flows.make_flow_result("free", "partial", engine=entry["engine"], launches=1, resource_possible=True)
+        return flows.make_flow_result(
+            "free",
+            "partial",
+            engine=entry["engine"],
+            launches=1,
+            resource_possible=True,
+        )
 
     results = await flows.execute_flow_plan(plan, {"daily": daily, "free": free})
     assert calls == ["daily", "free"]
@@ -437,13 +581,23 @@ async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
 
     async def activity(entry):
         calls.append("activity")
-        return flows.make_flow_result("activity", "completed", engine=entry["engine"], launches=1)
+        return flows.make_flow_result(
+            "activity", "completed", engine=entry["engine"], launches=1
+        )
 
     async def daily_fail(entry):
         calls.append("daily")
-        return flows.make_flow_result("daily", "failed", engine=entry["engine"], launches=1, resource_possible=True)
+        return flows.make_flow_result(
+            "daily",
+            "failed",
+            engine=entry["engine"],
+            launches=1,
+            resource_possible=True,
+        )
 
-    results = await flows.execute_flow_plan(plan2, {"activity": activity, "daily": daily_fail, "free": free})
+    results = await flows.execute_flow_plan(
+        plan2, {"activity": activity, "daily": daily_fail, "free": free}
+    )
     assert calls == ["activity", "daily", "free"]
     assert [r["status"] for r in results] == ["completed", "failed", "partial"]
     assert flows.aggregate_account_status(results) == "partial"

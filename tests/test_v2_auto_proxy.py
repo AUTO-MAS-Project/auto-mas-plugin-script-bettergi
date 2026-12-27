@@ -1,4 +1,5 @@
 """v2 生产接线（AutoProxy）离线联调：不启动 BGI / 游戏，不触碰真实账号目录。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -27,20 +28,33 @@ def _flow_config(with_free: bool = False) -> dict:
     cfg["daily"]["resin"] = {"enabled": True, "beforeStaminaEnabled": True}
     cfg["free"] = {
         "enabled": with_free,
-        "items": ([{"uid": 7, "kind": "scriptgroup", "name": "我的配置组", "enabled": True}]
-                  if with_free else []),
+        "items": (
+            [{"uid": 7, "kind": "scriptgroup", "name": "我的配置组", "enabled": True}]
+            if with_free
+            else []
+        ),
     }
     return flows.validate_flows(cfg)
 
 
 def _plan_steps() -> list[dict]:
-    return parse_one_dragon_plan(json.dumps({
-        "version": 1,
-        "steps": [
-            {"uid": "uid-domain", "kind": "builtin", "name": "自动秘境", "enabled": True,
-             "settings": {"domainName": "影蚀的遗伤", "partyName": "测试队"}},
-        ],
-    }, ensure_ascii=False))
+    return parse_one_dragon_plan(
+        json.dumps(
+            {
+                "version": 1,
+                "steps": [
+                    {
+                        "uid": "uid-domain",
+                        "kind": "builtin",
+                        "name": "自动秘境",
+                        "enabled": True,
+                        "settings": {"domainName": "影蚀的遗伤", "partyName": "测试队"},
+                    },
+                ],
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 def _owner_cache(tmp_path: Path) -> Path:
@@ -48,18 +62,33 @@ def _owner_cache(tmp_path: Path) -> Path:
         SCRIPT, USER, one_dragon.launch_slot_name()
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({
-        "TaskEnabledList": {}, "TaskOrder": [], "TaskDefinitions": {},
-        "CraftingBenchCountry": "璃月", "MinResinToKeep": 88,
-    }, ensure_ascii=False), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "TaskEnabledList": {},
+                "TaskOrder": [],
+                "TaskDefinitions": {},
+                "CraftingBenchCountry": "璃月",
+                "MinResinToKeep": 88,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
     return path
 
 
 def _globals_doc() -> dict:
     return {
         "autoFightConfig": {"strategyName": "旧策略"},
-        "autoLeyLineOutcropConfig": {"Team": "旧花队", "fightConfig": {"strategyName": "旧花策略"}},
-        "autoStygianOnslaughtConfig": {"fightTeamName": "旧幽队", "strategyName": "旧幽策略"},
+        "autoLeyLineOutcropConfig": {
+            "Team": "旧花队",
+            "fightConfig": {"strategyName": "旧花策略"},
+        },
+        "autoStygianOnslaughtConfig": {
+            "fightTeamName": "旧幽队",
+            "strategyName": "旧幽策略",
+        },
         "autoBossConfig": {"strategyName": "旧首领策略"},
         "otherKey": {"keep": True},
     }
@@ -71,17 +100,23 @@ def _worker(tmp_path: Path, cfg: dict) -> tuple[AutoProxyTask, Path, Path]:
     owner_cache = _owner_cache(tmp_path)
     globals_path = root / "User" / "config.json"
     globals_path.parent.mkdir(parents=True, exist_ok=True)
-    globals_path.write_text(json.dumps(_globals_doc(), ensure_ascii=False), encoding="utf-8")
+    globals_path.write_text(
+        json.dumps(_globals_doc(), ensure_ascii=False), encoding="utf-8"
+    )
     steps = flow_runner.select_daily_stamina_steps(cfg, _plan_steps())
     worker = object.__new__(AutoProxyTask)
     worker._flow_v2 = True
     worker.flow_config = cfg
     worker.script_root_path = root
     worker.script_info = SimpleNamespace(script_id=SCRIPT, set_log=AsyncMock())
-    worker.cur_user_item = SimpleNamespace(user_id=USER, name="测试账号", set_state=AsyncMock())
+    worker.cur_user_item = SimpleNamespace(
+        user_id=USER, name="测试账号", set_state=AsyncMock()
+    )
     worker.config_owner = USER
     worker.od_fields = SimpleNamespace(
-        party_name="", daily_reward_party_name="", auto_boss_strategy_name="",
+        party_name="",
+        daily_reward_party_name="",
+        auto_boss_strategy_name="",
         auto_fight_defaults="{}",
     )
     worker.use_mas_config = True
@@ -120,21 +155,31 @@ async def test_daily_runner_embeds_stamina_group_then_cleans_everything(tmp_path
         observed["completion"] = slot["CompletionAction"]
         observed["country"] = slot["CraftingBenchCountry"]
         observed["min_keep"] = slot["MinResinToKeep"]
-        resin_uids = [uid for uid in slot["TaskOrder"]
-                      if slot["TaskDefinitions"][uid] == "合成树脂"]
+        resin_uids = [
+            uid
+            for uid in slot["TaskOrder"]
+            if slot["TaskDefinitions"][uid] == "合成树脂"
+        ]
         observed["resin_uids"] = resin_uids
-        observed["group_exists"] = (root / "User" / "ScriptGroup" / f"{GROUP}.json").is_file()
+        observed["group_exists"] = (
+            root / "User" / "ScriptGroup" / f"{GROUP}.json"
+        ).is_file()
         worker._v2_launch_started = True
         return True, True
 
     worker._launch_v2_native_once = fake_launch
     proxy_module = importlib.import_module("bettergi_adapter.AutoProxy")
     log_lines: list[str] = []
-    sink = proxy_module.logger.add(lambda message: log_lines.append(str(message)), level="INFO")
+    sink = proxy_module.logger.add(
+        lambda message: log_lines.append(str(message)), level="INFO"
+    )
     try:
         result = await worker._run_daily_flow_v2(
-            {"action": "run", "engine": "native_daily_container",
-             "steps": flows.plan_daily(cfg)}
+            {
+                "action": "run",
+                "engine": "native_daily_container",
+                "steps": flows.plan_daily(cfg),
+            }
         )
     finally:
         proxy_module.logger.remove(sink)
@@ -150,7 +195,12 @@ async def test_daily_runner_embeds_stamina_group_then_cleans_everything(tmp_path
     assert result["resource_possible"] is True
     assert result["warnings"] == []
     assert observed["names"] == [
-        "合成树脂", GROUP, "合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励"
+        "合成树脂",
+        GROUP,
+        "合成树脂",
+        "领取邮件",
+        "领取尘歌壶奖励",
+        "领取每日奖励",
     ]
     assert len(observed["resin_uids"]) == 2
     assert len(set(observed["resin_uids"])) == 2
@@ -166,18 +216,26 @@ async def test_daily_runner_embeds_stamina_group_then_cleans_everything(tmp_path
     assert json.loads(globals_path.read_text(encoding="utf-8-sig")) == globals_before
     assert hashlib.sha256(owner_cache.read_bytes()).hexdigest() == owner_digest
     assert worker._v2_daily_task_names == [
-        "合成树脂", "合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励"
+        "合成树脂",
+        "合成树脂",
+        "领取邮件",
+        "领取尘歌壶奖励",
+        "领取每日奖励",
     ]
     assert worker._reseed_global_config is None
     worker._record_boss_claims.assert_awaited_once()
 
 
 @pytest.mark.parametrize("mode", ["failed", "raises"])
-async def test_daily_runner_failure_still_cleans_and_reports_resource_possible(tmp_path, mode):
+async def test_daily_runner_failure_still_cleans_and_reports_resource_possible(
+    tmp_path, mode
+):
     cfg = _flow_config()
     worker, root, owner_cache = _worker(tmp_path, cfg)
     owner_digest = hashlib.sha256(owner_cache.read_bytes()).hexdigest()
-    globals_before = json.loads((root / "User" / "config.json").read_text(encoding="utf-8"))
+    globals_before = json.loads(
+        (root / "User" / "config.json").read_text(encoding="utf-8")
+    )
 
     async def fake_launch(phase: str):
         slot = one_dragon.load_one_dragon(root, one_dragon.launch_slot_name())
@@ -189,8 +247,11 @@ async def test_daily_runner_failure_still_cleans_and_reports_resource_possible(t
 
     worker._launch_v2_native_once = fake_launch
     result = await worker._run_daily_flow_v2(
-        {"action": "run", "engine": "native_daily_container",
-         "steps": flows.plan_daily(cfg)}
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
     )
     assert result["status"] == "failed"
     assert result["launches"] == 1
@@ -200,11 +261,16 @@ async def test_daily_runner_failure_still_cleans_and_reports_resource_possible(t
         assert any("RuntimeError: 模拟监控异常" in w for w in result["warnings"])
     assert not one_dragon.one_dragon_slot_path(root).exists()
     assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
-    assert json.loads((root / "User" / "config.json").read_text(encoding="utf-8-sig")) == globals_before
+    assert (
+        json.loads((root / "User" / "config.json").read_text(encoding="utf-8-sig"))
+        == globals_before
+    )
     assert hashlib.sha256(owner_cache.read_bytes()).hexdigest() == owner_digest
 
 
-async def test_daily_runner_refuses_conflicting_advanced_globals_before_launch(tmp_path):
+async def test_daily_runner_refuses_conflicting_advanced_globals_before_launch(
+    tmp_path,
+):
     cfg = _flow_config()
     worker, root, _owner = _worker(tmp_path, cfg)
     worker._v2_advanced_global_plan = lambda: (
@@ -213,8 +279,11 @@ async def test_daily_runner_refuses_conflicting_advanced_globals_before_launch(t
     )
     worker._launch_v2_native_once = AsyncMock()
     result = await worker._run_daily_flow_v2(
-        {"action": "run", "engine": "native_daily_container",
-         "steps": flows.plan_daily(cfg)}
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
     )
     assert result["status"] == "failed"
     assert result["launches"] == 0
@@ -228,12 +297,25 @@ async def test_daily_runner_refuses_conflicting_advanced_globals_before_launch(t
 def test_v2_advanced_global_plan_merges_same_profile_and_detects_conflict(tmp_path):
     cfg = _flow_config()
     worker, _root, _owner = _worker(tmp_path, cfg)
-    strategies = autofight.parse_advanced_strategies(json.dumps([
-        {"name": "队A", "settings": {"general": {"lockLostWaitTime": 5,
-                                                "swimmingEnabled": True}}},
-        {"name": "队B", "settings": {"general": {"lockLostWaitTime": 9,
-                                                "swimmingEnabled": True}}},
-    ], ensure_ascii=False))
+    strategies = autofight.parse_advanced_strategies(
+        json.dumps(
+            [
+                {
+                    "name": "队A",
+                    "settings": {
+                        "general": {"lockLostWaitTime": 5, "swimmingEnabled": True}
+                    },
+                },
+                {
+                    "name": "队B",
+                    "settings": {
+                        "general": {"lockLostWaitTime": 9, "swimmingEnabled": True}
+                    },
+                },
+            ],
+            ensure_ascii=False,
+        )
+    )
 
     def steps_for(mapping):
         worker.exec_plan_steps = [
@@ -260,8 +342,13 @@ def test_v2_advanced_global_plan_merges_same_profile_and_detects_conflict(tmp_pa
     # 只有任务级覆盖/空策略时不产生全局写入需求。
     empty = autofight.parse_advanced_strategies("[]")
     worker.advanced_strategies = empty
-    steps_for({"u-domain": "默认高级策略", "u-leyline": "默认高级策略",
-               "u-boss": "默认高级策略"})
+    steps_for(
+        {
+            "u-domain": "默认高级策略",
+            "u-leyline": "默认高级策略",
+            "u-boss": "默认高级策略",
+        }
+    )
     assert worker._v2_advanced_global_plan() == ([], [])
 
 
@@ -272,10 +359,16 @@ async def test_daily_runner_applies_merged_advanced_globals_and_restores(tmp_pat
     original = json.loads(globals_path.read_text(encoding="utf-8"))
     original["autoFightConfig"]["swimmingEnabled"] = False
     globals_path.write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
-    worker.advanced_strategies = autofight.parse_advanced_strategies(json.dumps([
-        {"name": "默认高级策略",
-         "settings": {"general": {"swimmingEnabled": True}}},
-    ]))
+    worker.advanced_strategies = autofight.parse_advanced_strategies(
+        json.dumps(
+            [
+                {
+                    "name": "默认高级策略",
+                    "settings": {"general": {"swimmingEnabled": True}},
+                },
+            ]
+        )
+    )
     worker.advanced_step_profiles = {"uid-domain": "默认高级策略"}
     seen: dict = {}
 
@@ -286,8 +379,11 @@ async def test_daily_runner_applies_merged_advanced_globals_and_restores(tmp_pat
 
     worker._launch_v2_native_once = fake_launch
     result = await worker._run_daily_flow_v2(
-        {"action": "run", "engine": "native_daily_container",
-         "steps": flows.plan_daily(cfg)}
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
     )
     assert result["status"] == "completed"
     assert seen["autoFightConfig"]["swimmingEnabled"] is True
@@ -298,13 +394,23 @@ async def test_daily_runner_applies_merged_advanced_globals_and_restores(tmp_pat
 def _seed_free_group_copy(tmp_path: Path) -> None:
     path = one_dragon.per_owner_script_group_path(SCRIPT, USER, "我的配置组")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({
-        "name": "我的配置组", "index": 1, "config": {},
-        "projects": [{"name": "自定义验证", "type": "JS", "folderName": "x"}],
-    }, ensure_ascii=False), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "name": "我的配置组",
+                "index": 1,
+                "config": {},
+                "projects": [{"name": "自定义验证", "type": "JS", "folderName": "x"}],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
 
-async def test_free_runner_runs_after_daily_only_passes_custom_group_and_cleans(tmp_path):
+async def test_free_runner_runs_after_daily_only_passes_custom_group_and_cleans(
+    tmp_path,
+):
     cfg = _flow_config(with_free=True)
     worker, root, _owner = _worker(tmp_path, cfg)
     _seed_free_group_copy(tmp_path)
@@ -321,7 +427,9 @@ async def test_free_runner_runs_after_daily_only_passes_custom_group_and_cleans(
         return True
 
     worker._run_execution_layer = fake_exec
-    result = await worker._run_free_flow_v2({"action": "run", "engine": "mas_execution_layer"})
+    result = await worker._run_free_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
     assert result["flow"] == "free"
     assert result["status"] == "completed"
     assert result["launches"] == 1
@@ -345,7 +453,9 @@ async def test_free_runner_failed_execution_reports_failure_and_cleans(tmp_path)
         return False
 
     worker._run_execution_layer = fake_exec
-    result = await worker._run_free_flow_v2({"action": "run", "engine": "mas_execution_layer"})
+    result = await worker._run_free_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
     assert result["status"] == "failed"
     assert result["reasons"] == ["engine_failed"]
     assert result["launches"] == 1
@@ -360,13 +470,19 @@ async def test_account_v2_uses_fixed_flow_order_and_keeps_activity_skipped(tmp_p
 
     async def daily(entry):
         calls.append("daily")
-        return flows.make_flow_result("daily", "completed", engine="native_daily_container",
-                                      launches=1, resource_possible=True)
+        return flows.make_flow_result(
+            "daily",
+            "completed",
+            engine="native_daily_container",
+            launches=1,
+            resource_possible=True,
+        )
 
     async def free(entry):
         calls.append("free")
-        return flows.make_flow_result("free", "completed", engine="mas_execution_layer",
-                                      launches=1)
+        return flows.make_flow_result(
+            "free", "completed", engine="mas_execution_layer", launches=1
+        )
 
     worker.script_config = SimpleNamespace(uid=SCRIPT)
     worker.cur_user_config = SimpleNamespace(uid=USER)
@@ -390,7 +506,9 @@ async def test_account_v2_uses_fixed_flow_order_and_keeps_activity_skipped(tmp_p
     assert any(line.startswith("自由流程：完成") for line in pushed)
     # 报告顺序：活动→日常→自由。
     assert [line.split("：", 1)[0] for line in pushed[-3:]] == [
-        "活动流程", "日常流程", "自由流程"
+        "活动流程",
+        "日常流程",
+        "自由流程",
     ]
 
 
@@ -402,13 +520,19 @@ async def test_account_v2_partial_failure_marks_proxy_partial(tmp_path):
     worker.cancelled = False
 
     async def daily(entry):
-        return flows.make_flow_result("daily", "failed", engine="native_daily_container",
-                                      launches=1, reasons=["engine_failed"],
-                                      resource_possible=True)
+        return flows.make_flow_result(
+            "daily",
+            "failed",
+            engine="native_daily_container",
+            launches=1,
+            reasons=["engine_failed"],
+            resource_possible=True,
+        )
 
     async def free(entry):
-        return flows.make_flow_result("free", "completed", engine="mas_execution_layer",
-                                      launches=1)
+        return flows.make_flow_result(
+            "free", "completed", engine="mas_execution_layer", launches=1
+        )
 
     worker._run_daily_flow_v2 = daily
     worker._run_free_flow_v2 = free

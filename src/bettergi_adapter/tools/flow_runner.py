@@ -294,9 +294,7 @@ def prepare_daily_run(
     ]
     segments = [dict(segment) for segment in (stamina_segments or [])]
     slot_paths = one_dragon.runtime_slot_paths(root, script_id)
-    group_paths = one_dragon_bridge.execution_group_paths(
-        root, user_id, len(segments)
-    )
+    group_paths = one_dragon_bridge.execution_group_paths(root, user_id, len(segments))
     owner_cache_path = one_dragon.per_owner_one_dragon_path(
         script_id, owner or user_id, one_dragon.launch_slot_name()
     )
@@ -371,9 +369,7 @@ def write_free_run(
     except BaseException:
         receipt.cleanup()
         raise
-    return FreeRun(
-        receipt=receipt, created_groups=[Path(path) for path in created]
-    )
+    return FreeRun(receipt=receipt, created_groups=[Path(path) for path in created])
 
 
 __all__ = [

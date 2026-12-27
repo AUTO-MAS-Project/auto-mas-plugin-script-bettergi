@@ -1638,9 +1638,7 @@ class AutoProxyTask(AutoProxyWorker):
                 f"账号 {self.cur_user_item.name} 三流程结果："
                 f"{self.execution_failure_summary}"
             )
-        logger.info(
-            f"账号 {self.cur_user_item.name} 三流程结果：{' | '.join(lines)}"
-        )
+        logger.info(f"账号 {self.cur_user_item.name} 三流程结果：{' | '.join(lines)}")
         with suppress(Exception):
             await self.script_info.set_log("\n".join(lines))
 
@@ -1744,9 +1742,7 @@ class AutoProxyTask(AutoProxyWorker):
             if not scope:
                 continue
             uid = str(step.get("uid") or "").strip()
-            profile = str(
-                profiles.get(uid, autofight.ADVANCED_STRATEGY_DEFAULT_NAME)
-            )
+            profile = str(profiles.get(uid, autofight.ADVANCED_STRATEGY_DEFAULT_NAME))
             strategy = autofight.find_advanced_strategy(strategies, profile)
             leaves = autofight.advanced_strategy_global_leaves(strategy, scope)
             if not leaves:
@@ -1863,9 +1859,7 @@ class AutoProxyTask(AutoProxyWorker):
                         f"三流程日常容器：高级策略 {profile}/{scope} 写入 "
                         f"{len(touched)} 个全局 AutoFight 字段"
                     )
-            _, success = await self._launch_v2_native_once(
-                flow_runner.DAILY_PHASE
-            )
+            _, success = await self._launch_v2_native_once(flow_runner.DAILY_PHASE)
         except asyncio.CancelledError:
             try:
                 await self.kill_managed_process()
@@ -1889,10 +1883,13 @@ class AutoProxyTask(AutoProxyWorker):
         if success and self.cur_user_log is not None:
             content = "".join(self.cur_user_log.content)
             with suppress(Exception):
-                parsed_steps = _merge_one_dragon_reports(
-                    parse_one_dragon_report(content, self._v2_daily_task_names),
-                    parse_execution_layer_report(content),
-                ) or []
+                parsed_steps = (
+                    _merge_one_dragon_reports(
+                        parse_one_dragon_report(content, self._v2_daily_task_names),
+                        parse_execution_layer_report(content),
+                    )
+                    or []
+                )
                 step_failures = sum(1 for s in parsed_steps if not s.get("ok"))
                 if not step_failures:
                     matched = _MAS_PLAN_DONE_WITH_FAILURES_RE.search(content)

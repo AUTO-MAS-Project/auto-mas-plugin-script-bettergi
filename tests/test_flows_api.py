@@ -40,7 +40,9 @@ async def test_read_migrates_in_memory_then_save_persists_without_touching_files
     incoming["daily"]["rewards"]["serenitea"] = False
     incoming["free"] = {
         "enabled": True,
-        "items": [{"uid": 77, "kind": "scriptgroup", "name": "我的组", "enabled": True}],
+        "items": [
+            {"uid": 77, "kind": "scriptgroup", "name": "我的组", "enabled": True}
+        ],
     }
     saved = await api_service.save_flows(sid, uid, incoming)
     assert saved["needsMigration"] is False
@@ -64,9 +66,13 @@ async def test_read_migrates_in_memory_then_save_persists_without_touching_files
     tampered = json.loads(user.one_dragon.plan)
     for step in tampered["steps"]:
         if step["name"] == "自动地脉花-活动-地脉移涌":
-            step["settings"].update({"count": 999, "isResinExhaustionMode": True, "useFragileResin": True})
+            step["settings"].update(
+                {"count": 999, "isResinExhaustionMode": True, "useFragileResin": True}
+            )
         if step["name"] == "自动秘境-活动-盛材移涌":
-            step["settings"].update({"originalResinUseCount": 99, "specifyResinUse": False})
+            step["settings"].update(
+                {"originalResinUseCount": 99, "specifyResinUse": False}
+            )
     user.one_dragon.plan = json.dumps(tampered, ensure_ascii=False)
     resaved = await api_service.save_flows(sid, uid, incoming)
     steps = {s["name"]: s["settings"] for s in json.loads(resaved["plan"])["steps"]}
@@ -74,15 +80,18 @@ async def test_read_migrates_in_memory_then_save_persists_without_touching_files
     assert steps["自动地脉花-活动-地脉移涌"]["isResinExhaustionMode"] is False
     assert steps["自动地脉花-活动-地脉移涌"]["useFragileResin"] is False
     assert steps["自动秘境-活动-盛材移涌"]["originalResinUseCount"] == 3
-    assert sum(
-        steps["自动秘境-活动-盛材移涌"][key]
-        for key in (
-            "originalResinUseCount",
-            "condensedResinUseCount",
-            "transientResinUseCount",
-            "fragileResinUseCount",
+    assert (
+        sum(
+            steps["自动秘境-活动-盛材移涌"][key]
+            for key in (
+                "originalResinUseCount",
+                "condensedResinUseCount",
+                "transientResinUseCount",
+                "fragileResinUseCount",
+            )
         )
-    ) == 3
+        == 3
+    )
     # 保存后再次读取，以持久化值为准
     assert api_service.read_flows(sid, uid)["flows"] == incoming
 
@@ -114,17 +123,25 @@ async def test_save_rejects_builtin_or_runtime_in_free_and_keeps_old_state(
         await api_service.save_flows(sid, uid, bad)
     # 旧队列左栏“添加/复制”出的新体力实例：保存时补建独立 Plan 步骤。
     extra = copy.deepcopy(base)
-    new_item = {"uid": "u-extra", "type": extra["daily"]["staminaOrder"][0]["type"], "enabled": True}
+    new_item = {
+        "uid": "u-extra",
+        "type": extra["daily"]["staminaOrder"][0]["type"],
+        "enabled": True,
+    }
     extra["daily"]["staminaOrder"].append(new_item)
     saved = await api_service.save_flows(sid, uid, extra)
     assert saved["flows"]["daily"]["staminaOrder"][-1] == new_item
-    extra_step = next(s for s in json.loads(saved["plan"])["steps"] if s["uid"] == "u-extra")
+    extra_step = next(
+        s for s in json.loads(saved["plan"])["steps"] if s["uid"] == "u-extra"
+    )
     assert extra_step["name"] == f"{new_item['type']}-u-extra"
     assert extra_step["settings"] == {}
     # 已有 uid 但类型不匹配仍然拒绝（不能把另一份配置伪装成该战斗类型）。
     bad = copy.deepcopy(base)
     bad["daily"]["staminaOrder"][0]["type"] = (
-        "自动秘境" if bad["daily"]["staminaOrder"][0]["type"] != "自动秘境" else "自动地脉花"
+        "自动秘境"
+        if bad["daily"]["staminaOrder"][0]["type"] != "自动秘境"
+        else "自动地脉花"
     )
     with pytest.raises(ValueError, match="不存在或类型不匹配"):
         await api_service.save_flows(sid, uid, bad)

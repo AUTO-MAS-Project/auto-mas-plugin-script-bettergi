@@ -412,7 +412,7 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
         == {
             "source": "independent",
             "target": "shared",
-                "fields": 16,  # 原 14 项 + 三流程版本/布局（flow_version/flows），随 owner 一起复制
+            "fields": 16,  # 原 14 项 + 三流程版本/布局（flow_version/flows），随 owner 一起复制
             "files": 1,
         }
     )
