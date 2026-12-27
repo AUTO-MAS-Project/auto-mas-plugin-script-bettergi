@@ -429,14 +429,6 @@ class AutoProxyTask(AutoProxyWorker):
         # 任务字段视图：shared 取托管 `Shared`，否则取账号 `OneDragon`（两侧同名字段）。
         # 只用于**读**；账号私有字段（`BossClaimCounts`）始终从 `cur_user_config.one_dragon` 读写。
         self.od_fields = config_source.task_fields(self.script_config, config)
-        # P2 的原生日常容器 FlowRunner 尚未实现。v2 账号不得回落到旧两阶段
-        # AutoProxy，也不得用临时投影/分阶段多次启动冒充新流程：在拉起游戏或
-        # 任何进程前明确中止，等待按原方案完成容器物化后再开放。
-        if self.use_mas_config and int(getattr(self.od_fields, "flow_version", 0) or 0) >= 2:
-            raise RuntimeError(
-                "三流程 FlowRunner 尚未完成（原生日常容器 + MAS 体力作战组）；"
-                "已阻止旧两阶段运行器执行，避免偏离新流程设置。"
-            )
         # 原生来源 + 覆写常规配置开启：把面板值写入 BGI **那份原生配置**（运行前快照、结束还原）。
         # 与 use_mas_config 分开：后者只决定「用哪份配置启动」，这里决定「要不要接管写入」。
         # ⚠️ 该开关已从 BetterGI 账号页隐藏，改由配置来源派生（BetterGIUserConfig.load：
