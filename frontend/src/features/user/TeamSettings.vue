@@ -492,13 +492,13 @@ const bossesInRegion = (region?: string): Option[] =>
             <template #icon><PlusOutlined /></template>
             {{ t('bettergiTeamAdd') }}
           </a-button>
-          <a-button @click="teamZoomOpen = true">
-            <template #icon><FullscreenOutlined /></template>
-            {{ t('bettergiGroupSettingsZoom') }}
-          </a-button>
           <a-button v-if="openTarget" :disabled="disabled" @click="openTarget('autoFight')">
             <template #icon><FolderOpenOutlined /></template>
             {{ t('bettergiTeamOpenStrategyDir') }}
+          </a-button>
+          <a-button class="bgi-team-zoom-button" @click="teamZoomOpen = true">
+            <template #icon><FullscreenOutlined /></template>
+            {{ t('bettergiGroupSettingsZoom') }}
           </a-button>
         </div>
 
@@ -1019,6 +1019,11 @@ const bossesInRegion = (region?: string): Option[] =>
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 放大固定在工具栏最右；即使缺少“打开策略目录”也靠右对齐。 */
+.bgi-team-zoom-button {
+  margin-left: auto;
 }
 
 /* 拖拽热区：只这一小块能拖，行内按钮与勾选不误触 */

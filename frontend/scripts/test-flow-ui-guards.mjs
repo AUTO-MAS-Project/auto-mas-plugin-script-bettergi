@@ -31,6 +31,8 @@ test('队伍放大不移动 Vue 节点，保持同一表格实例', () => {
   assert.ok(!team.includes('teamZoomBody'))
   assert.match(team, /class="bgi-team-zoom-host"/)
   assert.match(team, /\.bgi-team-zoom-host\.is-zoomed\s*\{[\s\S]*position:\s*fixed/)
+  assert.match(team, /class="bgi-team-zoom-button"[\s\S]*?teamZoomOpen = true/)
+  assert.match(team, /\.bgi-team-zoom-button\s*\{\s*margin-left:\s*auto;/)
 })
 
 test('任务放大按钮与标签页同行并位于标签栏最右，不再占独立一行', () => {
