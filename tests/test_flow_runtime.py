@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -345,3 +346,65 @@ async def test_account_flow_coordinator_cancel_before_start_and_skip_only(tmp_pa
     assert all(r["status"] == "skipped" for r in result["results"])
     assert result["normalBgiLaunches"] == 0
     assert result["activityRecorded"] is False
+
+
+async def test_hard_deadline_cancellation_propagates_as_timeout(tmp_path):
+    """硬时限触发的 CancelledError 不能被状态机吞成“用户取消”的正常返回。"""
+
+    cfg = flows.default_flow_config()
+    ledger = FlowLedger(tmp_path / "ledger.json")
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=CST)
+
+    async def slow_daily(entry):
+        await asyncio.sleep(30)
+        return flows.make_flow_result("daily", "completed", launches=1)
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await run_account_flows(
+                cfg,
+                ledger=ledger,
+                runners={"daily": slow_daily},
+                now=now,
+            )
+
+
+async def test_hard_cancel_keeps_completed_flows_before_propagating(tmp_path):
+    cfg = flows.default_flow_config()
+    cfg["free"]["enabled"] = True
+    cfg["free"]["items"] = [
+        {"uid": 7, "kind": "scriptgroup", "name": "我的组", "enabled": True}
+    ]
+    ledger = FlowLedger(tmp_path / "ledger.json")
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=CST)
+    started = asyncio.Event()
+    captured: list[dict] = []
+
+    async def daily(entry):
+        return flows.make_flow_result(
+            "daily", "completed", engine="native_daily_container", launches=1
+        )
+
+    async def slow_free(entry):
+        started.set()
+        await asyncio.sleep(60)
+
+    task = asyncio.create_task(
+        run_account_flows(
+            cfg,
+            ledger=ledger,
+            runners={"daily": daily, "free": slow_free},
+            now=now,
+            on_cancel=captured.append,
+        )
+    )
+    await asyncio.wait_for(started.wait(), 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(captured) == 1
+    summary = captured[0]
+    statuses = {item["flow"]: item["status"] for item in summary["results"]}
+    assert statuses["daily"] == "completed"
+    assert statuses["free"] == "cancelled"
+    assert summary["normalBgiLaunches"] == 1

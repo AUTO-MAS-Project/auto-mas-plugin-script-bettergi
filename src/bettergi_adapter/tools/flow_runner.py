@@ -84,9 +84,11 @@ class RuntimeReceipt:
                 one_dragon.restore_global_battle_config(self.root, self.globals_before)
             except Exception as exc:  # noqa: BLE001 - 清理必须尝试完所有文件
                 errors.append(f"恢复全局 config.json 叶子失败: {exc}")
-        self.cleaned = True
         for error in errors:
             logger.warning(error)
+        # 清理未完全确认时不可标记为已清理：调用方需保留回执阻断后续物化，并在
+        # 保证 BGI 已退出后重试。全部成功才幂等短路后续 cleanup。
+        self.cleaned = not errors
         return errors
 
     def __enter__(self) -> "RuntimeReceipt":

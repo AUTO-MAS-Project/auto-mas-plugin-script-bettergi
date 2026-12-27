@@ -7,16 +7,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from .flows import (
     ACTIVITY_LABELS,
     FLOW_ORDER,
+    FlowRunCancelled,
     aggregate_account_status,
     build_run_plan,
     execute_flow_plan,
@@ -63,6 +65,8 @@ REASON_LABELS = {
         "多套高级战斗策略对同一全局 AutoFight 设置要求不同，已安全跳过"
     ),
     "owner_cache_changed": "owner 缓存被意外改写，已中止",
+    "bgi_stop_unconfirmed": "BetterGI 进程停止未确认，已保留回执并阻断后续流程",
+    "cleanup_failed": "运行时回执恢复失败，已阻断后续流程",
 }
 
 
@@ -324,6 +328,7 @@ async def run_account_flows(
     snapshot: Mapping[str, Any] | None = None,
     capabilities: Mapping[str, Any] | None = None,
     is_cancelled: Any = None,
+    on_cancel: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """一次账号运行的三流程协调入口（引擎由 ``runners`` 注入）。
 
@@ -336,7 +341,33 @@ async def run_account_flows(
         flows_cfg, snapshot=snapshot, now=now, capabilities=capabilities
     )
     plan = gate_activity_with_ledger(raw_plan, ledger, now)
-    results = await execute_flow_plan(plan, runners, is_cancelled=is_cancelled)
+    try:
+        results = await execute_flow_plan(plan, runners, is_cancelled=is_cancelled)
+    except FlowRunCancelled as exc:
+        # 记录已完成流程后继续向上传播：外层 asyncio.timeout 需要把真正的
+        # CancelledError 转成 TimeoutError，不能当作显式用户停止的正常汇总。
+        partial = list(exc.results)
+        reported = {str(r.get("flow")) for r in partial if isinstance(r, Mapping)}
+        for flow in FLOW_ORDER:
+            if flow not in reported:
+                partial.append(make_flow_result(flow, "blocked", reasons=["cancelled"]))
+        recorded = record_completed_activity(plan, partial, ledger, now)
+        summary = {
+            "plan": plan,
+            "results": partial,
+            "lines": format_flow_results(partial),
+            "status": aggregate_account_status(partial),
+            "normalBgiLaunches": total_normal_launches(partial),
+            "activityRecorded": recorded,
+        }
+        if on_cancel is not None:
+            try:
+                on_cancel(summary)
+            except Exception:  # noqa: BLE001 - 留痕失败不能阻止硬取消上抛
+                pass
+        # 必须抛出精确的 asyncio.CancelledError：asyncio.timeout.__aexit__ 用
+        # ``exc_type is CancelledError`` 判定并转换为 TimeoutError，子类不会被识别。
+        raise asyncio.CancelledError() from None
     recorded = record_completed_activity(plan, results, ledger, now)
     normalized = missing_flow_results(results)
     summary = format_flow_results(normalized)

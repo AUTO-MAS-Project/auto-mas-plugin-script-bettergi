@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from copy import deepcopy
@@ -1004,6 +1005,18 @@ def total_normal_launches(results: list[dict[str, Any]]) -> int:
     return sum(int(r.get("launches") or 0) for r in results)
 
 
+class FlowRunCancelled(asyncio.CancelledError):
+    """真实协程取消（总时限、task.cancel）穿透状态机时携带已完成结果。
+
+    显式用户停止走 ``is_cancelled`` 门控并正常返回 cancelled 汇总；这里的异常只用于
+    外层硬取消，必须继续向上传播让 ``asyncio.timeout`` 能转换为 TimeoutError。
+    """
+
+    def __init__(self, results: list[dict[str, Any]]):
+        super().__init__()
+        self.results = results
+
+
 async def execute_flow_plan(
     plan: Mapping[str, Any],
     runners: Mapping[str, Any],
@@ -1017,8 +1030,6 @@ async def execute_flow_plan(
     不继续调用；任何执行器异常收敛成 failed 并保留未知资源消耗标记。
     生产适配器应在内部记录详细日志，这里保留 message 供结果/测试。
     """
-
-    import asyncio
 
     results: list[dict[str, Any]] = []
     stopped: str | None = None
@@ -1061,8 +1072,9 @@ async def execute_flow_plan(
                     flow, "cancelled", reasons=["cancelled"], resource_possible=True
                 )
             )
-            stopped = "cancelled"
-            continue
+            # 不能把协程取消当普通结果吞掉：外层 asyncio.timeout 依赖 CancelledError
+            # 转换为 TimeoutError，否则总时限会静默变成“用户取消—正常返回”。
+            raise FlowRunCancelled(results) from None
         except Exception as exc:  # 适配器应自行清理；状态机仍继续隔离后续流程
             results.append(
                 make_flow_result(

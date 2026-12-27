@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib
 import json
@@ -11,8 +12,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from bettergi_adapter.AutoProxy import AutoProxyTask
-from bettergi_adapter.tools import autofight, flow_runner, flows, one_dragon
+from bettergi_adapter.AutoProxy import AutoProxyTask, FailureReplay
+from bettergi_adapter.tools import autofight, boss_claim, flow_runner, flows, one_dragon
 from bettergi_adapter.tools.one_dragon_plan import parse_one_dragon_plan
 
 SCRIPT = "00000000-0000-0000-0000-000000000001"
@@ -129,11 +130,19 @@ def _worker(tmp_path: Path, cfg: dict) -> tuple[AutoProxyTask, Path, Path]:
     worker.drop_statistics_enabled = False
     worker._v2_launch_started = False
     worker._exec_launch_started = False
+    worker._exec_stop_confirmed = False
+    worker._v2_pending_receipts = []
     worker._reseed_global_config = None
+    worker._replay = FailureReplay()
+    worker.cancelled = False
+    worker.script_config = SimpleNamespace(
+        run=SimpleNamespace(failure_replay_enabled=False)
+    )
     worker.execution_failure_summary = ""
     worker.partial_failed_steps = 0
     worker.run_complete = False
     worker._record_boss_claims = AsyncMock()
+    worker.kill_managed_process = AsyncMock(return_value=True)
     worker._push_dispatch_log = AsyncMock()
     worker.cur_user_log = SimpleNamespace(content=[], status="Success!")
     return worker, root, owner_cache
@@ -165,6 +174,9 @@ async def test_daily_runner_embeds_stamina_group_then_cleans_everything(tmp_path
             root / "User" / "ScriptGroup" / f"{GROUP}.json"
         ).is_file()
         worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(
+            content=["MAS_STEP_DONE: uid-domain 自动秘境-测试"], status="Success!"
+        )
         return True, True
 
     worker._launch_v2_native_once = fake_launch
@@ -241,6 +253,7 @@ async def test_daily_runner_failure_still_cleans_and_reports_resource_possible(
         slot = one_dragon.load_one_dragon(root, one_dragon.launch_slot_name())
         assert slot  # 已在运行期物化
         worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(content=[], status="模拟失败")
         if mode == "raises":
             raise RuntimeError("模拟监控异常")
         return True, False
@@ -375,6 +388,7 @@ async def test_daily_runner_applies_merged_advanced_globals_and_restores(tmp_pat
     async def fake_launch(phase: str):
         seen.update(json.loads(globals_path.read_text(encoding="utf-8-sig")))
         worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(content=[], status="Success!")
         return True, True
 
     worker._launch_v2_native_once = fake_launch
@@ -423,6 +437,7 @@ async def test_free_runner_runs_after_daily_only_passes_custom_group_and_cleans(
         observed["exists"] = group_path.is_file()
         observed["group"] = json.loads(group_path.read_text(encoding="utf-8-sig"))
         worker._exec_launch_started = True
+        worker._exec_stop_confirmed = True
         worker.cur_user_log = SimpleNamespace(status="Success!", content=[])
         return True
 
@@ -449,6 +464,7 @@ async def test_free_runner_failed_execution_reports_failure_and_cleans(tmp_path)
 
     async def fake_exec(groups, *, phase="执行层"):
         worker._exec_launch_started = True
+        worker._exec_stop_confirmed = True
         worker.cur_user_log = SimpleNamespace(status="执行层失败", content=[])
         return False
 
@@ -541,3 +557,313 @@ async def test_account_v2_partial_failure_marks_proxy_partial(tmp_path):
     assert worker.run_complete is True
     assert "日常流程：失败" in worker.execution_failure_summary
     assert "自由流程" not in worker.execution_failure_summary
+
+
+async def test_daily_runner_settles_boss_claims_even_when_container_fails(tmp_path):
+    """首领已实际领奖后，容器整体失败/取消也必须累计，下一轮额度才正确。"""
+
+    cfg = _flow_config()
+    worker, _root, _owner = _worker(tmp_path, cfg)
+    del worker._record_boss_claims  # 使用真实落账方法
+    worker._boss_claims_recorded = False
+    worker._boss_claim_limited_uids = {"uid-boss"}
+    worker._boss_claim_counts = {}
+    worker.cur_user_config = SimpleNamespace(
+        one_dragon=SimpleNamespace(boss_claim_counts=""), commit=AsyncMock()
+    )
+
+    async def fake_launch(phase: str):
+        worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(
+            content=[
+                "MAS_STEP_BEGIN: uid-boss 自动首领讨伐-测试\n",
+                '"自动首领讨伐"：本轮奖励识别结果 "摩拉 x100"\n',
+                "MAS_STEP_DONE: uid-boss 自动首领讨伐-测试\n",
+            ],
+            status="首领领奖后容器后续步骤失败",
+        )
+        return True, False
+
+    worker._launch_v2_native_once = fake_launch
+    result = await worker._run_daily_flow_v2(
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
+    )
+    assert result["status"] == "failed"
+    assert worker._boss_claims_recorded is True
+    counts = boss_claim.decode_claim_counts(
+        worker.cur_user_config.one_dragon.boss_claim_counts
+    )
+    assert counts == {"uid-boss": 1}
+    worker.cur_user_config.commit.assert_awaited_once()
+    # 重复结算不重复计数。
+    await worker._record_boss_claims("".join(worker.cur_user_log.content))
+    assert boss_claim.decode_claim_counts(
+        worker.cur_user_config.one_dragon.boss_claim_counts
+    ) == {"uid-boss": 1}
+
+    # 下一轮按已累计次数重算剩余额度：上限 1 已用完，该步应被跳过。
+    worker.plan_combat_steps = [
+        {
+            "uid": "uid-boss",
+            "name": "自动首领讨伐",
+            "settings": {
+                "specifyRunCount": True,
+                "totalRunCountLimit": 1,
+                "runCount": 1,
+            },
+        }
+    ]
+    worker.use_execution_layer = True
+    await worker._apply_boss_claim_limits()
+    assert worker.plan_combat_steps[0]["settings"].get("bossClaimLimitReached") is True
+    assert worker._boss_limit_skipped
+
+
+async def test_daily_confirms_bgi_exit_before_restoring_receipt(tmp_path):
+    """结束日志先到、进程仍活且仍可能写盘时：先确认退出，再恢复槽位/全局叶子。"""
+
+    cfg = _flow_config()
+    worker, root, _owner = _worker(tmp_path, cfg)
+    globals_path = root / "User" / "config.json"
+    globals_before = json.loads(globals_path.read_text(encoding="utf-8"))
+    observed: dict[str, bool] = {}
+
+    async def fake_kill():
+        observed["slot_alive_during_stop"] = one_dragon.one_dragon_slot_path(
+            root
+        ).exists()
+        current = json.loads(globals_path.read_text(encoding="utf-8-sig"))
+        observed["globals_applied_during_stop"] = (
+            current["autoFightConfig"]["strategyName"] != "旧策略"
+        )
+        # 模拟旧 BGI 进程在结束日志之后、真正退出之前的延迟保存（ConfigService）：
+        # 若回执在确认退出前就恢复，这两个迟到写入会把原值再次覆盖。
+        current["autoFightConfig"]["strategyName"] = "BGI延迟保存覆盖"
+        globals_path.write_text(
+            json.dumps(current, ensure_ascii=False), encoding="utf-8"
+        )
+        one_dragon.write_file(
+            one_dragon.one_dragon_slot_path(root), {"Name": "BGI延迟保存槽位"}
+        )
+        return True
+
+    worker.kill_managed_process = fake_kill
+
+    async def fake_launch(phase: str):
+        worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(content=["日志"], status="Success!")
+        return True, True
+
+    worker._launch_v2_native_once = fake_launch
+    result = await worker._run_daily_flow_v2(
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
+    )
+    assert result["status"] == "completed"
+    assert observed == {
+        "slot_alive_during_stop": True,
+        "globals_applied_during_stop": True,
+    }
+    assert not one_dragon.one_dragon_slot_path(root).exists()
+    assert json.loads(globals_path.read_text(encoding="utf-8-sig")) == globals_before
+
+
+async def test_daily_stop_unconfirmed_blocks_and_keeps_receipt_for_finish(tmp_path):
+    cfg = _flow_config()
+    worker, root, _owner = _worker(tmp_path, cfg)
+    globals_path = root / "User" / "config.json"
+    globals_before = json.loads(globals_path.read_text(encoding="utf-8"))
+    worker.kill_managed_process = AsyncMock(return_value=False)
+
+    async def fake_launch(phase: str):
+        worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(content=["日志"], status="Success!")
+        return True, True
+
+    worker._launch_v2_native_once = fake_launch
+    result = await worker._run_daily_flow_v2(
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
+    )
+    assert result["status"] == "blocked"
+    assert result["reasons"] == ["bgi_stop_unconfirmed"]
+    assert result["launches"] == 1
+    assert one_dragon.one_dragon_slot_path(root).exists()
+    assert len(worker._v2_pending_receipts) == 1
+
+    # 收尾时确认停止后重试回执恢复。
+    worker.kill_managed_process = AsyncMock(return_value=True)
+    assert await worker._flush_v2_pending_receipts() == []
+    assert worker._v2_pending_receipts == []
+    assert not one_dragon.one_dragon_slot_path(root).exists()
+    assert json.loads(globals_path.read_text(encoding="utf-8-sig")) == globals_before
+
+
+async def test_daily_cleanup_failure_blocks_until_retry(tmp_path, monkeypatch):
+    cfg = _flow_config()
+    worker, root, _owner = _worker(tmp_path, cfg)
+    globals_path = root / "User" / "config.json"
+    globals_before = json.loads(globals_path.read_text(encoding="utf-8"))
+    real_cleanup = flow_runner.RuntimeReceipt.cleanup
+    calls = {"n": 0}
+
+    def flaky_cleanup(self):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ["模拟回执恢复失败"]
+        return real_cleanup(self)
+
+    monkeypatch.setattr(flow_runner.RuntimeReceipt, "cleanup", flaky_cleanup)
+
+    async def fake_launch(phase: str):
+        worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(content=["日志"], status="Success!")
+        return True, True
+
+    worker._launch_v2_native_once = fake_launch
+    result = await worker._run_daily_flow_v2(
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
+    )
+    assert result["status"] == "blocked"
+    assert result["reasons"] == ["cleanup_failed"]
+    assert result["warnings"]
+    assert one_dragon.one_dragon_slot_path(root).exists()
+    assert len(worker._v2_pending_receipts) == 1
+
+    assert await worker._flush_v2_pending_receipts() == []
+    assert worker._v2_pending_receipts == []
+    assert not one_dragon.one_dragon_slot_path(root).exists()
+    assert json.loads(globals_path.read_text(encoding="utf-8-sig")) == globals_before
+
+
+async def test_free_runner_blocks_before_materializing_when_stop_unconfirmed(tmp_path):
+    cfg = _flow_config(with_free=True)
+    worker, root, _owner = _worker(tmp_path, cfg)
+    worker.kill_managed_process = AsyncMock(return_value=False)
+    result = await worker._run_free_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
+    assert result["status"] == "blocked"
+    assert result["reasons"] == ["bgi_stop_unconfirmed"]
+    assert result["launches"] == 0
+    assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
+
+
+async def test_free_runner_stop_unconfirmed_defers_receipt_until_retry(tmp_path):
+    cfg = _flow_config(with_free=True)
+    worker, root, _owner = _worker(tmp_path, cfg)
+    _seed_free_group_copy(tmp_path)
+    # 第一次是物化前确认旧进程已退出（成功），第二次是执行后的停止确认（失败）。
+    worker.kill_managed_process = AsyncMock(side_effect=[True, False])
+
+    async def fake_exec(groups, *, phase="执行层"):
+        worker._exec_launch_started = True
+        worker._exec_stop_confirmed = False
+        worker.cur_user_log = SimpleNamespace(status="Success!", content=[])
+        return True
+
+    worker._run_execution_layer = fake_exec
+    result = await worker._run_free_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
+    assert result["status"] == "blocked"
+    assert result["reasons"] == ["bgi_stop_unconfirmed"]
+    assert (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
+    assert len(worker._v2_pending_receipts) == 1
+
+    worker.kill_managed_process = AsyncMock(return_value=True)
+    assert await worker._flush_v2_pending_receipts() == []
+    assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
+
+
+async def test_daily_runner_settles_boss_claims_when_cancelled(tmp_path):
+    cfg = _flow_config()
+    worker, root, _owner = _worker(tmp_path, cfg)
+    del worker._record_boss_claims
+    worker._boss_claims_recorded = False
+    worker._boss_claim_limited_uids = {"uid-boss"}
+    worker._boss_claim_counts = {}
+    worker.cur_user_config = SimpleNamespace(
+        one_dragon=SimpleNamespace(boss_claim_counts=""), commit=AsyncMock()
+    )
+
+    async def fake_launch(phase: str):
+        worker._v2_launch_started = True
+        worker.cur_user_log = SimpleNamespace(
+            content=[
+                "MAS_STEP_BEGIN: uid-boss 自动首领讨伐-测试\n",
+                '"自动首领讨伐"：本轮奖励识别结果 "摩拉 x100"\n',
+                "MAS_STEP_DONE: uid-boss 自动首领讨伐-测试\n",
+            ],
+            status="监控中被外层取消",
+        )
+        raise asyncio.CancelledError()
+
+    worker._launch_v2_native_once = fake_launch
+    with pytest.raises(asyncio.CancelledError):
+        await worker._run_daily_flow_v2(
+            {
+                "action": "run",
+                "engine": "native_daily_container",
+                "steps": flows.plan_daily(cfg),
+            }
+        )
+    counts = boss_claim.decode_claim_counts(
+        worker.cur_user_config.one_dragon.boss_claim_counts
+    )
+    assert counts == {"uid-boss": 1}
+    assert worker._boss_claims_recorded is True
+    worker.kill_managed_process.assert_awaited_once()
+    assert worker._v2_pending_receipts == []
+    assert not one_dragon.one_dragon_slot_path(root).exists()
+
+
+async def test_account_v2_hard_cancel_records_completed_daily_before_raising(tmp_path):
+    cfg = _flow_config(with_free=True)
+    worker, _root, _owner = _worker(tmp_path, cfg)
+    worker.script_config = SimpleNamespace(uid=SCRIPT)
+    worker.cur_user_config = SimpleNamespace(uid=USER)
+    worker.cancelled = False
+    started = asyncio.Event()
+
+    async def daily(entry):
+        return flows.make_flow_result(
+            "daily",
+            "completed",
+            engine="native_daily_container",
+            launches=1,
+            resource_possible=True,
+        )
+
+    async def slow_free(entry):
+        started.set()
+        await asyncio.sleep(60)
+
+    worker._run_daily_flow_v2 = daily
+    worker._run_free_flow_v2 = slow_free
+    task = asyncio.create_task(worker._run_account_v2())
+    await asyncio.wait_for(started.wait(), 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    summary = worker._flow_summary
+    assert summary is not None
+    statuses = {item["flow"]: item["status"] for item in summary["results"]}
+    assert statuses["daily"] == "completed"
+    assert statuses["free"] == "cancelled"
+    pushed = [call.args[0] for call in worker._push_dispatch_log.await_args_list]
+    assert any(line.startswith("日常流程：完成") for line in pushed)

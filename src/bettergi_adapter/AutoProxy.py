@@ -445,6 +445,8 @@ class AutoProxyTask(AutoProxyWorker):
         self._v2_daily_task_names: list[str] = []
         self._v2_launch_started = False
         self._exec_launch_started = False
+        self._exec_stop_confirmed = False
+        self._v2_pending_receipts: list[Any] = []
         self.daily_stamina_queue: list[dict[str, Any]] = []
         # 原生来源 + 覆写常规配置开启：把面板值写入 BGI **那份原生配置**（运行前快照、结束还原）。
         # 与 use_mas_config 分开：后者只决定「用哪份配置启动」，这里决定「要不要接管写入」。
@@ -1235,6 +1237,13 @@ class AutoProxyTask(AutoProxyWorker):
                 self._native_one_dragon_snapshot = None
                 self._reseed_global_config = None
             return
+        if getattr(self, "_flow_v2", False) and getattr(
+            self, "_v2_pending_receipts", None
+        ):
+            # 仍有停止/恢复未确认的回执：旧清理逻辑不得抢先删除槽位或恢复全局叶子。
+            logger.warning("三流程仍有未恢复的运行时回执，跳过旧清理逻辑")
+            self._reseed_global_config = None
+            return
         try:
             one_dragon.remove_materialized_script_groups(
                 self.script_root_path, self._materialized_script_groups
@@ -1594,6 +1603,62 @@ class AutoProxyTask(AutoProxyWorker):
     # 这一分支与旧两阶段运行完全隔离：只读 v2 flows + Plan 实例设置，每流程物化到
     # 运行时槽位/临时执行层组，普通失败不重试、不换引擎，结束/异常都靠回执恢复现场。
 
+    def _remember_pending_v2_receipt(self, receipt: Any) -> None:
+        pending = getattr(self, "_v2_pending_receipts", None)
+        if pending is None:
+            pending = []
+            self._v2_pending_receipts = pending
+        if not any(item is receipt for item in pending):
+            pending.append(receipt)
+
+    async def _flush_v2_pending_receipts(self) -> list[str]:
+        """在确认 BGI 已退出后重试未完成的回执恢复；返回仍未解决的错误。"""
+
+        pending = list(getattr(self, "_v2_pending_receipts", []) or [])
+        if not pending:
+            return []
+        remaining: list[Any] = []
+        errors: list[str] = []
+        for receipt in pending:
+            try:
+                receipt_errors = receipt.cleanup()
+            except Exception as exc:  # noqa: BLE001 - 清理失败改由调用方阻断后续
+                receipt_errors = [f"重试清理回执异常: {exc}"]
+            errors.extend(receipt_errors)
+            if receipt_errors:
+                remaining.append(receipt)
+        self._v2_pending_receipts = remaining
+        return errors
+
+    def _v2_cleanup_after_stop(
+        self, receipt: Any, *, stop_confirmed: bool
+    ) -> tuple[bool, list[str]]:
+        """停止确认后才恢复回执；停止/恢复未确认时保留回执供后续重试。"""
+
+        if not stop_confirmed:
+            self._remember_pending_v2_receipt(receipt)
+            return False, []
+        errors = receipt.cleanup()
+        if errors:
+            self._remember_pending_v2_receipt(receipt)
+            return False, errors
+        return True, []
+
+    async def _confirm_v2_bgi_stopped(self, *, replay: bool) -> bool:
+        """确认 BetterGI 进程已完全退出；取消信号继续向上传播。"""
+
+        if replay:
+            async with self._replay_before_stop():
+                return bool(await self.kill_managed_process())
+        return bool(await self.kill_managed_process())
+
+    def _record_v2_cancel_summary(self, summary: Any) -> None:
+        """硬取消穿透状态机时同步留痕已完成流程（随后仍会上抛取消）。"""
+
+        self._flow_summary = summary
+        self.run_complete = False
+        self._v2_cancel_lines = list(summary.get("lines") or [])
+
     async def _run_account_v2(self) -> None:
         """三流程 v2 账号运行：活动 → 日常 → 自由，由 flow_runtime 状态机驱动。"""
 
@@ -1603,20 +1668,33 @@ class AutoProxyTask(AutoProxyWorker):
             self.script_config, self.cur_user_config
         )
         ledger = flow_runtime.FlowLedger(Path(ledger_dir) / "flow_runs.json")
-        summary = await flow_runtime.run_account_flows(
-            self.flow_config,
-            ledger=ledger,
-            runners={
-                "daily": self._run_daily_flow_v2,
-                "free": self._run_free_flow_v2,
-            },
-            now=datetime.now().astimezone(),
-            # 宿主活动日历只读契约与 BGI 原生严格“仅活动”执行器均未就绪：
-            # 活动流程只做安全跳过，不调用任何普通 Auto* 任务。
-            snapshot=None,
-            capabilities=None,
-            is_cancelled=lambda: bool(self.cancelled),
-        )
+        self._v2_cancel_lines: list[str] = []
+        try:
+            summary = await flow_runtime.run_account_flows(
+                self.flow_config,
+                ledger=ledger,
+                runners={
+                    "daily": self._run_daily_flow_v2,
+                    "free": self._run_free_flow_v2,
+                },
+                now=datetime.now().astimezone(),
+                # 宿主活动日历只读契约与 BGI 原生严格“仅活动”执行器均未就绪：
+                # 活动流程只做安全跳过，不调用任何普通 Auto* 任务。
+                snapshot=None,
+                capabilities=None,
+                is_cancelled=lambda: bool(self.cancelled),
+                on_cancel=self._record_v2_cancel_summary,
+            )
+        except asyncio.CancelledError:
+            # 总时限/外部 task.cancel 导致的硬取消：留痕已完成结果，再继续上抛
+            # 让 asyncio.timeout 能转成 TimeoutError，不能被当成普通用户取消。
+            lines = list(getattr(self, "_v2_cancel_lines", []) or [])
+            for line in lines:
+                with suppress(Exception):
+                    await self._push_dispatch_log(line)
+            with suppress(Exception):
+                await self.script_info.set_log("\n".join(lines))
+            raise
         self._flow_summary = summary
         results = list(summary.get("results") or [])
         lines = list(summary.get("lines") or [])
@@ -1706,8 +1784,8 @@ class AutoProxyTask(AutoProxyWorker):
             await self.script_info.set_log(
                 f"{self.cur_user_log.status}\n正在中止相关程序"
             )
-            async with self._replay_before_stop():
-                await self.kill_managed_process()
+        # 进程停止/确认由调用方在所有结果路径统一处理（结束日志可能早于进程真正退出，
+        # 不能在进程仍存活、仍可能延迟写盘时恢复运行槽位/全局叶子）。
         return self._v2_launch_started, success
 
     def _v2_advanced_global_plan(self) -> tuple[list[tuple[str, str]], list[str]]:
@@ -1840,48 +1918,84 @@ class AutoProxyTask(AutoProxyWorker):
         warnings: list[str] = []
         success = False
         error_text = ""
+        cancelled = False
+        stop_confirmed = False
+        cleanup_ok = False
+        previous_log = self.cur_user_log
+        daily_log = None
         try:
-            # 共享默认先写、高级策略后写（队伍策略优先）；两者都登记进本流程全局快照。
-            self._reseed_global_config = run.receipt.globals_before
-            self._apply_shared_autofight_defaults()
-            for profile, scope in pairs:
-                strategy = autofight.find_advanced_strategy(
-                    self.advanced_strategies, profile
-                )
-                touched = autofight.apply_advanced_strategy_globals(
-                    self.script_root_path,
-                    strategy,
-                    scope,
-                    origin=self._reseed_global_config,
-                )
-                if touched:
-                    logger.info(
-                        f"三流程日常容器：高级策略 {profile}/{scope} 写入 "
-                        f"{len(touched)} 个全局 AutoFight 字段"
-                    )
-            _, success = await self._launch_v2_native_once(flow_runner.DAILY_PHASE)
-        except asyncio.CancelledError:
             try:
-                await self.kill_managed_process()
-            except Exception:
-                logger.warning("取消日常流程时中止 BetterGI 失败", exc_info=True)
-            raise
-        except Exception as exc:
-            error_text = f"{type(exc).__name__}: {exc}"
-            logger.opt(exception=True).warning(
-                f"三流程日常容器启动/监控异常: {error_text}"
-            )
-            with suppress(Exception):
-                await self.kill_managed_process()
+                # 共享默认先写、高级策略后写（队伍策略优先）；两者都登记进本流程全局快照。
+                self._reseed_global_config = run.receipt.globals_before
+                self._apply_shared_autofight_defaults()
+                for profile, scope in pairs:
+                    strategy = autofight.find_advanced_strategy(
+                        self.advanced_strategies, profile
+                    )
+                    touched = autofight.apply_advanced_strategy_globals(
+                        self.script_root_path,
+                        strategy,
+                        scope,
+                        origin=self._reseed_global_config,
+                    )
+                    if touched:
+                        logger.info(
+                            f"三流程日常容器：高级策略 {profile}/{scope} 写入 "
+                            f"{len(touched)} 个全局 AutoFight 字段"
+                        )
+                _, success = await self._launch_v2_native_once(flow_runner.DAILY_PHASE)
+            except asyncio.CancelledError:
+                cancelled = True
+            except Exception as exc:
+                error_text = f"{type(exc).__name__}: {exc}"
+                logger.opt(exception=True).warning(
+                    f"三流程日常容器启动/监控异常: {error_text}"
+                )
+            if self.cur_user_log is not previous_log:
+                daily_log = self.cur_user_log
+            # 首领奖励入账只依赖日志里已确认的领奖记录，不依赖整个容器最终状态：
+            # 即使后续步骤失败/取消，已实际领取的次数也必须累计，不能漏记下一轮仍按旧额度。
+            if daily_log is not None:
+                content = "".join(daily_log.content)
+                if content.strip():
+                    try:
+                        await self._record_boss_claims(content)
+                    except asyncio.CancelledError:
+                        cancelled = True
+                    except Exception:
+                        logger.warning("三流程日常容器首领领奖落账异常", exc_info=True)
+            # 成功分支同样先确认进程退出（BGI 结束日志早于进程结束/延迟保存）；
+            # 普通任务失败只要停止+恢复确认成功，就仍允许自由流程继续。
+            try:
+                stop_confirmed = await self._confirm_v2_bgi_stopped(
+                    replay=not success and not cancelled
+                )
+            except asyncio.CancelledError:
+                cancelled = True
+                stop_confirmed = False
+            try:
+                cleanup_ok, cleanup_errors = self._v2_cleanup_after_stop(
+                    run.receipt, stop_confirmed=stop_confirmed
+                )
+            except asyncio.CancelledError:
+                self._remember_pending_v2_receipt(run.receipt)
+                cancelled = True
         finally:
-            cleanup_errors = run.cleanup()
             self._reseed_global_config = None
+        if cancelled:
+            raise asyncio.CancelledError()
         launches = 1 if self._v2_launch_started else 0
-        status = "completed" if success else "failed"
-        reasons = [] if success else ["engine_failed"]
+        if cleanup_ok:
+            status = "completed" if success else "failed"
+            reasons = [] if success else ["engine_failed"]
+        else:
+            status = "blocked"
+            reasons = [
+                "bgi_stop_unconfirmed" if not stop_confirmed else "cleanup_failed"
+            ]
         step_failures = 0
-        if success and self.cur_user_log is not None:
-            content = "".join(self.cur_user_log.content)
+        if success and daily_log is not None:
+            content = "".join(daily_log.content)
             with suppress(Exception):
                 parsed_steps = (
                     _merge_one_dragon_reports(
@@ -1895,12 +2009,14 @@ class AutoProxyTask(AutoProxyWorker):
                     matched = _MAS_PLAN_DONE_WITH_FAILURES_RE.search(content)
                     if matched:
                         step_failures = int(matched.group(1))
-            with suppress(Exception):
-                await self._record_boss_claims(content)
-            if step_failures:
+            if step_failures and cleanup_ok:
                 status = "partial"
                 warnings.append(f"{step_failures} 个步骤失败（已跳过继续）")
         warnings.extend(cleanup_errors)
+        if not stop_confirmed:
+            warnings.append("BetterGI 进程停止未确认，已保留清理回执并阻断后续流程")
+        elif not cleanup_ok:
+            warnings.append("运行时回执恢复失败，已保留回执并阻断后续流程")
         if error_text:
             warnings.append(error_text)
         return flow_model.make_flow_result(
@@ -1917,6 +2033,23 @@ class AutoProxyTask(AutoProxyWorker):
         """自由流程：只排日常之后，独立一次 ``--startGroups``，仅非内置自定义段。"""
 
         engine = "mas_execution_layer"
+        self._exec_launch_started = False
+        self._exec_stop_confirmed = False
+        try:
+            previous_stopped = bool(await self.kill_managed_process())
+        except Exception as exc:  # noqa: BLE001 - 停止未确认必须阻断后续物化
+            logger.opt(exception=True).warning(
+                f"自由流程启动前确认旧 BetterGI 退出异常: {exc}"
+            )
+            previous_stopped = False
+        if not previous_stopped:
+            return flow_model.make_flow_result(
+                "free",
+                "blocked",
+                engine=engine,
+                reasons=["bgi_stop_unconfirmed"],
+                warnings=["旧 BetterGI 进程未确认退出，未物化自由流程"],
+            )
         try:
             queue = flow_runner.free_queue(self.flow_config or {})
             segments = one_dragon_bridge.build_execution_segments(
@@ -1953,37 +2086,72 @@ class AutoProxyTask(AutoProxyWorker):
         success = False
         error_text = ""
         warnings: list[str] = []
+        cancelled = False
+        cleanup_ok = False
+        cleanup_errors: list[str] = []
+        stop_confirmed = False
         try:
-            self._exec_runs_custom_groups = True
-            self._exec_runs_builtin_combat = False
-            await self.cur_user_item.set_state(status="运行")
-            success = await self._run_execution_layer(
-                run.group_names, phase=flow_runner.FREE_PHASE
-            )
-        except asyncio.CancelledError:
             try:
-                await self.kill_managed_process()
-            except Exception:
-                logger.warning("取消自由流程时中止 BetterGI 失败", exc_info=True)
-            raise
-        except Exception as exc:
-            error_text = f"{type(exc).__name__}: {exc}"
-            logger.opt(exception=True).warning(f"三流程自由流程执行异常: {error_text}")
-            with suppress(Exception):
-                await self.kill_managed_process()
+                self._exec_runs_custom_groups = True
+                self._exec_runs_builtin_combat = False
+                await self.cur_user_item.set_state(status="运行")
+                success = await self._run_execution_layer(
+                    run.group_names, phase=flow_runner.FREE_PHASE
+                )
+            except asyncio.CancelledError:
+                cancelled = True
+            except Exception as exc:
+                error_text = f"{type(exc).__name__}: {exc}"
+                logger.opt(exception=True).warning(
+                    f"三流程自由流程执行异常: {error_text}"
+                )
+            # _run_execution_layer 的 finally 已尝试停止并记录确认结果；
+            # 若仍为 False（未执行到 finally 或停止失败），再尝试一次确认。
+            stop_confirmed = bool(getattr(self, "_exec_stop_confirmed", False))
+            if not stop_confirmed:
+                try:
+                    stop_confirmed = bool(await self.kill_managed_process())
+                except asyncio.CancelledError:
+                    cancelled = True
+                    stop_confirmed = False
+                except Exception as exc:  # noqa: BLE001
+                    logger.opt(exception=True).warning(
+                        f"自由流程确认 BetterGI 退出异常: {exc}"
+                    )
+                    stop_confirmed = False
+            try:
+                cleanup_ok, cleanup_errors = self._v2_cleanup_after_stop(
+                    run.receipt, stop_confirmed=stop_confirmed
+                )
+            except asyncio.CancelledError:
+                self._remember_pending_v2_receipt(run.receipt)
+                cancelled = True
         finally:
-            warnings.extend(run.cleanup())
+            pass
+        if cancelled:
+            raise asyncio.CancelledError()
         launches = 1 if self._exec_launch_started else 0
-        status = "completed" if success else "failed"
-        if (
-            success
-            and self.cur_user_log is not None
-            and self.cur_user_log.status != "Success!"
-        ):
-            status = "partial"
+        if cleanup_ok:
+            status = "completed" if success else "failed"
+            if (
+                success
+                and self.cur_user_log is not None
+                and self.cur_user_log.status != "Success!"
+            ):
+                status = "partial"
+            reasons = [] if success else ["engine_failed"]
+        else:
+            status = "blocked"
+            reasons = [
+                "bgi_stop_unconfirmed" if not stop_confirmed else "cleanup_failed"
+            ]
+        warnings.extend(cleanup_errors)
+        if not stop_confirmed:
+            warnings.append("BetterGI 进程停止未确认，已保留清理回执并阻断后续流程")
+        elif not cleanup_ok:
+            warnings.append("运行时回执恢复失败，已保留回执并阻断后续流程")
         if error_text:
             warnings.append(error_text)
-        reasons = [] if success else ["engine_failed"]
         return flow_model.make_flow_result(
             "free",
             status,
@@ -2532,11 +2700,13 @@ class AutoProxyTask(AutoProxyWorker):
           进 BGI，若仍判成功，用户会看到「一条龙直接完成」而任务实际没跑。
         """
         self._exec_launch_started = False
+        self._exec_stop_confirmed = False
         group_names = list(
             self.exec_group_names if group_names is None else group_names
         )
         if not group_names:
             # 没有需要接管的段 = 本次没有执行层任务要跑，不建记录
+            self._exec_stop_confirmed = True
             return True
 
         # 执行层是一次真实运行，必须留下 log_record：否则本账号这次运行在 MAS 侧没有
@@ -2706,7 +2876,7 @@ class AutoProxyTask(AutoProxyWorker):
                 # 结束进程前补一张当前画面；本轮已有截图则不重复抓取。
                 await self._capture_error_screenshot(f"执行层失败：{failure_reason}")
             # 执行层结束后还可能运行一条龙，账号终态由后续调度与收尾确认。
-            await self.kill_managed_process()
+            self._exec_stop_confirmed = bool(await self.kill_managed_process())
             # 「段」组文件由 _restore_one_dragon_config 统一删除（含异常路径）
 
         # 累计成功领奖：日志已在 monitor.stop() 前捕获完毕，这里按步骤 uid 还原次数并落库。
@@ -3220,7 +3390,21 @@ class AutoProxyTask(AutoProxyWorker):
             with suppress(Exception):
                 await self.log_monitor.stop()
         async with self._replay_before_stop():
-            await self.kill_managed_process()
+            stop_confirmed = await self.kill_managed_process()
+        if getattr(self, "_flow_v2", False):
+            if stop_confirmed:
+                with suppress(Exception):
+                    pending_errors = await self._flush_v2_pending_receipts()
+                    if pending_errors:
+                        logger.warning(
+                            f"账号 {self.cur_user_item.name} 三流程回执仍未恢复: "
+                            f"{'；'.join(pending_errors)}"
+                        )
+            if getattr(self, "_v2_pending_receipts", None):
+                logger.warning(
+                    f"账号 {self.cur_user_item.name} BetterGI 退出未确认，"
+                    "暂不恢复三流程运行时回执"
+                )
 
         # 关闭游戏可能撞上客户端自行退出；运行结果仍须保存。
         try:
