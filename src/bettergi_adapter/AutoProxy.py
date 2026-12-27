@@ -62,6 +62,7 @@ import bettergi_adapter.report as _format_bettergi
 
 from .constants import _BGI_BUILTIN_ONE_DRAGON_GROUPS
 from .history import FailureReplay, save_history
+from .tools.flow_projection import project_runtime_fields
 from .tools import (
     account_switch,
     account_switch_native,
@@ -429,6 +430,14 @@ class AutoProxyTask(AutoProxyWorker):
         # 任务字段视图：shared 取托管 `Shared`，否则取账号 `OneDragon`（两侧同名字段）。
         # 只用于**读**；账号私有字段（`BossClaimCounts`）始终从 `cur_user_config.one_dragon` 读写。
         self.od_fields = config_source.task_fields(self.script_config, config)
+        # 三流程 v2 是执行真相源：只投影本次运行输入，绝不回退读取旧 queue/groups/plan。
+        self.flow_projection = (
+            project_runtime_fields(self.od_fields) if self.use_mas_config else None
+        )
+        if self.flow_projection is not None:
+            self.od_fields = self.flow_projection.fields
+            for _warning in self.flow_projection.warnings:
+                logger.warning(f"三流程运行器：{_warning}")
         # 原生来源 + 覆写常规配置开启：把面板值写入 BGI **那份原生配置**（运行前快照、结束还原）。
         # 与 use_mas_config 分开：后者只决定「用哪份配置启动」，这里决定「要不要接管写入」。
         # ⚠️ 该开关已从 BetterGI 账号页隐藏，改由配置来源派生（BetterGIUserConfig.load：
@@ -551,6 +560,9 @@ class AutoProxyTask(AutoProxyWorker):
     async def prepare_account(self):
         self._reset_error_screenshots()
         self._reset_route_reporting()
+        if self.flow_projection is not None:
+            for _warning in self.flow_projection.warnings:
+                await self._push_dispatch_log(f"三流程运行器：{_warning}")
         self.bettergi_process_manager = ProcessManager(reseek_target=True)
         self.wait_event = asyncio.Event()
 
