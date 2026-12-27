@@ -85,6 +85,7 @@ def materialize_daily_slot(
     party_name: str = "",
     daily_reward_party_name: str = "",
     auto_boss_strategy_name: str = "",
+    stamina_segments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """只读种子物化原生日常槽位，再插入独立容器计划。
 
@@ -115,7 +116,15 @@ def materialize_daily_slot(
     )
     slot_name = one_dragon.launch_slot_name()
     native_slot = one_dragon.load_one_dragon(root_path, slot_name)
-    plan = build_daily_plan(orders)
+    created_groups: list[str] = []
+    effective_orders = dict(orders)
+    if stamina_segments:
+        from . import one_dragon_bridge
+        paths = one_dragon_bridge.write_execution_groups(root_path, user_id, stamina_segments)
+        created_groups = [str(p) for p in paths]
+        # 同一物化事务中实际生成的组名覆盖调用方预填的名称，避免两处漂移。
+        effective_orders["stamina_groups"] = [p.stem for p in paths]
+    plan = build_daily_plan(effective_orders)
     container = inject_into_slot(native_slot, plan)
     one_dragon.write_one_dragon(root_path, slot_name, container)
-    return {"slot": slot_name, "tasks": plan.names(), "taskOrder": list(container["TaskOrder"])}
+    return {"slot": slot_name, "tasks": plan.names(), "taskOrder": list(container["TaskOrder"]), "createdGroups": created_groups}
