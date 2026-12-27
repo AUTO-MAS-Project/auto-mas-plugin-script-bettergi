@@ -755,6 +755,49 @@ def advanced_strategy_task_overrides(
     return out
 
 
+def advanced_strategy_global_leaves(
+    strategy: dict[str, Any], scope: str
+) -> dict[tuple[str, ...], Any]:
+    """返回高级策略在某作用域需写入全局 config.json 的叶子及目标值（纯函数）。
+
+    与 :func:`apply_advanced_strategy_globals` 使用同一套归一化与叶子映射；三流程
+    单进程日常容器用它预先合并多个实例/作用域的策略，同一叶子要求不同值时 fail-closed。
+    """
+    if scope not in ("domain", "leyline", "boss", "stygian"):
+        return {}
+    values = advanced_strategy_raw_values(strategy, scope)
+    if not values:
+        return {}
+
+    converters = _advanced_raw_converters()
+    normalized: dict[str, Any] = {}
+    for key, value in values.items():
+        converter = converters.get(key)
+        if converter is None:
+            continue
+        try:
+            normalized[key] = converter(value)
+        except (TypeError, ValueError) as error:
+            logger.warning(f"高级策略 {scope}.{key} 值无效，已忽略: {error}")
+    if not normalized:
+        return {}
+
+    leaves: dict[tuple[str, ...], Any] = {}
+    for key, value in normalized.items():
+        if key.startswith("finishDetectConfig."):
+            finish_key = key.split(".", 1)[1]
+            if finish_key in _FINISH_CONVERTERS:
+                leaves[("autoFightConfig", "finishDetectConfig", finish_key)] = value
+        elif key in _SHARED_GLOBAL_KEYS:
+            leaves[("autoFightConfig", key)] = value
+    # 地脉花正常使用自己的 fightConfig；通用项与盾奶四项同时写自身载体。
+    if scope == "leyline":
+        for key, value in normalized.items():
+            if key in _SHARED_LEYLINE_KEYS:
+                leaves[("autoLeyLineOutcropConfig", "fightConfig", key)] = value
+    return leaves
+
+
 def apply_advanced_strategy_globals(
     root: Path,
     strategy: dict[str, Any],
@@ -769,25 +812,10 @@ def apply_advanced_strategy_globals(
     精确还原。调用顺序：先共享默认，再队伍高级策略，因此队伍策略优先。
     """
 
-    if scope not in ("domain", "leyline", "boss", "stygian"):
-        return set()
-    values = advanced_strategy_raw_values(strategy, scope)
-    if not values:
+    leaves = advanced_strategy_global_leaves(strategy, scope)
+    if not leaves:
         return set()
     from . import one_dragon
-
-    converters = _advanced_raw_converters()
-    normalized: dict[str, Any] = {}
-    for key, value in values.items():
-        converter = converters.get(key)
-        if converter is None:
-            continue
-        try:
-            normalized[key] = converter(value)
-        except (TypeError, ValueError) as error:
-            logger.warning(f"高级策略 {scope}.{key} 值无效，已忽略: {error}")
-    if not normalized:
-        return set()
 
     touched: set[tuple[str, ...]] = set()
     with one_dragon.GLOBAL_CONFIG_LOCK:
@@ -797,32 +825,15 @@ def apply_advanced_strategy_globals(
             config = {}
         changed = False
 
-        def apply_leaf(leaf: tuple[str, ...], value: Any) -> None:
-            nonlocal changed
+        for leaf, value in leaves.items():
             existed, current = _leaf_state(config, leaf)
             if existed and current == value:
-                return
+                continue
             if origin is not None and leaf not in origin:
                 origin[leaf] = (existed, current if existed else None)
             if _set_path(config, leaf, value):
                 touched.add(leaf)
                 changed = True
-
-        for key, value in normalized.items():
-            if key.startswith("finishDetectConfig."):
-                finish_key = key.split(".", 1)[1]
-                if finish_key in _FINISH_CONVERTERS:
-                    apply_leaf(
-                        ("autoFightConfig", "finishDetectConfig", finish_key), value
-                    )
-            elif key in _SHARED_GLOBAL_KEYS:
-                apply_leaf(("autoFightConfig", key), value)
-
-        # 地脉花正常使用自己的 fightConfig；通用项与盾奶四项同时写自身载体。
-        if scope == "leyline":
-            for key, value in normalized.items():
-                if key in _SHARED_LEYLINE_KEYS:
-                    apply_leaf(("autoLeyLineOutcropConfig", "fightConfig", key), value)
         if changed:
             one_dragon.write_file(config_path, config)
     return touched

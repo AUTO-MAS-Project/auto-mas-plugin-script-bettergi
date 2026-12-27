@@ -1227,6 +1227,22 @@ def _slot_backup_path(script_id: str) -> Path:
     )
 
 
+def runtime_slot_paths(root: Path, script_id: str) -> dict[str, Path]:
+    """返回三流程运行事务需要快照/恢复的运行时槽位相关路径（不触碰磁盘）。
+
+    ``slot`` 是 BGI 运行时槽位配置，``owner``/``backup`` 是既有
+    ``write_user_one_dragon`` 用来标记本轮写入与备份用户同名配置的旁路文件。
+    三流程事务会整份快照/恢复这些文件，因此不会把上次残留或 BGI 运行期
+    裁剪后的内容留成下一轮种子。
+    """
+
+    return {
+        "slot": one_dragon_slot_path(root),
+        "owner": _slot_owner_path(script_id),
+        "backup": _slot_backup_path(script_id),
+    }
+
+
 def remove_one_dragon_slot(root: Path, script_id: str) -> bool:
     """删除 MAS 运行时槽位配置（幂等）。返回是否确实存在并删除了。
 

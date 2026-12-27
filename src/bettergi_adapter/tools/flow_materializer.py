@@ -66,10 +66,12 @@ def inject_into_slot(slot: Mapping[str, Any], plan: DailyContainerPlan) -> dict[
     config["TaskOrder"] = order
     config["TaskEnabledList"] = enabled
     config["Name"] = config.get("Name") or "MAS独立配置"
-    try:
-        config["NextTaskId"] = max(int(config.get("NextTaskId") or 0), 0) + len(order)
-    except (TypeError, ValueError):
-        pass
+    # BGI 的 NextTaskId 是“从此任务 Id 开始执行”的字符串任务 Id（见 0.68
+    # OneDragonFlowConfig / OneDragonTask.SkipToStartTask），不是数字序号。
+    # 运行时容器必须从头按 TaskOrder 执行，写数字只会触发“未找到标记的任务”告警。
+    config["NextTaskId"] = ""
+    # 三流程由 MAS 自己管理游戏生命周期；原生容器绝不能顺手关闭游戏/软件。
+    config["CompletionAction"] = "无"
     return config
 
 
@@ -86,6 +88,7 @@ def materialize_daily_slot(
     daily_reward_party_name: str = "",
     auto_boss_strategy_name: str = "",
     stamina_segments: list[dict[str, Any]] | None = None,
+    settings: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """只读种子物化原生日常槽位，再插入独立容器计划。
 
@@ -98,6 +101,14 @@ def materialize_daily_slot(
     seed = one_dragon.load_seed_template()
     if not isinstance(seed, dict) or not seed:
         raise RuntimeError("无法读取只读原生种子模板")
+    # 原生右栏设置（合成树脂国家/保留数、尘歌壶购买、每日奖励队伍等）仍以只读
+    # owner 副本为权威源；只拷贝白名单设置叶子，绝不把任务列表/启用表带进种子。
+    if settings:
+        allowed = one_dragon._ONE_DRAGON_SETTING_SET
+        for key, value in settings.items():
+            if key in allowed:
+                seed[key] = copy.deepcopy(value)
+    seed["CompletionAction"] = "无"
     # 原生容器只负责树脂和领奖；战斗体力由独立 MAS 组在 TaskOrder 中承载。
     native_names = {"合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励"}
     native_queue = [

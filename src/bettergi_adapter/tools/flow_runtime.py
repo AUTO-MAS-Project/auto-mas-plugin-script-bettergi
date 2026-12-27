@@ -57,6 +57,12 @@ REASON_LABELS = {
     "runner_result_invalid": "执行器返回无效结果",
     "no_flow_runner": "流程执行器未注册",
     "missing_plan": "缺少流程计划",
+    "engine_failed": "BetterGI 返回失败结果",
+    "materialize_failed": "流程物化失败，未启动 BetterGI",
+    "advanced_strategy_global_conflict": (
+        "多套高级战斗策略对同一全局 AutoFight 设置要求不同，已安全跳过"
+    ),
+    "owner_cache_changed": "owner 缓存被意外改写，已中止",
 }
 
 
