@@ -135,6 +135,41 @@ def _overlay_shared(base: dict[str, Any], raw_shared: Any) -> dict[str, Any]:
     return result
 
 
+def read_native_task_baseline(root: Path) -> dict[str, dict[str, Any]]:
+    """读取旧自定义策略未覆盖时实际继承到的原生任务级取值。
+
+    迁移必须抵消默认策略里新增的任务项时，不能把“旧档没写”当成 0；这里按
+    BGI 0.68 的任务配置键读取，缺失才用原生默认值。
+    """
+
+    from . import one_dragon
+
+    config = one_dragon.read_file(one_dragon._global_config_path(Path(root)))
+    config = config if isinstance(config, dict) else {}
+    boss = config.get("autoBossConfig")
+    boss = boss if isinstance(boss, dict) else {}
+    leyline = config.get("autoLeyLineOutcropConfig")
+    leyline = leyline if isinstance(leyline, dict) else {}
+    revive_default = 3
+    timeout_default = 240
+    leyline_timeout_default = 120
+    revive_raw = boss.get(
+        "reviveRetryCount", boss.get("rviveRetryCount", revive_default)
+    )
+    return {
+        "boss": {
+            "AutoBossReviveRetryCount": int(revive_raw),
+            "AutoBossReturnToStatueAfterEachRound": bool(
+                boss.get("returnToStatueAfterEachRound", False)
+            ),
+            "AutoBossTimeout": int(boss.get("timeout", timeout_default)),
+        },
+        "leyline": {
+            "LeyLineTimeout": int(leyline.get("timeout", leyline_timeout_default))
+        },
+    }
+
+
 def _baseline_layers(root: Path, raw_shared: Any) -> dict[str, dict[str, Any]]:
     native = read_native_baseline(root)
     general = _overlay_shared(native["general"], raw_shared)
@@ -144,7 +179,11 @@ def _baseline_layers(root: Path, raw_shared: Any) -> dict[str, dict[str, Any]]:
         for key in LEYLINE_KEYS:
             if key in shared:
                 leyline[key] = copy.deepcopy(shared[key])
-    return {"general": general, "leyline": leyline}
+    return {
+        "general": general,
+        "leyline": leyline,
+        "task": read_native_task_baseline(root),
+    }
 
 
 def _sanitize_v2_settings(raw: Any) -> dict[str, dict[str, Any]]:
@@ -426,6 +465,7 @@ def migrate_legacy_strategies(
     legacy = autofight.parse_advanced_strategies(raw)
     old_default = legacy[0]
     universal_general = copy.deepcopy(layers["general"])
+    native_leyline = copy.deepcopy(layers["leyline"])
     old_default_general = dict(old_default.get("settings", {}).get("general") or {})
     default_general = copy.deepcopy(universal_general)
     default_general.update(
@@ -435,15 +475,22 @@ def migrate_legacy_strategies(
             if key in old_default_general
         }
     )
-    # 默认项保留它原来的任务专用配置，并把自己的通用覆盖表达到地脉花专用项上，
-    # 以免“复制的原生地脉花基线”把它原先的显式覆盖静默吞掉。
+    # 默认项保留原来的任务专用配置，并把它的通用覆盖表达到地脉花专用项上。
     default_settings = copy.deepcopy(old_default.get("settings") or {})
     default_settings["general"] = copy.deepcopy(default_general)
-    legacy_ley = autofight.advanced_strategy_raw_values(old_default, "leyline")
+    legacy_default_raw = {
+        scope: autofight.advanced_strategy_raw_values(old_default, scope)
+        for scope in ("domain", "leyline", "boss", "stygian", "custom")
+    }
+    default_leyline = copy.deepcopy(native_leyline)
+    for key in LEYLINE_KEYS:
+        if key in legacy_default_raw["leyline"]:
+            default_leyline[key] = copy.deepcopy(legacy_default_raw["leyline"][key])
+    # 地脉花保留原生私有值；默认策略原先的通用覆盖另存为显式 leyline 增量。
     leyline_overrides = dict(default_settings.get("leyline") or {})
     for key in LEYLINE_KEYS:
-        if key in old_default_general and key in legacy_ley:
-            leyline_overrides[key] = copy.deepcopy(legacy_ley[key])
+        if key in old_default_general and key in legacy_default_raw["leyline"]:
+            leyline_overrides[key] = copy.deepcopy(legacy_default_raw["leyline"][key])
     if leyline_overrides:
         default_settings["leyline"] = leyline_overrides
     migrated: list[dict[str, Any]] = [
@@ -451,32 +498,75 @@ def migrate_legacy_strategies(
             "name": autofight.ADVANCED_STRATEGY_DEFAULT_NAME,
             "schema": SCHEMA_VERSION,
             "settings": default_settings,
-            "leylineBase": copy.deepcopy(layers["leyline"]),
+            "leylineBase": copy.deepcopy(native_leyline),
         }
     ]
-    # 只有默认策略真正改过的字段才需要旧自定义显式抵消。
-    default_overrides = {
-        key: value
-        for key, value in default_general.items()
-        if key in GENERAL_KEYS and universal_general.get(key) != value
-    }
+    task_baseline = layers.get("task", {})
     for old in legacy[1:]:
-        settings = copy.deepcopy(old.get("settings") or {})
+        old_settings = copy.deepcopy(old.get("settings") or {})
+        settings = copy.deepcopy(old_settings)
         explicit = (
-            settings.get("general") if isinstance(settings.get("general"), dict) else {}
+            dict(old_settings.get("general"))
+            if isinstance(old_settings.get("general"), dict)
+            else {}
         )
-        cancel = {
-            key: copy.deepcopy(universal_general[key])
-            for key in default_overrides
-            if key not in explicit
+        old_global_raw = {
+            scope: autofight.advanced_strategy_raw_values(old, scope)
+            for scope in GLOBAL_SCOPES
         }
-        if cancel:
-            settings["general"] = {**cancel, **explicit}
+        # 旧自定义在公共作用域上的值是 universal 基线 + 自己的显式项。
+        # 新默认策略可能带有旧默认自己的修改，只对这些真实差异补显式值。
+        for key in GENERAL_KEYS:
+            target_scope = next(
+                (
+                    scope
+                    for scope in GLOBAL_SCOPES
+                    if scope in autofight.ADVANCED_STRATEGY_GENERAL_APPLICABILITY[key]
+                ),
+                None,
+            )
+            if target_scope is None:
+                continue
+            desired = old_global_raw[target_scope].get(key, universal_general[key])
+            inherited = default_general[key]
+            if desired != inherited:
+                explicit[key] = copy.deepcopy(desired)
+        if explicit:
+            settings["general"] = explicit
+
+        # 地脉花不是公共全局的镜像：逐项比较旧档实际私有值与“继承新默认后
+        # 会被通用增量/默认地脉基线条目覆盖成什么”，不同才写 leyline 增量。
+        old_leyline_raw = autofight.advanced_strategy_raw_values(old, "leyline")
+        old_effective_leyline = copy.deepcopy(native_leyline)
+        for key in LEYLINE_KEYS:
+            if key in old_leyline_raw:
+                old_effective_leyline[key] = copy.deepcopy(old_leyline_raw[key])
+        leyline_delta = dict(settings.get("leyline") or {})
+        for key in LEYLINE_KEYS:
+            candidate = explicit[key] if key in explicit else default_leyline[key]
+            if candidate != old_effective_leyline[key]:
+                leyline_delta[key] = copy.deepcopy(old_effective_leyline[key])
+        if leyline_delta:
+            settings["leyline"] = leyline_delta
+
+        # 旧自定义不继承旧默认的任务级覆盖；新格式会继承，因此用原生实际值
+        # 作为显式增量抵消。旧自定义自己写过的字段原样保留，绝不把缺省当 0。
+        for scope in ("boss", "leyline"):
+            default_scope = default_settings.get(scope)
+            if not isinstance(default_scope, dict):
+                continue
+            own_scope = settings.get(scope)
+            own_scope = dict(own_scope) if isinstance(own_scope, dict) else {}
+            native_scope = task_baseline.get(scope, {})
+            for key in default_scope:
+                if key not in own_scope and key in native_scope:
+                    own_scope[key] = copy.deepcopy(native_scope[key])
+            if own_scope:
+                settings[scope] = own_scope
         migrated.append(
             {
                 "name": old["name"],
                 "schema": SCHEMA_VERSION,
-                # 原样保留自定义策略自己的任务字段和 custom 字段。
                 "settings": settings,
             }
         )

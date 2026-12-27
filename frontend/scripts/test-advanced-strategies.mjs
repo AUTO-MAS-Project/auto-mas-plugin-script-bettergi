@@ -11,6 +11,7 @@ import {
   ADVANCED_UNIVERSAL_KEYS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
   advancedStrategyTaskSettings,
+  duplicateAdvancedStrategy,
   effectiveAdvancedStrategyName,
   nextAdvancedStrategyCopyName,
   normalizeAdvancedStrategies,
@@ -469,4 +470,23 @@ test('schema=2 preserves inherited model metadata and leyline private values', (
   assert.deepEqual(normalized[1].settings.general, { enableCombatTargeting: true })
   assert.equal(normalized[1].settings.leyline?.burstEnabled, false)
   assert.equal('burstEnabled' in (normalized[1].settings.general ?? {}), false)
+})
+
+test('copying schema=2 default keeps the effective leylline values instead of leaking global baseline', () => {
+  const source = {
+    name: DEFAULT_ADVANCED_STRATEGY_NAME,
+    schema: 2,
+    settings: {
+      general: { burstEnabled: false, lockLostWaitTime: 0.5 },
+      leyline: { burstEnabled: true },
+    },
+    leylineBase: { burstEnabled: true, swimmingEnabled: true },
+  }
+  const copied = duplicateAdvancedStrategy(source, '副本')
+  assert.equal(copied.name, '副本')
+  assert.equal(copied.schema, 2)
+  assert.equal(copied.settings.leyline?.burstEnabled, true)
+  // 通用完整快照保留用于自定义组/任务继承，但副本有等价的地脉花显式值。
+  assert.equal(copied.settings.general?.burstEnabled, false)
+  assert.equal(copied.settings.leyline?.swimmingEnabled, true)
 })

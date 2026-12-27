@@ -50,6 +50,28 @@ export type AdvancedStrategy = {
   leylineBase?: Record<string, Value>
 }
 
+/**
+ * 复制一个高级策略为新的独立策略。
+ *
+ * 默认策略的 settings.general 是完整原生快照。直接把它复制成自定义项的显式
+ * general，会把完整基线（包括原生 global 与地脉花不同的字段）压到地脉花上。
+ * schema=2 复制默认项时补全自己已生效的 leyline 增量，使副本在所有作用域与
+ * 原件等价；普通自定义项本来就是增量，直接深拷即可。
+ */
+export function duplicateAdvancedStrategy(
+  source: AdvancedStrategy,
+  name: string
+): AdvancedStrategy {
+  const settings = JSON.parse(JSON.stringify(source.settings)) as AdvancedStrategySettings
+  if (source.name === DEFAULT_ADVANCED_STRATEGY_NAME && source.schema === 2) {
+    settings.leyline = {
+      ...(source.leylineBase ?? {}),
+      ...(settings.leyline ?? {}),
+    }
+  }
+  return { name, settings, schema: 2 }
+}
+
 export type AdvancedSettingField = DragonSettingField & {
   scope: AdvancedStrategyScope
   /** 同一字段在不同作用域互不覆盖，Vue 列表用此值去重。 */

@@ -14,7 +14,12 @@ from test_v2_auto_proxy import _flow_config, _worker  # noqa: E402
 
 
 def _write_config(
-    root: Path, *, global_fight: dict | None = None, leyline: dict | None = None
+    root: Path,
+    *,
+    global_fight: dict | None = None,
+    leyline: dict | None = None,
+    boss: dict | None = None,
+    leyline_timeout: int = 150,
 ):
     path = root / "User" / "config.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -26,11 +31,18 @@ def _write_config(
             **(global_fight or {}),
         },
         "autoLeyLineOutcropConfig": {
+            "timeout": leyline_timeout,
             "fightConfig": {
                 "burstEnabled": True,
                 "lockLostWaitTime": 1.5,
                 **(leyline or {}),
-            }
+            },
+        },
+        "autoBossConfig": {
+            "reviveRetryCount": 5,
+            "returnToStatueAfterEachRound": True,
+            "timeout": 300,
+            **(boss or {}),
         },
     }
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -160,6 +172,83 @@ def test_schema2_custom_leyline_override_does_not_leak_into_general(tmp_path):
         "lockLostWaitTime" not in custom["resolved_raw"]["leyline"]
     )  # 地花不消费索敌等待
     assert custom["settings"]["custom"]["timeout"] == 90
+
+
+def test_migration_cancels_default_task_overrides_with_native_value_not_zero(tmp_path):
+    _write_config(tmp_path, boss={"reviveRetryCount": 5})
+    raw = json.dumps(
+        [
+            {
+                "name": "默认高级策略",
+                "settings": {"boss": {"AutoBossReviveRetryCount": 2}},
+            },
+            {"name": "无首领覆盖", "settings": {}},
+        ],
+        ensure_ascii=False,
+    )
+    migrated = fight_profiles.prepare_for_editor(tmp_path, raw)
+    # 旧自定义不继承旧默认的首领重试；迁移必须补回原生实际值 5，而不是 0。
+    assert migrated[1]["settings"]["boss"] == {"AutoBossReviveRetryCount": 5}
+    resolved = _resolved_by_name(tmp_path, json.dumps(migrated, ensure_ascii=False))
+    assert (
+        autofight.advanced_strategy_task_overrides(resolved["默认高级策略"], "boss")[
+            "rviveRetryCount"
+        ]
+        == 2
+    )
+    assert (
+        autofight.advanced_strategy_task_overrides(resolved["无首领覆盖"], "boss")[
+            "rviveRetryCount"
+        ]
+        == 5
+    )
+
+
+def test_migration_preserves_custom_global_and_leyline_values_per_scope(tmp_path):
+    # 原生公共关闭爆发、地脉花开启；旧默认策略在 general 显式开启。
+    _write_config(
+        tmp_path, global_fight={"burstEnabled": False}, leyline={"burstEnabled": True}
+    )
+    raw = json.dumps(
+        [
+            {"name": "默认高级策略", "settings": {"general": {"burstEnabled": True}}},
+            {"name": "未覆盖通用项", "settings": {}},
+        ],
+        ensure_ascii=False,
+    )
+    migrated = fight_profiles.prepare_for_editor(tmp_path, raw)
+    custom_stored = migrated[1]["settings"]
+    # 公共作用域抵消旧默认的 true；地脉花原先仍是自己的原生 true，不能被抵消成 false。
+    assert custom_stored["general"]["burstEnabled"] is False
+    assert custom_stored["leyline"]["burstEnabled"] is True
+    resolved = _resolved_by_name(tmp_path, json.dumps(migrated, ensure_ascii=False))
+    assert resolved["默认高级策略"]["resolved_raw"]["boss"]["burstEnabled"] is True
+    assert resolved["默认高级策略"]["resolved_raw"]["leyline"]["burstEnabled"] is True
+    assert resolved["未覆盖通用项"]["resolved_raw"]["boss"]["burstEnabled"] is False
+    assert resolved["未覆盖通用项"]["resolved_raw"]["leyline"]["burstEnabled"] is True
+
+
+def test_duplicated_default_preserves_effective_leyline_values(tmp_path):
+    _write_config(
+        tmp_path, global_fight={"burstEnabled": False}, leyline={"burstEnabled": True}
+    )
+    stored = fight_profiles.seed_from_native(tmp_path)
+    source = stored[0]
+    # 前端 duplicateAdvancedStrategy：复制完整通用快照，同时把已生效的地脉花
+    # 值（leylineBase ⊕ 显式 leyline）写入副本的 leyline 增量。
+    copied_settings = json.loads(json.dumps(source["settings"]))
+    copied_settings["leyline"] = {
+        **source["leylineBase"],
+        **copied_settings.get("leyline", {}),
+    }
+    stored.append({"name": "默认副本", "schema": 2, "settings": copied_settings})
+    resolved = _resolved_by_name(tmp_path, json.dumps(stored, ensure_ascii=False))
+    original = resolved["默认高级策略"]["resolved_raw"]
+    copied = resolved["默认副本"]["resolved_raw"]
+    assert copied["boss"]["burstEnabled"] == original["boss"]["burstEnabled"] is False
+    assert (
+        copied["leyline"]["burstEnabled"] == original["leyline"]["burstEnabled"] is True
+    )
 
 
 def _effective_worker(tmp_path: Path, stored: list[dict]):

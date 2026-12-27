@@ -13,6 +13,7 @@ import {
   ADVANCED_SCOPE_SHORT_LABELS,
   ADVANCED_STRATEGY_TABS,
   DEFAULT_ADVANCED_STRATEGY_NAME,
+  duplicateAdvancedStrategy,
   effectiveAdvancedStrategyName,
   advancedStrategyLabel,
   nextAdvancedStrategyCopyName,
@@ -22,7 +23,6 @@ import {
   type AdvancedStrategyNameError,
   type AdvancedStrategySavePayload,
   type AdvancedStrategyScope,
-  type AdvancedStrategySettings,
 } from '../../shared/advancedStrategies'
 import { usePopupContainer } from '../../shared/popup'
 import AdvancedStrategyField from './AdvancedStrategyField.vue'
@@ -241,11 +241,7 @@ function duplicateStrategy(sourceName: string) {
   if (sourceIndex < 0) return
   const source = draftStrategies.value[sourceIndex]
   const name = nextAdvancedStrategyCopyName(source.name, draftStrategies.value)
-  const copy: AdvancedStrategy = {
-    name,
-    settings: JSON.parse(JSON.stringify(source.settings)) as AdvancedStrategySettings,
-    schema: 2,
-  }
+  const copy = duplicateAdvancedStrategy(source, name)
   draftStrategies.value.splice(sourceIndex + 1, 0, copy)
   selectedName.value = name
 }
