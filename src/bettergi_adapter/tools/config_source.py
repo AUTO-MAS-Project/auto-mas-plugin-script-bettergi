@@ -63,6 +63,8 @@ SHARED_TASK_FIELDS = (
     "custom_groups",
     "daily_reward_party_name",
     "default_advanced_strategy",
+    "flow_version",
+    "flows",
     "groups",
     "if_use_custom_groups",
     "if_use_teams",

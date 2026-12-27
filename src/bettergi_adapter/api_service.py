@@ -16,6 +16,7 @@
 #   Contact: DLmaster_361@163.com
 """BetterGI 编辑业务入口：来源选择、Plan 同步与原生副本读写。"""
 
+import json
 import os
 import re
 import sys
@@ -449,6 +450,15 @@ async def save_one_dragon_settings(
     prepared = one_dragon.prepare_user_one_dragon_settings(
         root, script_id, user_id, config_name, settings, owner=owner
     )
+    # 活动专用实例的 60 体力是硬约束：即便调用方仍提交已隐藏的次数/树脂键，
+    # 也先锁回固定值再路由到 Plan，避免右侧保存把硬约束改掉。
+    from bettergi_adapter.tools import flows as flow_model
+
+    for activity_kind, activity_instance in flow_model.ACTIVITY_STEP_NAMES.items():
+        fixed = flow_model.ACTIVITY_FIXED_NATIVE_SETTINGS.get(activity_kind)
+        if fixed and group_name == activity_instance:
+            prepared.update(fixed)
+            break
     # 战斗4项：可映射字段同步到 Plan，全量设置仍写入原生副本。
     # 注意第三参是「右栏当前编辑的内置组名」（前端 group_name），绝不能传 config_name——
     # RIGHTBAR_TO_PLAN 按组名（自动秘境/自动地脉花…）查映射，传配置名会导致
@@ -1035,6 +1045,161 @@ async def save_shared_fields(
         check_visibility=False,
     )
     return config_source.shared_field_payload(script_config.shared)
+
+
+def _flow_owner_fields(script_config: RuntimeBetterGIConfig, user: BetterGIUserConfig):
+    """返回 (可写任务字段对象, 待迁移 payload)。"""
+
+    from .tools import config_source
+    from .tools import flows as flow_model
+
+    fields = config_source.task_fields(script_config, user)
+    if fields.flow_version >= flow_model.FLOW_SCHEMA_VERSION and fields.flows.strip():
+        return fields, None
+    return fields, fields.flow_migration_payload()
+
+
+def read_flows(script_id: str, user_id: str) -> dict[str, Any]:
+    """读取规范化三流程配置；旧队列只在内存迁移并返回 ``needs_migration``。"""
+
+    script_config = _bettergi_script_config(script_id)
+    user = _bettergi_user_config(script_config, user_id)
+    fields, payload = _flow_owner_fields(script_config, user)
+    from .tools import flows as flow_model
+
+    resolved = (
+        flow_model.validate_flows(fields.flows)
+        if payload is None
+        else json.loads(payload["flows"])
+    )
+    raw_plan = str((payload.get("plan") if payload else fields.plan) or "")
+    # 读路径也返回硬约束视图：旧账号已保存的 v2 配置没有 beforeStaminaEnabled 字段，
+    # 活动步骤也可能还是 {}。前端发现 needsPolicySync 后会立即通过 save_flows 持久化。
+    hardened_plan = _ensure_flow_plan_steps(raw_plan, resolved)
+    return {
+        "flowVersion": fields.flow_version,
+        "needsMigration": payload is not None,
+        "flows": resolved,
+        "plan": hardened_plan,
+        "needsPolicySync": payload is None and hardened_plan != raw_plan,
+        "migrationPlan": payload.get("plan") if payload else None,
+        "activityExecutorReady": False,
+        "activityExecutorReason": "activity_executor_unavailable",
+    }
+
+
+def _ensure_flow_plan_steps(plan_json: str, flows: dict[str, Any]) -> str:
+    """保存前确认流程引用的战斗实例都在 Plan；只补系统槽位，不篡改已有 settings。"""
+
+    from .tools import flows as flow_model
+    from .tools.one_dragon_plan import parse_one_dragon_plan
+
+    raw = json.loads(plan_json) if plan_json.strip() else {"version": 1, "steps": []}
+    if not isinstance(raw, dict):
+        raw = {"version": 1, "steps": []}
+    steps = raw.setdefault("steps", [])
+    if not isinstance(steps, list):
+        raise ValueError("Plan steps 无效")
+    by_uid = {str(s.get("uid")): s for s in steps if isinstance(s, dict)}
+    parsed = parse_one_dragon_plan(steps)
+    parsed_by_uid = {str(s.get("uid")): s for s in parsed}
+    referenced_activity = {
+        kind: task["stepUid"] for kind, task in flows["activity"]["tasks"].items()
+    }
+    for kind in flow_model.ACTIVITY_ORDER:
+        uid = referenced_activity[kind]
+        if uid not in by_uid:
+            fixed = flow_model.enforce_activity_fixed_settings({}, kind)
+            steps.append(
+                {
+                    "uid": uid,
+                    "kind": "builtin",
+                    "name": flow_model.ACTIVITY_STEP_NAMES[kind],
+                    "enabled": False,
+                    "settings": fixed,
+                }
+            )
+            by_uid[uid] = steps[-1]
+        else:
+            # 活动体力的次数与树脂设置不开放且必须硬生效：每次保存都覆盖回固定值，
+            # 防止旧前端/手工请求留下“耗尽树脂”“用脆弱树脂”等不一致配置。
+            target = by_uid[uid]
+            existing_settings = target.get("settings")
+            target["settings"] = flow_model.enforce_activity_fixed_settings(
+                existing_settings if isinstance(existing_settings, dict) else {}, kind
+            )
+            target["name"] = flow_model.ACTIVITY_STEP_NAMES[kind]
+    for item in flows["daily"]["staminaOrder"]:
+        uid = item["uid"]
+        step = parsed_by_uid.get(uid)
+        if step is None:
+            # 旧队列左栏的“添加/复制”允许新增体力实例；为它补一份独立 Plan 步骤，
+            # 之后右侧 GroupSettings 即可按 uid → 实例名读写这份独立配置。
+            used_names = {
+                str(entry.get("name") or "")
+                for entry in steps
+                if isinstance(entry, dict)
+            }
+            instance = (
+                item["type"]
+                if item["type"] not in used_names
+                else f"{item['type']}-{uid}"
+            )
+            new_step = {
+                "uid": uid,
+                "kind": "builtin",
+                "name": instance,
+                "enabled": bool(item.get("enabled", True)),
+                "settings": {},
+            }
+            steps.append(new_step)
+            by_uid[uid] = new_step
+            parsed_by_uid[uid] = new_step
+            continue
+        if not str(step.get("name") or "").startswith(item["type"]):
+            raise ValueError(f"体力作战实例不存在或类型不匹配：{item['type']} ({uid})")
+        # 行开关是执行是否选择该实例的唯一真相；同步到 Plan 的 enabled 供旧运行兼容读取。
+        if uid in by_uid:
+            by_uid[uid]["enabled"] = bool(item.get("enabled", True))
+    raw["steps"] = steps
+    return json.dumps(raw, ensure_ascii=False)
+
+
+async def save_flows(script_id: str, user_id: str, incoming: Any) -> dict[str, Any]:
+    """校验并保存三流程配置（shared 写共享段，independent 写账号段）。
+
+    保存时如果旧队列尚未迁移，先把旧配置转换为 v2 并补全 Plan 默认实例；不会
+    修改 BetterGI 安装目录或启动任何进程。自由流程/类型/内部资产在此再次校验，
+    不依赖前端隐藏。
+    """
+
+    from .tools import config_source
+    from .tools import flows as flow_model
+
+    script_config = _bettergi_script_config(script_id)
+    user = _bettergi_user_config(script_config, user_id)
+    if config_source.config_base(user) == config_source.BASE_NATIVE:
+        raise ValueError("原生直通模式不使用三流程配置")
+    fields, migration = _flow_owner_fields(script_config, user)
+    validated = flow_model.validate_flows(incoming)
+    base_plan = migration["plan"] if migration is not None else str(fields.plan or "")
+    plan_json = _ensure_flow_plan_steps(base_plan, validated)
+    payload = {
+        "flow_version": flow_model.FLOW_SCHEMA_VERSION,
+        "flows": flow_model.flows_json(validated),
+        "plan": plan_json,
+    }
+    if config_source.is_shared(user):
+        await script_config.update(
+            type(script_config).model_validate({"shared": payload}),
+            check_visibility=False,
+        )
+    else:
+        await user.update(
+            type(user).model_validate({"one_dragon": payload}),
+            check_visibility=False,
+        )
+    return read_flows(script_id, user_id)
 
 
 async def copy_task_config(script_id: str, user_id: str) -> dict[str, Any]:

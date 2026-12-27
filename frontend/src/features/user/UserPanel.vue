@@ -14,6 +14,7 @@ import { useBetterGiAccount, type Boss, type Domain, type Option } from '../../s
 import {
   assertSaved,
   configChanges,
+  isAbortError,
   translate,
   useOperationStatus,
   type Value,
@@ -25,6 +26,7 @@ import { saveTaskFields } from '../../shared/taskFields'
 import { useCatalogs } from './useCatalogs'
 import { useDragonQueue } from './useDragonQueue'
 import DragonQueue from './DragonQueue.vue'
+import FlowSettings from './FlowSettings.vue'
 import AddGroupModal from './AddGroupModal.vue'
 import RenameGroupModal from './RenameGroupModal.vue'
 import DuplicateGroupModal from './DuplicateGroupModal.vue'
@@ -563,8 +565,11 @@ async function loadOptions() {
   const [strategyResult, domainResult] = results
   if (strategyResult.status === 'fulfilled') strategyAssets.value = strategyResult.value.data
   if (domainResult.status === 'fulfilled') domains.value = domainResult.value.data
-  const failure = results.find(result => result.status === 'rejected')
-  if (failure?.status === 'rejected') assetError.value = String(failure.reason)
+  const failure = results.find(
+    (result): result is PromiseRejectedResult =>
+      result.status === 'rejected' && !isAbortError(result.reason)
+  )
+  if (failure) assetError.value = String(failure.reason)
 }
 
 /**
@@ -580,7 +585,11 @@ async function loadBossCatalog() {
       bosses.value = result.data ?? []
     }
   } catch (cause) {
-    if (version === bossesVersion && revision === configRevision.value) {
+    if (
+      version === bossesVersion &&
+      revision === configRevision.value &&
+      !isAbortError(cause)
+    ) {
       assetError.value = String(cause)
     }
   }
@@ -597,7 +606,13 @@ async function loadOneDragonConfigs() {
       oneDragonConfigs.value = result.data ?? []
     }
   } catch (cause) {
-    if (version === configsVersion && revision === configRevision.value) report(cause)
+    if (
+      version === configsVersion &&
+      revision === configRevision.value &&
+      !isAbortError(cause)
+    ) {
+      report(cause)
+    }
   }
 }
 
@@ -980,71 +995,14 @@ function removeRows(rows: Entry[]) {
               </a-col>
             </a-row>
 
-            <div class="bettergi-groups-layout">
-              <DragonQueue
-                :queue="queue"
-                :disabled="disabled"
-                :t="t"
-                @add="openAdd"
-                @duplicate="openDuplicate"
-                @rename="openRename"
-                @copy="(row: Entry) => queue.duplicate(row)"
-                @remove="removeRow"
-                @remove-many="removeRows"
-              />
+            <FlowSettings
+              :editor="editor"
+              :catalogs="catalogs"
+              :strategies="strategies"
+              :domains="domains"
+              :bosses="bosses"
+            />
 
-              <div class="bettergi-groups-detail-pane">
-                <template v-if="bound">
-                  <div class="bettergi-groups-detail-header">
-                    <div class="bettergi-groups-detail-title">
-                      <a-tag size="small">{{ queue.prefixLabel(bound) }}</a-tag>
-                      <span class="bettergi-groups-detail-name">{{ queue.label(bound) }}</span>
-                    </div>
-                    <div
-                      class="config-group-item-capsule"
-                      :class="{ active: queue.enabled(bound) }"
-                      role="switch"
-                      :aria-checked="queue.enabled(bound)"
-                      @click="queue.toggle(bound)"
-                    >
-                      <span class="config-group-item-dot"></span>
-                    </div>
-                  </div>
-
-                  <template v-if="context?.rootConfigured">
-                    <!-- 状态在页面级（settings），所以不需要按 uid 重建；放大时只渲染弹窗那一份，
-                         避免同一组出现两个面板实例互相覆盖草稿 -->
-                    <GroupSettings
-                      v-if="bound.kind === 'builtin' && !zoomOpen"
-                      :editor="editor"
-                      :group="bound.name"
-                      :instance="queue.groupName(bound)"
-                      :strategies="strategies"
-                      :domains="domains"
-                      :bosses="bosses"
-                      :disabled="paneDisabled"
-                      :t="t"
-                      :settings="settings"
-                      :on-pick-strategy="openStrategyPicker"
-                      @zoom="zoomOpen = true"
-                    />
-                    <GroupProjects
-                      v-else-if="bound.kind !== 'builtin'"
-                      :key="`project:${bound.uid}:${config.info?.mode ?? ''}`"
-                      :editor="editor"
-                      :row="bound"
-                      :name="projectGroupName"
-                      :catalogs="catalogs"
-                      :disabled="paneDisabled"
-                      :t="t"
-                    />
-                  </template>
-                </template>
-                <div v-else class="bettergi-groups-detail-empty">
-                  {{ t('choose') }}
-                </div>
-              </div>
-            </div>
           </template>
         </div>
       </SectionCard>
@@ -1132,3 +1090,22 @@ function removeRows(rows: Entry[]) {
     />
   </div>
 </template>
+
+<style scoped>
+.bettergi-legacy-queue {
+  border: 1px dashed rgba(128, 128, 128, 0.32);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.bettergi-legacy-queue > summary {
+  cursor: pointer;
+  font-weight: 600;
+  user-select: none;
+}
+.bettergi-legacy-queue-hint {
+  margin: 8px 0 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  opacity: 0.72;
+}
+</style>

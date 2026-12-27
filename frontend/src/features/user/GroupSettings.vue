@@ -21,6 +21,7 @@ defineProps<{
   settings?: GroupSettingsApi
   embedded?: boolean
   onPickStrategy?: (field: DragonSettingField) => void
+  omitSections?: string[]
 }>()
 
 const emit = defineEmits<{ zoom: [] }>()
@@ -39,6 +40,7 @@ const emit = defineEmits<{ zoom: [] }>()
     :settings="settings"
     :embedded="embedded"
     :on-pick-strategy="onPickStrategy"
+    :omit-sections="omitSections"
     @zoom="emit('zoom')"
   />
 </template>

@@ -33,6 +33,7 @@ UUID 是每实例随机生成的临时标识，因此本模块按组名识别与
 非独立模式（``IfUseMasConfig=False``）保持原生来源 BGI 所选实配，本模块的独立槽位逻辑不生效。
 """
 
+import copy
 import hashlib
 import json
 import stat
@@ -1226,6 +1227,22 @@ def _slot_backup_path(script_id: str) -> Path:
     )
 
 
+def runtime_slot_paths(root: Path, script_id: str) -> dict[str, Path]:
+    """返回三流程运行事务需要快照/恢复的运行时槽位相关路径（不触碰磁盘）。
+
+    ``slot`` 是 BGI 运行时槽位配置，``owner``/``backup`` 是既有
+    ``write_user_one_dragon`` 用来标记本轮写入与备份用户同名配置的旁路文件。
+    三流程事务会整份快照/恢复这些文件，因此不会把上次残留或 BGI 运行期
+    裁剪后的内容留成下一轮种子。
+    """
+
+    return {
+        "slot": one_dragon_slot_path(root),
+        "owner": _slot_owner_path(script_id),
+        "backup": _slot_backup_path(script_id),
+    }
+
+
 def remove_one_dragon_slot(root: Path, script_id: str) -> bool:
     """删除 MAS 运行时槽位配置（幂等）。返回是否确实存在并删除了。
 
@@ -2189,6 +2206,8 @@ def write_user_one_dragon(
     materialize_custom_groups: bool = True,
     *,
     owner: str | None = None,
+    seed_config: dict[str, Any] | None = None,
+    persist_owner: bool = True,
 ) -> tuple[list[Path], list[dict[str, Any]]]:
     """把组开关与队伍/策略设置应用到一条龙配置，写入 BGI 运行时槽位并缓存 owner 副本。
 
@@ -2226,7 +2245,13 @@ def write_user_one_dragon(
     config_name = _MAS_ONE_DRAGON_SLOT_NAME
     user_path = per_owner_one_dragon_path(script_id, owner, config_name)
 
-    config = read_file(user_path)
+    # 三流程 FlowRunner 使用只读种子与独立运行回执，不读取/改写可被 BGI
+    # 上一次运行裁剪的 owner 缓存；旧调用方缺省行为保持不变。
+    config = (
+        copy.deepcopy(seed_config)
+        if isinstance(seed_config, dict)
+        else read_file(user_path)
+    )
     if not config or not isinstance(config, dict):
         # 缓存缺失/为空：以纯内置模板开始（不回退 BGI 实配，实配不是权威源）
         config = load_seed_template()
@@ -2254,7 +2279,8 @@ def write_user_one_dragon(
     account_config = dict(slot_config)
     if disabled:
         account_config["MasDisabledExecutionGroups"] = disabled
-    write_file(user_path, account_config)
+    if persist_owner:
+        write_file(user_path, account_config)
     # 顶部快捷覆盖只作用于运行时槽位：非空才写，留空则槽位维持副本（BetterGI 现有）值
     if daily_reward_party_name:
         slot_config["DailyRewardPartyName"] = daily_reward_party_name

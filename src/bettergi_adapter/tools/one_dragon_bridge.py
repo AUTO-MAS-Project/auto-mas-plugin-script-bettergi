@@ -286,6 +286,20 @@ def build_execution_segments(
     return segments
 
 
+def execution_group_paths(root_path: Path, user_id: str, count: int) -> list[Path]:
+    """返回 ``write_execution_groups`` 将为本次段数写入的路径（不触碰磁盘）。
+
+    三流程运行器需要在写入前快照这些确定性路径，才能在结束后精确恢复/清理。
+    """
+
+    if count <= 0:
+        return []
+    short = _mas_user_short_id(user_id)
+    prefix = _EXEC_SEGMENT_PREFIX.format(short=short)
+    out_dir = root_path / _GROUP_REL_DIR
+    return [out_dir / f"{prefix}{i}.json" for i in range(1, count + 1)]
+
+
 def write_execution_groups(
     root_path: Path,
     user_id: str,
@@ -305,6 +319,7 @@ def write_execution_groups(
     prefix = _EXEC_SEGMENT_PREFIX.format(short=short)
     created: list[Path] = []
     out_dir = root_path / _GROUP_REL_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
     for i, seg in enumerate(segments, start=1):
         name = f"{prefix}{i}"
         group = dict(template)
@@ -316,6 +331,7 @@ def write_execution_groups(
         out_path = out_dir / f"{name}.json"
         _utils_io.write_file(out_path, group)
         created.append(out_path)
+    assert created == execution_group_paths(root_path, user_id, len(segments))
     logger.info(
         f"已生成一条龙执行层配置组 {len(created)} 段: {[p.stem for p in created]}"
     )

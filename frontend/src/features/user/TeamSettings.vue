@@ -6,6 +6,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   FolderOpenOutlined,
+  FullscreenOutlined,
   HolderOutlined,
   LockOutlined,
   PlusOutlined,
@@ -44,6 +45,8 @@ import StrategyPickerModal from './StrategyPickerModal.vue'
 import TeamAdvancedStrategyModal from './TeamAdvancedStrategyModal.vue'
 
 const pluginPopupContainer = usePopupContainer()
+/** 队伍配置表格放大：同一份 DOM 原位固定为浮层，不复制表格状态/编辑器实例。 */
+const teamZoomOpen = ref(false)
 
 type Scene = 'domain' | 'leyline' | 'boss'
 type Condition = Record<string, string>
@@ -493,8 +496,21 @@ const bossesInRegion = (region?: string): Option[] =>
             <template #icon><FolderOpenOutlined /></template>
             {{ t('bettergiTeamOpenStrategyDir') }}
           </a-button>
+          <a-button class="bgi-team-zoom-button" @click="teamZoomOpen = true">
+            <template #icon><FullscreenOutlined /></template>
+            {{ t('bettergiGroupSettingsZoom') }}
+          </a-button>
         </div>
 
+        <!-- 放大：同一份表格 DOM 原位固定为宽屏浮层，不移动节点、不复制状态。 -->
+        <div class="bgi-team-zoom-host" :class="{ 'is-zoomed': teamZoomOpen }">
+          <div v-if="teamZoomOpen" class="bgi-team-zoom-head">
+            <strong>{{ t('bettergiTeamConfig') }}</strong>
+            <a-button size="small" @click="teamZoomOpen = false">
+              <template #icon><FullscreenOutlined /></template>
+              {{ t('bettergiExitZoom') }}
+            </a-button>
+          </div>
         <div class="bgi-team-table" role="table">
           <div class="bgi-team-table-header" role="row">
             <span role="columnheader" />
@@ -731,6 +747,7 @@ const bossesInRegion = (region?: string): Option[] =>
             </template>
           </draggable>
         </div>
+        </div>
         <a-alert v-if="inlineError" type="error" show-icon :message="inlineError" />
 
         <a-modal
@@ -914,6 +931,40 @@ const bossesInRegion = (region?: string): Option[] =>
   background: var(--ant-color-bg-container);
 }
 
+/* 未放大时宿主不占布局；放大时同一份表格原位固定为宽屏浮层，不移动 DOM。 */
+.bgi-team-zoom-host:not(.is-zoomed) {
+  display: contents;
+}
+
+.bgi-team-zoom-host.is-zoomed {
+  position: fixed;
+  inset: 3vh 3vw;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+  background: var(--ant-color-bg-container);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.38), 0 16px 48px rgba(0, 0, 0, 0.28);
+}
+
+.bgi-team-zoom-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 16px;
+}
+
+.bgi-team-zoom-host.is-zoomed .bgi-team-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .bgi-team-table-header {
   display: grid;
   grid-template-columns: var(--bgi-team-columns);
@@ -968,6 +1019,11 @@ const bossesInRegion = (region?: string): Option[] =>
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 放大固定在工具栏最右；即使缺少“打开策略目录”也靠右对齐。 */
+.bgi-team-zoom-button {
+  margin-left: auto;
 }
 
 /* 拖拽热区：只这一小块能拖，行内按钮与勾选不误触 */

@@ -1,0 +1,103 @@
+/** 三流程设置（flow_version=2）的前端模型与纯操作。 */
+
+export type ActivityKind = 'leyline_overflow' | 'material_overflow' | 'stygian_outbreak'
+export type CombatType = '自动秘境' | '自动地脉花' | '自动幽境危战' | '自动首领讨伐'
+export type RewardKey = 'mail' | 'serenitea' | 'daily'
+export type FreeKind = 'custom' | 'js' | 'pathing' | 'scriptgroup' | 'keymouse'
+
+export type ActivityTask = { enabled: boolean; stepUid: string }
+export type StaminaItem = {
+  uid: string
+  type: CombatType
+  enabled: boolean
+  /** 旧队列左栏的重命名展示信息；不参与执行，但迁移/复制后保持原样。 */
+  displayName?: string
+  suffix?: string
+}
+export type FreeItem = {
+  uid?: number
+  kind: FreeKind
+  name: string
+  displayName?: string
+  suffix?: string
+  enabled?: boolean
+  step?: string
+  planUid?: string
+}
+export type FlowsConfig = {
+  version: 2
+  activity: { enabled: boolean; tasks: Record<ActivityKind, ActivityTask> }
+  daily: {
+    enabled: boolean
+    staminaOrder: StaminaItem[]
+    /** enabled=普通合成树脂；beforeStaminaEnabled=体力作战前的独立树脂任务。 */
+    resin: { enabled: boolean; beforeStaminaEnabled: boolean }
+    rewards: Record<RewardKey, boolean>
+  }
+  free: { enabled: boolean; items: FreeItem[] }
+}
+
+export const FLOW_KEYS = ['activity', 'daily', 'free'] as const
+export type FlowKey = (typeof FLOW_KEYS)[number]
+
+/** 新用户固定展示顺序（与后端 DEFAULT_STAMINA_ORDER 一致）。 */
+export const DEFAULT_STAMINA_ORDER: CombatType[] = [
+  '自动幽境危战',
+  '自动地脉花',
+  '自动首领讨伐',
+  '自动秘境',
+]
+export const COMBAT_TYPES: CombatType[] = [...DEFAULT_STAMINA_ORDER]
+export const ACTIVITY_ORDER: ActivityKind[] = [
+  'leyline_overflow',
+  'material_overflow',
+  'stygian_outbreak',
+]
+export const REWARD_ORDER: RewardKey[] = ['mail', 'serenitea', 'daily']
+
+/** 仅改变体力作战内部顺序；不触碰启用状态和其他流程。 */
+export function moveStamina(list: StaminaItem[], from: number, to: number): StaminaItem[] {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list.slice()
+  const next = list.slice()
+  next.splice(to, 0, ...next.splice(from, 1))
+  return next
+}
+
+/** 自由流程只接受非默认组；运行期资产后端会再次拒绝。 */
+export function isFreeEligibleName(name: string): boolean {
+  const value = String(name ?? '').trim()
+  if (!value) return false
+  if (COMBAT_TYPES.includes(value as CombatType)) return false
+  if (['领取邮件', '合成树脂', '领取尘歌壶奖励', '领取每日奖励'].includes(value)) return false
+  if (
+    ['MAS切换账号', 'MAS一条龙', 'MAS独立配置', 'MAS共享配置', 'MASOneDragon'].includes(value) ||
+    value.startsWith('MAS-')
+  ) {
+    return false
+  }
+  return true
+}
+
+/** 与后端 plan_daily 同口径的预览序列，用于标题摘要/顺序提示。 */
+export function dailySequence(flows: FlowsConfig): { kind: string; label: string }[] {
+  if (!flows.daily.enabled) return []
+  const items: { kind: string; label: string }[] = []
+  const stamina = flows.daily.staminaOrder.filter(item => item.enabled)
+  if (flows.daily.resin.beforeStaminaEnabled && stamina.length) {
+    items.push({ kind: 'resin-before', label: '合成树脂（战前）' })
+  }
+  for (const item of stamina) items.push({ kind: 'stamina', label: item.type })
+  if (flows.daily.resin.enabled) items.push({ kind: 'resin-after', label: '合成树脂' })
+  for (const key of REWARD_ORDER) {
+    if (flows.daily.rewards[key]) items.push({ kind: `reward-${key}`, label: key })
+  }
+  return items
+}
+
+export function dailySummary(flows: FlowsConfig): string {
+  const seq = dailySequence(flows)
+  if (!seq.length) return '未启用可运行步骤'
+  const resinCount = seq.filter(x => x.kind.startsWith('resin')).length
+  const text = seq.map(x => x.label).join(' → ')
+  return resinCount === 2 ? `${text}（合成树脂共 2 次）` : text
+}

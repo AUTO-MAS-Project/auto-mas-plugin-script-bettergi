@@ -340,7 +340,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         assert result.status_code == result.json()["code"] == 200, result.text
         assert result.json()["source"] == "shared"
         assert result.json()["target"] == "independent"
-        assert result.json()["fields"] == 14  # 含新增共享字段 AdvancedStrategies
+        assert result.json()["fields"] == 16  # 含高级策略及三流程版本/布局字段
         assert user.one_dragon.plan == '{"steps": []}'
 
 

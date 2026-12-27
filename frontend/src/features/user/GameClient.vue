@@ -3,7 +3,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { StopOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
 import { AppModal, FieldLabelWithHint } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
-import { assertSaved, configChanges } from '../../shared/operations'
+import { assertSaved, configChanges, isAbortError } from '../../shared/operations'
 import { usePopupContainer } from '../../shared/popup'
 
 /**
@@ -144,7 +144,7 @@ async function poll() {
     }
     timer = setTimeout(poll, 1500)
   } catch (cause) {
-    if (!active) return
+    if (!active || isAbortError(cause)) return
     gameError.value = String(cause)
   }
 }
