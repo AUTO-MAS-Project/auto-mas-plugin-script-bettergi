@@ -608,6 +608,11 @@ run_account_v2:
   不看旧队列、两次合成树脂 UID 不同且顺序固定、`NextTaskId` 为空/`CompletionAction=无`、
   owner 缓存 SHA-256 不变、槽位/全局叶子/物化组在成功/失败/异常后恢复、流程固定顺序与
   跳过/部分失败汇总、自由流程仅写自定义段、全局策略冲突不启动。全量 pytest 通过（见提交记录）。
+- 对 0.68.0 的静态源码核对：`OneDragonTask.RunAsync` 按 `enabledTasks` 顺序逐个
+  `await task.Action!` / `await RunScriptGroupAsync(task.Name, ct)`；`RunScriptGroupAsync`
+  读取 `User/ScriptGroup/{groupName}.json` 后 `await _scriptService.RunMulti(...)`；
+  `ScriptService.RunMulti` 在项目循环内 `await ExecuteProject(...)`。即源码层面容器会等待嵌入
+  MAS 组异步完成再继续下一个 TaskOrder 项。该源码证据不能替代下面列出的实机日志验收。
 - **仍未完成 / 未验证**：实机隔离 P0 尚未执行——需要在已登录专用测试账号的隔离 BetterGI
   0.68.0 上验证原生日志能读到全部任务、BGI 等嵌入 MAS 组异步完成、两个合成树脂 UID 都实际
   执行、三次 BGI 退出后游戏 PID 不变、真实 owner 缓存未被改写、取消/强杀清理与游戏不被流程

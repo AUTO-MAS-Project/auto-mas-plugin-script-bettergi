@@ -39,12 +39,6 @@ FREE_PHASE = "执行层"
 FREE_EXEC_KINDS = frozenset({"custom", "scriptgroup", "js", "pathing", "keymouse"})
 
 
-def _sha256_bytes(data: bytes | None) -> str:
-    if data is None:
-        return ""
-    return hashlib.sha256(data).hexdigest()
-
-
 def _sha256_file(path: Path | None) -> str:
     if path is None:
         return ""
