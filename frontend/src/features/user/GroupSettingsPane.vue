@@ -484,13 +484,6 @@ async function refresh() {
 
 <template>
   <div class="bettergi-settings-pane" :class="{ 'bettergi-settings-pane-embedded': embedded }">
-    <div v-if="!embedded" class="bettergi-settings-bar">
-      <a-button size="small" :disabled="disabled || !sections.length" @click="emit('zoom')">
-        <template #icon><FullscreenOutlined /></template>
-        {{ t('bettergiGroupSettingsZoom') }}
-      </a-button>
-    </div>
-
     <a-spin :spinning="loading" size="small">
       <a-alert v-if="loadError" type="error" show-icon :message="loadError">
         <template #action>
@@ -505,6 +498,13 @@ async function refresh() {
 
       <!-- 六项标签在窄面板中默认 32px 间距会溢出并滚走首项，收紧间距保证顺序始终完整可见。 -->
       <a-tabs v-else v-model:activeKey="activeTab" class="bettergi-settings-tabs" :tab-bar-gutter="8">
+        <!-- 放大与标签页共用一行，固定在标签栏最右；放大弹窗内不再显示。 -->
+        <template #rightExtra>
+          <a-button v-if="!embedded" size="small" :disabled="disabled || !sections.length" @click="emit('zoom')">
+            <template #icon><FullscreenOutlined /></template>
+            {{ t('bettergiGroupSettingsZoom') }}
+          </a-button>
+        </template>
         <a-tab-pane v-for="section in sections" :key="section.title" :tab="t(section.title)">
           <a-alert
             v-if="section.title === AUTOFIGHT_ADVANCED_TITLE"
@@ -967,13 +967,6 @@ async function refresh() {
 <style scoped>
 .bettergi-settings-pane {
   width: 100%;
-}
-
-/* 右上角的「放大」：与上游 tabBarExtraContent 同位，嵌在弹窗里时不显示 */
-.bettergi-settings-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 4px;
 }
 
 .bettergi-settings-tabs :deep(.ant-tabs-nav) {
