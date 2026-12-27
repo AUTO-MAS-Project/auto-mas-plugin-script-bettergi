@@ -425,7 +425,6 @@ watch(
             :disabled="disabled"
             :aria-label="t('bettergiFlowActivityEnabled')"
             @change="(v: unknown) => toggleFlow('activity', Boolean(v))"
-            @click.stop
           />
         </div>
         <div v-show="expanded.activity" id="bgi-flow-activity" class="bgi-flow-body">
@@ -454,7 +453,6 @@ watch(
                 :disabled="disabled || !flows.activity.enabled"
                 :aria-label="t(ACTIVITY_LABELS[kind])"
                 @change="(v: unknown) => toggleActivity(kind, Boolean(v))"
-                @click.stop
               />
             </div>
           </div>
@@ -500,14 +498,18 @@ watch(
             :disabled="disabled"
             :aria-label="t('bettergiFlowDailyEnabled')"
             @change="(v: unknown) => toggleFlow('daily', Boolean(v))"
-            @click.stop
           />
         </div>
         <div v-show="expanded.daily" id="bgi-flow-daily" class="bgi-flow-body">
+          <!-- 实际顺序预览放在日常流程首行，打开即可看到所有任务/奖励的综合顺序。 -->
+          <p class="bgi-daily-preview">{{ t('bettergiFlowActualOrder') }}：{{ dailySequence(flows).map(x => x.kind.startsWith('reward') ? t(REWARD_LABELS[x.kind.slice(7) as RewardKey]) : x.kind.startsWith('resin') ? t('bettergiGroupResin') : t(`bettergiGroup${
+            x.label === '自动秘境' ? 'Domain' :
+            x.label === '自动地脉花' ? 'LeyLine' :
+            x.label === '自动幽境危战' ? 'Stygian' : 'Boss'
+          }`)).join(' → ') || t('bettergiFlowDisabled') }}</p>
           <!-- 2.1 体力作战：先复用旧队列的左右分栏（左列表/右参数）。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">2.1</span>{{ t('bettergiFlowStamina') }}</header>
-            <p class="bgi-daily-help">{{ t('bettergiFlowStaminaHint') }}</p>
             <div class="bgi-legacy-split">
               <div class="bgi-legacy-list-pane">
                 <FlowQueuePane
@@ -544,7 +546,6 @@ watch(
           <!-- 2.2 合成树脂：普通合成 / 开启体力作战前合成 是两个独立任务，配置各存一份。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">2.2</span>{{ t('bettergiGroupResin') }}</header>
-            <p class="bgi-daily-help">{{ t('bettergiFlowResinTaskHint') }}</p>
             <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiGroupResin')">
               <div class="bgi-task-tile" :class="{ 'is-active': selectedResin === 'normal', 'is-on': flows.daily.resin.enabled }">
                 <button
@@ -564,7 +565,6 @@ watch(
                   :checked="flows.daily.resin.enabled"
                   :disabled="disabled || !flows.daily.enabled"
                   :aria-label="t('bettergiGroupResin')"
-                  @click.stop
                   @change="(v: unknown) => void update(draft => { draft.daily.resin.enabled = Boolean(v) })"
                 />
               </div>
@@ -586,7 +586,6 @@ watch(
                   :checked="flows.daily.resin.beforeStaminaEnabled"
                   :disabled="disabled || !flows.daily.enabled"
                   :aria-label="t(RESIN_BEFORE_LABEL)"
-                  @click.stop
                   @change="(v: unknown) => void update(draft => { draft.daily.resin.beforeStaminaEnabled = Boolean(v) })"
                 />
               </div>
@@ -623,7 +622,6 @@ watch(
           <!-- 2.3 日常奖励：一行三个任务按钮，内部顺序固定；单击下拉各自参数。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">2.3</span>{{ t('bettergiFlowDailyRewards') }}</header>
-            <p class="bgi-daily-help">{{ t('bettergiFlowDailyRewardsHint') }}</p>
             <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiFlowDailyRewards')">
               <div
                 v-for="(key, index) in REWARD_ORDER"
@@ -648,7 +646,6 @@ watch(
                   :checked="flows.daily.rewards[key]"
                   :disabled="disabled || !flows.daily.enabled"
                   :aria-label="t(REWARD_LABELS[key])"
-                  @click.stop
                   @change="(v: unknown) => toggleReward(key, Boolean(v))"
                 />
               </div>
@@ -669,11 +666,6 @@ watch(
               <p v-else class="bgi-flow-empty">{{ t('bettergiFlowMailNoParams') }}</p>
             </div>
           </section>
-          <p class="bgi-daily-preview">{{ t('bettergiFlowActualOrder') }}：{{ dailySequence(flows).map(x => x.kind.startsWith('reward') ? t(REWARD_LABELS[x.kind.slice(7) as RewardKey]) : x.kind.startsWith('resin') ? t('bettergiGroupResin') : t(`bettergiGroup${
-            x.label === '自动秘境' ? 'Domain' :
-            x.label === '自动地脉花' ? 'LeyLine' :
-            x.label === '自动幽境危战' ? 'Stygian' : 'Boss'
-          }`)).join(' → ') || t('bettergiFlowDisabled') }}</p>
         </div>
       </article>
 
@@ -701,13 +693,11 @@ watch(
             :disabled="disabled"
             :aria-label="t('bettergiFlowFreeEnabled')"
             @change="(v: unknown) => toggleFlow('free', Boolean(v))"
-            @click.stop
           />
         </div>
         <div v-show="expanded.free" id="bgi-flow-free" class="bgi-flow-body">
           <p v-if="!flows.free.enabled" class="bgi-flow-empty">{{ t('bettergiFlowFreeOffHint') }}</p>
           <template v-else>
-            <p class="bgi-daily-help">{{ t('bettergiFlowFreeHint') }}</p>
             <!-- 自由流程先复用旧队列的左右分栏：左侧队列 + 右侧 ProjectEditor。 -->
             <div class="bgi-legacy-split">
               <div class="bgi-legacy-list-pane">

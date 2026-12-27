@@ -45,9 +45,8 @@ import StrategyPickerModal from './StrategyPickerModal.vue'
 import TeamAdvancedStrategyModal from './TeamAdvancedStrategyModal.vue'
 
 const pluginPopupContainer = usePopupContainer()
-/** 队伍配置表格放大：仅移动同一份 DOM，不复制表格状态/编辑器实例。 */
+/** 队伍配置表格放大：同一份 DOM 原位固定为浮层，不复制表格状态/编辑器实例。 */
 const teamZoomOpen = ref(false)
-const teamZoomBody = ref<HTMLElement | null>(null)
 
 type Scene = 'domain' | 'leyline' | 'boss'
 type Condition = Record<string, string>
@@ -503,8 +502,15 @@ const bossesInRegion = (region?: string): Option[] =>
           </a-button>
         </div>
 
-        <!-- 放大：只把同一份表格 DOM 移入弹窗，状态、编辑弹窗与拖拽实例不复制。 -->
-        <Teleport :to="teamZoomBody" :disabled="!teamZoomOpen">
+        <!-- 放大：同一份表格 DOM 原位固定为宽屏浮层，不移动节点、不复制状态。 -->
+        <div class="bgi-team-zoom-host" :class="{ 'is-zoomed': teamZoomOpen }">
+          <div v-if="teamZoomOpen" class="bgi-team-zoom-head">
+            <strong>{{ t('bettergiTeamConfig') }}</strong>
+            <a-button size="small" @click="teamZoomOpen = false">
+              <template #icon><FullscreenOutlined /></template>
+              {{ t('bettergiExitZoom') }}
+            </a-button>
+          </div>
         <div class="bgi-team-table" role="table">
           <div class="bgi-team-table-header" role="row">
             <span role="columnheader" />
@@ -741,18 +747,7 @@ const bossesInRegion = (region?: string): Option[] =>
             </template>
           </draggable>
         </div>
-        </Teleport>
-        <a-modal
-          v-model:open="teamZoomOpen"
-          :get-container="pluginPopupContainer"
-          :footer="null"
-          :title="t('bettergiTeamConfig')"
-          :width="'94vw'"
-          :style="{ top: '3vh', paddingBottom: '3vh' }"
-          wrap-class-name="bgi-team-zoom-modal"
-        >
-          <div ref="teamZoomBody" class="bgi-team-zoom-body" />
-        </a-modal>
+        </div>
         <a-alert v-if="inlineError" type="error" show-icon :message="inlineError" />
 
         <a-modal
@@ -936,15 +931,38 @@ const bossesInRegion = (region?: string): Option[] =>
   background: var(--ant-color-bg-container);
 }
 
-/* 放大弹窗正文：表格 DOM 进入宿主弹层槽位，滚动交给弹窗正文。 */
-.bgi-team-zoom-body {
-  min-height: 160px;
-  max-height: calc(100vh - 170px);
-  overflow: auto;
+/* 未放大时宿主不占布局；放大时同一份表格原位固定为宽屏浮层，不移动 DOM。 */
+.bgi-team-zoom-host:not(.is-zoomed) {
+  display: contents;
 }
 
-.bgi-team-zoom-body .bgi-team-table {
-  overflow: visible;
+.bgi-team-zoom-host.is-zoomed {
+  position: fixed;
+  inset: 3vh 3vw;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+  background: var(--ant-color-bg-container);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.38), 0 16px 48px rgba(0, 0, 0, 0.28);
+}
+
+.bgi-team-zoom-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 16px;
+}
+
+.bgi-team-zoom-host.is-zoomed .bgi-team-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .bgi-team-table-header {
