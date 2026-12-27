@@ -44,6 +44,8 @@ const props = defineProps<{
   embedded?: boolean
   /** 策略选择交给页面（与顶部「通用战斗策略」共用同一个弹窗） */
   onPickStrategy?: (field: DragonSettingField) => void
+  /** 按流程固定、不在当前上下文开放的分区标题（例如活动任务固定体力后隐藏「次数与树脂」）。 */
+  omitSections?: string[]
 }>()
 
 const emit = defineEmits<{ zoom: [] }>()
@@ -61,7 +63,11 @@ type Settings = Record<string, Value>
 const GUIDE = '根据提升指南选择秘境'
 
 const sections = computed<DragonSettingSection[]>(
-  () => builtinGroupSettingSections(props.group)
+  () => {
+    const all = builtinGroupSettingSections(props.group)
+    const omitted = new Set(props.omitSections || [])
+    return omitted.size ? all.filter(section => !omitted.has(section.title)) : all
+  }
 )
 const ADVANCED_COPY_SCOPES: Record<string, 'domain' | 'leyline' | 'boss' | 'stygian'> = {
   自动秘境: 'domain',

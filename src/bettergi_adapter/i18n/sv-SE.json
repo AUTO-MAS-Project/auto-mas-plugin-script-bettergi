@@ -1011,6 +1011,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "Välj en staminauppgift till vänster för att visa och redigera dess egna inställningar.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "Välj ett fritt flödesobjekt till vänster för att visa och redigera dess inställningar.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "Använder tills vidare den gamla tvåspaltslayouten. Varje uppgift sparar sina inställningar på sin egen körningsinstans.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "Hartsbearbetning är en separat uppgift. Klicka på knappen för att fälla ut eller ihop inställningarna.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "Postinsamling har inga extra inställningar. När den är aktiverad körs den i angiven uppgiftsordning."
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "Harts­tillverkning och Tillverka harts före staminastrid är två oberoende uppgifter med separata reglage och inställningar. Välj en knapp för att öppna konfigurationen.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "Postinsamling har inga extra inställningar. När den är aktiverad körs den i angiven uppgiftsordning.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStamina": "Tillverka harts före staminastrid",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStaminaHint": "En fristående uppgift före staminastrider. Den körs bara när aktiverade stamina­uppgifter finns och använder egna hartsinställningar, skilda från vanlig harts­tillverkning.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "Aktivitets­leylinjer och materialdomäner är fasta på 60 harts (tre körningar med originalharts). Inställningar för antal och harts är låsta och visas inte här.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "Endast de fyra inbyggda stridsuppgifterna kan läggas till i staminastrider.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "Anpassade grupper kan inte läggas till i staminastrider. Skapa dem i det fria flödet i stället.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "Det här objektet kan inte läggas till i det fria flödet."
 }

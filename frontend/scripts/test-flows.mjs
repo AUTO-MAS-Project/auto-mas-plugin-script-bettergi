@@ -15,7 +15,7 @@ const base = () => ({
   daily: {
     enabled: true,
     staminaOrder: [item('a', '自动秘境'), item('b', '自动地脉花', false), item('c', '自动首领讨伐')],
-    resin: { enabled: true, craftBeforeStamina: false },
+    resin: { enabled: true, beforeStaminaEnabled: false },
     rewards: { mail: true, serenitea: true, daily: true },
   },
   free: { enabled: false, items: [] },
@@ -43,9 +43,13 @@ test('自由流程资格过滤四类默认战斗组及其他默认项', () => {
 test('日常预估固定外层/奖励顺序，合成前缀只在有可用体力项时出现', () => {
   const cfg = base()
   assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['stamina', 'stamina', 'resin-after', 'reward-mail', 'reward-serenitea', 'reward-daily'])
-  cfg.daily.resin.craftBeforeStamina = true
+  cfg.daily.resin.beforeStaminaEnabled = true
   assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['resin-before', 'stamina', 'stamina', 'resin-after', 'reward-mail', 'reward-serenitea', 'reward-daily'])
   assert.match(dailySummary(cfg), /合成树脂共 2 次/)
+  // 关闭普通合成只保留独立的战前任务，不再依赖 enabled。
+  cfg.daily.resin.enabled = false
+  assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['resin-before', 'stamina', 'stamina', 'reward-mail', 'reward-serenitea', 'reward-daily'])
+  cfg.daily.resin.enabled = true
   cfg.daily.rewards = { daily: true, mail: true, serenitea: false }
   assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['resin-before', 'stamina', 'stamina', 'resin-after', 'reward-mail', 'reward-daily'])
   for (const row of cfg.daily.staminaOrder) row.enabled = false

@@ -64,6 +64,60 @@ ACTIVITY_BASE_TYPES = {
     ACTIVITY_STYGIAN: "自动幽境危战",
 }
 
+# 活动素材只刷取 60 体力：次数与树脂不在活动面板开放，Plan 配置每次保存时强制归位。
+# - 地脉花：原粹 20/次，固定 3 次；关闭树脂耗尽、自动取最小次数与脆弱/须臾树脂。
+# - 秘境素材：指定次数模式，仅使用 3 次原粹树脂（20/次），其余树脂次数为 0。
+ACTIVITY_FIXED_STAMINA_COST = {
+    ACTIVITY_LEGEND: 60,
+    ACTIVITY_MATERIAL: 60,
+}
+ACTIVITY_FIXED_PLAN_SETTINGS: dict[str, dict[str, Any]] = {
+    ACTIVITY_LEGEND: {
+        "isResinExhaustionMode": False,
+        "openModeCountMin": False,
+        "count": 3,
+        "useFragileResin": False,
+        "useTransientResin": False,
+    },
+    ACTIVITY_MATERIAL: {
+        "specifyResinUse": True,
+        "originalResinUseCount": 3,
+        "condensedResinUseCount": 0,
+        "transientResinUseCount": 0,
+        "fragileResinUseCount": 0,
+    },
+}
+# 右栏/原生键形态（save_one_dragon_settings 在映射到 Plan 前先锁回同一硬约束）。
+ACTIVITY_FIXED_NATIVE_SETTINGS: dict[str, dict[str, Any]] = {
+    ACTIVITY_LEGEND: {
+        "LeyLineResinExhaustionMode": False,
+        "LeyLineOpenModeCountMin": False,
+        "LeyLineRunCount": 3,
+        "useFragileResin": False,
+        "useTransientResin": False,
+    },
+    ACTIVITY_MATERIAL: {
+        "specifyResinUse": True,
+        "originalResinUseCount": 3,
+        "condensedResinUseCount": 0,
+        "transientResinUseCount": 0,
+        "fragileResinUseCount": 0,
+    },
+}
+
+# 战前合成使用独立的原生 owner 副本名（schema 仍复用“合成树脂”字段组）。
+RESIN_BEFORE_STAMINA_INSTANCE = "合成树脂-体力作战前"
+
+
+def enforce_activity_fixed_settings(
+    settings: Mapping[str, Any] | None, kind: str
+) -> dict[str, Any]:
+    """返回带活动硬约束的 Plan 设置副本；不改动用户可配置的其他字段。"""
+
+    clean = deepcopy(dict(settings or {}))
+    clean.update(deepcopy(ACTIVITY_FIXED_PLAN_SETTINGS.get(kind, {})))
+    return clean
+
 # 自由流程禁止的默认组与运行期内部资产。自由流程只允许用户自己的非内置内容。
 RUNTIME_GROUP_NAMES = frozenset(
     {
@@ -139,7 +193,8 @@ def default_flow_config() -> dict[str, Any]:
                 }
                 for kind in DEFAULT_STAMINA_ORDER
             ],
-            "resin": {"enabled": True, "craftBeforeStamina": False},
+            # 两个日常任务互不影响：普通合成树脂（体力后）与战前合成树脂各有开关/配置。
+            "resin": {"enabled": True, "beforeStaminaEnabled": False},
             "rewards": {"mail": True, "serenitea": True, "daily": True},
         },
         "free": {"enabled": False, "items": []},
@@ -359,7 +414,7 @@ def migrate_legacy_task_fields(
                     "kind": "builtin",
                     "name": ACTIVITY_STEP_NAMES[kind],
                     "enabled": False,
-                    "settings": {},
+                    "settings": enforce_activity_fixed_settings({}, kind),
                 }
             )
             plan_changed = True
@@ -374,7 +429,7 @@ def migrate_legacy_task_fields(
         "daily": {
             "enabled": True,
             "staminaOrder": stamina,
-            "resin": {"enabled": bool(resin_enabled), "craftBeforeStamina": False},
+            "resin": {"enabled": bool(resin_enabled), "beforeStaminaEnabled": False},
             "rewards": reward_enabled,
         },
         "free": {"enabled": free_enabled, "items": free_items},
@@ -457,9 +512,16 @@ def validate_flows(raw: Any) -> dict[str, Any]:
         if not uid or uid in seen_uids:
             raise ValueError(f"体力作战项 uid 缺失或重复：{uid or kind}")
         seen_uids.add(uid)
-        clean_stamina.append(
-            {"uid": uid, "type": kind, "enabled": _bool(item.get("enabled"), True)}
-        )
+        clean_item = {
+            "uid": uid,
+            "type": kind,
+            "enabled": _bool(item.get("enabled"), True),
+        }
+        for label_key in ("displayName", "suffix"):
+            value = item.get(label_key)
+            if isinstance(value, str) and value.strip():
+                clean_item[label_key] = value.strip()
+        clean_stamina.append(clean_item)
     resin = daily.get("resin")
     rewards = daily.get("rewards")
     if not isinstance(resin, dict) or not isinstance(rewards, dict):
@@ -482,7 +544,14 @@ def validate_flows(raw: Any) -> dict[str, Any]:
             "staminaOrder": clean_stamina,
             "resin": {
                 "enabled": _bool(resin.get("enabled"), True),
-                "craftBeforeStamina": _bool(resin.get("craftBeforeStamina"), False),
+                # v2 早期数据只有一个“战前合成”联动开关；读到它时等价迁移为独立的
+                # 战前任务，普通任务保持原开关，之后二者可以分别启停/配置。
+                "beforeStaminaEnabled": (
+                    _bool(resin.get("beforeStaminaEnabled"), False)
+                    if "beforeStaminaEnabled" in resin
+                    else _bool(resin.get("enabled"), True)
+                    and _bool(resin.get("craftBeforeStamina"), False)
+                ),
             },
             "rewards": clean_rewards,
         },
@@ -527,8 +596,9 @@ def plan_daily(flows: Mapping[str, Any]) -> list[dict[str, Any]]:
     rewards = daily.get("rewards") or {}
     steps: list[dict[str, Any]] = []
     resin_enabled = _bool_enabled(resin.get("enabled"), True)
-    # 前置合成的语义：只有有可运行体力项时才额外合成一次；树脂任务本身必须开启。
-    if resin_enabled and _bool(resin.get("craftBeforeStamina"), False) and stamina:
+    # 战前合成是独立任务，不再依赖普通合成树脂的开关；没有实际体力项时不会白跑前置。
+    before_resin_enabled = _bool_enabled(resin.get("beforeStaminaEnabled"), False)
+    if before_resin_enabled and stamina:
         steps.append({"kind": "resin", "position": "before_stamina"})
     for item in stamina:
         steps.append(

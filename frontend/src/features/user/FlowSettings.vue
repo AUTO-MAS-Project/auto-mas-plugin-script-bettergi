@@ -6,6 +6,7 @@ import type { Boss, Domain, Option } from '../../shared/api'
 import type { Entry } from '../../shared/queue'
 import GroupSettings from './GroupSettings.vue'
 import GroupProjects from './GroupProjects.vue'
+import FlowQueuePane from './FlowQueuePane.vue'
 import {
   ACTIVITY_ORDER,
   COMBAT_TYPES,
@@ -41,10 +42,11 @@ const drag = ref<{ list: 'stamina' | 'free'; index: number } | null>(null)
 const freePickerOpen = ref(false)
 /** 参数编辑采用“任务按钮单击展开”：每个作用域只展开一个设置面板。 */
 const selectedActivity = ref<ActivityKind | null>(null)
-const resinExpanded = ref(false)
+type ResinTaskKey = 'normal' | 'before'
+const selectedResin = ref<ResinTaskKey | null>(null)
 const selectedReward = ref<RewardKey | null>(null)
 const selectedStaminaUid = ref<string | null>(null)
-const selectedFreeUid = ref<number | null>(null)
+const selectedFreeUid = ref<string | number | null>(null)
 const planRaw = ref('')
 const t = (key: string, params?: Record<string, string | number>) => props.editor.t(key, params)
 const accountKey = computed(
@@ -77,6 +79,12 @@ const STAMINA_GROUP: Record<CombatType, string> = {
   自动幽境危战: '自动幽境危战',
   自动首领讨伐: '自动首领讨伐',
 }
+/** 与后端 flows.RESIN_BEFORE_STAMINA_INSTANCE 一致：独立原生 owner 副本，schema 仍是合成树脂。 */
+const RESIN_BEFORE_INSTANCE = '合成树脂-体力作战前'
+const RESIN_BEFORE_LABEL = 'bettergiFlowResinBeforeStamina'
+/** 活动地脉/素材固定 60 体力，面板不开放「次数与树脂」。 */
+const ACTIVITY_FIXED_KINDS: ActivityKind[] = ['leyline_overflow', 'material_overflow']
+const FIXED_RESIN_SECTIONS = ['次数与树脂']
 const REWARD_GROUPS: Record<RewardKey, string> = {
   mail: '',
   serenitea: '领取尘歌壶奖励',
@@ -124,6 +132,21 @@ function staminaInstance(item: StaminaItem) {
   return stepNameFor(item.uid, item.type)
 }
 
+/** 与旧队列 stepName 同口径：同名自由项的最小 uid 用基名，其余用「基名-uid」。 */
+function freeInstance(item: FreeItem | null): string {
+  if (!item) return ''
+  if (item.step) return item.step
+  const all = flows.value?.free.items ?? []
+  const rowId = (entry: FreeItem) => {
+    const index = all.indexOf(entry)
+    return Number.isFinite(Number(entry.uid)) ? Math.abs(Number(entry.uid)) : 900000 + index
+  }
+  const own = rowId(item)
+  const same = all.filter(entry => entry.kind === item.kind && entry.name === item.name)
+  const first = Math.min(...same.map(rowId))
+  return own === first ? item.name : `${item.name}-${own}`
+}
+
 function freeRowUid(item: FreeItem, index: number) {
   return Number.isFinite(Number(item.uid)) ? Number(item.uid) : 100000 + index
 }
@@ -146,6 +169,9 @@ function toggleActivityPanel(kind: ActivityKind) {
 }
 function toggleRewardPanel(key: RewardKey) {
   selectedReward.value = selectedReward.value === key ? null : key
+}
+function toggleResinPanel(key: ResinTaskKey) {
+  selectedResin.value = selectedResin.value === key ? null : key
 }
 function pickStamina(item: StaminaItem) {
   selectedStaminaUid.value = selectedStaminaUid.value === item.uid ? null : item.uid
@@ -187,12 +213,13 @@ async function load() {
   try {
     const response = await props.editor.get<{
       code: number
-      data: { flows: FlowsConfig; needsMigration?: boolean; plan?: string }
+      data: { flows: FlowsConfig; needsMigration?: boolean; needsPolicySync?: boolean; plan?: string }
     }>('flows')
     flows.value = response.data.flows
     planRaw.value = response.data.plan || String(props.editor.values.value.one_dragon?.plan || '')
-    if (response.data.needsMigration) {
-      // 首次打开：把旧队列的确定性迁移结果落库；旧字段仍保留供当前运行器使用。
+    if (response.data.needsMigration || response.data.needsPolicySync) {
+      // 首次打开：旧队列迁移；已有 v2：把树脂独立任务字段与活动 60 体力硬约束落库。
+      // 旧字段仍保留供当前运行器使用。
       await persist(copy(response.data.flows), true).catch(() => undefined)
     }
   } catch (cause) {
@@ -202,18 +229,25 @@ async function load() {
   }
 }
 
-async function update(mutator: (draft: FlowsConfig) => void) {
-  if (!flows.value || saving.value) return
-  const before = copy(flows.value)
-  const next = copy(flows.value)
-  mutator(next)
-  flows.value = next
-  try {
-    await persist(next)
-  } catch {
-    // 权威回滚：保存失败不留下假的 UI 状态。
-    flows.value = before
+let writeTail: Promise<void> = Promise.resolve()
+function update(mutator: (draft: FlowsConfig) => void): Promise<void> {
+  const run = async () => {
+    if (!flows.value) return
+    const before = copy(flows.value)
+    const next = copy(flows.value)
+    mutator(next)
+    flows.value = next
+    try {
+      await persist(next)
+    } catch {
+      // 权威回滚：保存失败不留下假的 UI 状态（仅回滚仍等于本次乐观值时）。
+      if (flows.value === next) flows.value = before
+    }
   }
+  // 旧队列左栏的拖拽/批量启停/添加可能连续触发；串行链保证后一次修改基于前一次
+  // 已落库的结果，而不是在 saving 期间静默丢弃点击。
+  writeTail = writeTail.then(run, run)
+  return writeTail
 }
 
 function toggleFlow(key: FlowKey, value: boolean) {
@@ -427,6 +461,9 @@ watch(
             </div>
           </div>
           <div v-if="selectedActivity && selectedActivityTask" :id="`bgi-param-activity-${selectedActivity}`" class="bgi-task-params">
+            <p v-if="ACTIVITY_FIXED_KINDS.includes(selectedActivity)" class="bgi-fixed-rule-note">
+              {{ t('bettergiFlowActivityFixed60Note') }}
+            </p>
             <GroupSettings
               :key="`activity:${selectedActivity}:${selectedActivityTask.stepUid}:${accountKey}`"
               :editor="editor"
@@ -437,6 +474,7 @@ watch(
               :bosses="bosses"
               :disabled="disabled"
               :t="t"
+              :omit-sections="ACTIVITY_FIXED_KINDS.includes(selectedActivity) ? FIXED_RESIN_SECTIONS : undefined"
             />
           </div>
         </div>
@@ -474,50 +512,17 @@ watch(
             <p class="bgi-daily-help">{{ t('bettergiFlowStaminaHint') }}</p>
             <div class="bgi-legacy-split">
               <div class="bgi-legacy-list-pane">
-                <div
-                  class="bgi-stamina-list"
-                  role="list"
-                  :aria-label="t('bettergiFlowStamina')"
-                >
-                  <div
-                    v-for="(item, index) in flows.daily.staminaOrder"
-                    :key="item.uid"
-                    class="bgi-stamina-row"
-                    :class="{ 'is-dragging': drag?.list === 'stamina' && drag.index === index, 'is-picked': selectedStaminaUid === item.uid }"
-                    role="listitem"
-                    draggable="true"
-                    tabindex="0"
-                    :aria-label="`${item.type} ${t('bettergiFlowOpenParams')}`"
-                    @click="pickStamina(item)"
-                    @keydown.enter.prevent="pickStamina(item)"
-                    @keydown.space.prevent="pickStamina(item)"
-                    @dragstart="onDragStart('stamina', index, $event)"
-                    @dragover.prevent
-                    @drop="onDrop('stamina', index, $event)"
-                    @dragend="drag = null"
-                  >
-                    <span class="bgi-drag-handle" title="拖拽排序" aria-hidden="true">⋮⋮</span>
-                    <span class="bgi-stamina-index">{{ index + 1 }}</span>
-                    <span class="bgi-stamina-name">{{ t(`bettergiGroup${
-                      item.type === '自动秘境' ? 'Domain' :
-                      item.type === '自动地脉花' ? 'LeyLine' :
-                      item.type === '自动幽境危战' ? 'Stygian' : 'Boss'
-                    }`) }}</span>
-                    <span class="bgi-row-chevron" aria-hidden="true">{{ selectedStaminaUid === item.uid ? '▾' : '▸' }}</span>
-                    <a-switch
-                      size="small"
-                      :checked="item.enabled"
-                      :disabled="disabled || !flows.daily.enabled"
-                      :aria-label="item.type"
-                      @click.stop
-                      @change="(v: unknown) => toggleStamina(item, Boolean(v))"
-                    />
-                  </div>
-                  <div v-if="!flows.daily.staminaOrder.length" class="bgi-flow-empty">
-                    {{ t('bettergiFlowStaminaEmpty') }}
-                  </div>
-                </div>
-                <p class="bgi-daily-help bgi-legacy-tip">{{ t('bettergiFlowStaminaLegacyHint') }}</p>
+                <FlowQueuePane
+                  v-model="selectedStaminaUid"
+                  mode="stamina"
+                  :flows="flows"
+                  :editor="editor"
+                  :catalogs="catalogs"
+                  :t="t"
+                  :update="update"
+                  :instance-name="staminaInstance"
+                  :disabled="disabled || !flows.daily.enabled"
+                />
               </div>
               <div class="bgi-legacy-detail-pane">
                 <template v-if="selectedStamina">
@@ -538,23 +543,23 @@ watch(
             </div>
           </section>
 
-          <!-- 2.2 合成树脂：与活动任务一致的一行任务按钮，单击按钮下拉参数。 -->
+          <!-- 2.2 合成树脂：普通合成 / 开启体力作战前合成 是两个独立任务，配置各存一份。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">2.2</span>{{ t('bettergiGroupResin') }}</header>
             <p class="bgi-daily-help">{{ t('bettergiFlowResinTaskHint') }}</p>
             <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiGroupResin')">
-              <div class="bgi-task-tile" :class="{ 'is-active': resinExpanded, 'is-on': flows.daily.resin.enabled }">
+              <div class="bgi-task-tile" :class="{ 'is-active': selectedResin === 'normal', 'is-on': flows.daily.resin.enabled }">
                 <button
                   type="button"
                   class="bgi-task-button"
                   role="tab"
-                  :aria-selected="resinExpanded"
-                  :aria-expanded="resinExpanded"
-                  aria-controls="bgi-param-resin"
-                  @click="resinExpanded = !resinExpanded"
+                  :aria-selected="selectedResin === 'normal'"
+                  :aria-expanded="selectedResin === 'normal'"
+                  aria-controls="bgi-param-resin-normal"
+                  @click="toggleResinPanel('normal')"
                 >
                   <span class="bgi-task-button-title">{{ t('bettergiGroupResin') }}</span>
-                  <span class="bgi-task-button-meta">{{ flows.daily.resin.enabled ? t('bettergiFlowTaskOn') : t('bettergiFlowTaskOff') }} · {{ resinExpanded ? '▴' : '▾' }}</span>
+                  <span class="bgi-task-button-meta">{{ flows.daily.resin.enabled ? t('bettergiFlowTaskOn') : t('bettergiFlowTaskOff') }} · {{ selectedResin === 'normal' ? '▴' : '▾' }}</span>
                 </button>
                 <a-switch
                   size="small"
@@ -565,24 +570,49 @@ watch(
                   @change="(v: unknown) => void update(draft => { draft.daily.resin.enabled = Boolean(v) })"
                 />
               </div>
-            </div>
-            <div v-if="resinExpanded" id="bgi-param-resin" class="bgi-task-params">
-              <label class="bgi-resin-pre bgi-resin-pre-box">
+              <div class="bgi-task-tile" :class="{ 'is-active': selectedResin === 'before', 'is-on': flows.daily.resin.beforeStaminaEnabled }">
+                <button
+                  type="button"
+                  class="bgi-task-button"
+                  role="tab"
+                  :aria-selected="selectedResin === 'before'"
+                  :aria-expanded="selectedResin === 'before'"
+                  aria-controls="bgi-param-resin-before"
+                  @click="toggleResinPanel('before')"
+                >
+                  <span class="bgi-task-button-title">{{ t(RESIN_BEFORE_LABEL) }}</span>
+                  <span class="bgi-task-button-meta">{{ flows.daily.resin.beforeStaminaEnabled ? t('bettergiFlowTaskOn') : t('bettergiFlowTaskOff') }} · {{ selectedResin === 'before' ? '▴' : '▾' }}</span>
+                </button>
                 <a-switch
-                  :checked="flows.daily.resin.craftBeforeStamina"
+                  size="small"
+                  :checked="flows.daily.resin.beforeStaminaEnabled"
                   :disabled="disabled || !flows.daily.enabled"
-                  @change="(v: unknown) => void update(draft => { draft.daily.resin.craftBeforeStamina = Boolean(v) })"
+                  :aria-label="t(RESIN_BEFORE_LABEL)"
+                  @click.stop
+                  @change="(v: unknown) => void update(draft => { draft.daily.resin.beforeStaminaEnabled = Boolean(v) })"
                 />
-                <span>
-                  <strong>{{ t('bettergiFlowCraftBeforeStamina') }}</strong>
-                  <em>{{ t('bettergiFlowCraftBeforeStaminaHint') }}</em>
-                </span>
-              </label>
+              </div>
+            </div>
+            <div v-if="selectedResin === 'normal'" id="bgi-param-resin-normal" class="bgi-task-params">
               <GroupSettings
-                :key="`resin:${accountKey}`"
+                :key="`resin:normal:${accountKey}`"
                 :editor="editor"
                 :group="'合成树脂'"
                 :instance="'合成树脂'"
+                :strategies="strategies"
+                :domains="domains"
+                :bosses="bosses"
+                :disabled="disabled"
+                :t="t"
+              />
+            </div>
+            <div v-if="selectedResin === 'before'" id="bgi-param-resin-before" class="bgi-task-params">
+              <p class="bgi-fixed-rule-note">{{ t('bettergiFlowResinBeforeStaminaHint') }}</p>
+              <GroupSettings
+                :key="`resin:before:${accountKey}`"
+                :editor="editor"
+                :group="'合成树脂'"
+                :instance="RESIN_BEFORE_INSTANCE"
                 :strategies="strategies"
                 :domains="domains"
                 :bosses="bosses"
@@ -683,78 +713,25 @@ watch(
             <!-- 自由流程先复用旧队列的左右分栏：左侧队列 + 右侧 ProjectEditor。 -->
             <div class="bgi-legacy-split">
               <div class="bgi-legacy-list-pane">
-                <div class="bgi-free-list" role="list">
-                  <div
-                    v-for="(item, index) in flows.free.items"
-                    :key="`${item.uid ?? item.name}:${index}`"
-                    class="bgi-stamina-row"
-                    :class="{ 'is-dragging': drag?.list === 'free' && drag.index === index, 'is-picked': selectedFreeUid === freeRowUid(item, index) }"
-                    role="listitem"
-                    tabindex="0"
-                    draggable="true"
-                    :aria-label="`${freeLabel(item)} ${t('bettergiFlowOpenParams')}`"
-                    @click="pickFree(item, index)"
-                    @keydown.enter.prevent="pickFree(item, index)"
-                    @keydown.space.prevent="pickFree(item, index)"
-                    @dragstart="onDragStart('free', index, $event)"
-                    @dragover.prevent
-                    @drop="onDrop('free', index, $event)"
-                    @dragend="drag = null"
-                  >
-                    <span class="bgi-drag-handle" aria-hidden="true">⋮⋮</span>
-                    <span class="bgi-stamina-index">{{ index + 1 }}</span>
-                    <span class="bgi-stamina-name">{{ freeLabel(item) }}</span>
-                    <span v-if="!isFreeEligibleName(item.name)" class="bgi-free-invalid">!</span>
-                    <span class="bgi-row-chevron" aria-hidden="true">{{ selectedFreeUid === freeRowUid(item, index) ? '▾' : '▸' }}</span>
-                    <a-switch
-                      size="small"
-                      :checked="item.enabled !== false"
-                      :disabled="disabled"
-                      :aria-label="freeLabel(item)"
-                      @click.stop
-                      @change="(v: unknown) => toggleFree(item, Boolean(v))"
-                    />
-                    <button
-                      type="button"
-                      class="bgi-row-remove"
-                      :disabled="disabled"
-                      :aria-label="`${t('bettergiFlowFreeRemove')} ${freeLabel(item)}`"
-                      :title="t('bettergiFlowFreeRemove')"
-                      @click.stop="removeFree(index)"
-                    >×</button>
-                  </div>
-                  <div v-if="!flows.free.items.length" class="bgi-flow-empty">
-                    {{ t('bettergiFlowFreeEmpty') }}
-                  </div>
-                </div>
-                <div class="bgi-free-add-row">
-                  <a-button size="small" :disabled="disabled" @click="freePickerOpen = !freePickerOpen">
-                    {{ freePickerOpen ? t('bettergiFlowFreeAddClose') : t('bettergiFlowFreeAdd') }}
-                  </a-button>
-                </div>
-                <div v-if="freePickerOpen" class="bgi-free-picker">
-                  <div v-if="!freeCandidates.length" class="bgi-flow-empty">{{ t('bettergiFlowFreeNoCandidates') }}</div>
-                  <button
-                    v-for="candidate in freeCandidates"
-                    :key="`${candidate.kind}:${candidate.name}`"
-                    type="button"
-                    class="bgi-free-candidate"
-                    :disabled="disabled"
-                    @click="addFree(candidate)"
-                  >
-                    <span class="bgi-free-candidate-kind">{{ candidate.kind }}</span>
-                    <span>{{ candidate.label }}</span>
-                  </button>
-                </div>
-                <p class="bgi-daily-help bgi-legacy-tip">{{ t('bettergiFlowFreeLegacyEditHint') }}</p>
+                <FlowQueuePane
+                  v-model="selectedFreeUid"
+                  mode="free"
+                  :flows="flows"
+                  :editor="editor"
+                  :catalogs="catalogs"
+                  :t="t"
+                  :update="update"
+                  :instance-name="staminaInstance"
+                  :disabled="disabled"
+                />
               </div>
               <div class="bgi-legacy-detail-pane">
                 <GroupProjects
                   v-if="selectedFree && selectedFreeRow"
-                  :key="`free:${selectedFreeRow.uid}:${selectedFreeRow.step || selectedFreeRow.name}:${accountKey}`"
+                  :key="`free:${selectedFreeRow.uid}:${freeInstance(selectedFree)}:${accountKey}`"
                   :editor="editor"
                   :row="selectedFreeRow"
-                  :name="selectedFree.step || selectedFree.name"
+                  :name="freeInstance(selectedFree)"
                   :catalogs="catalogs"
                   :disabled="disabled"
                   :t="t"
@@ -831,20 +808,23 @@ watch(
 .bgi-reward-order { width: 19px; height: 19px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; background: rgba(128,128,128,.16); }
 .bgi-task-params { margin-top: 10px; border: 1px solid rgba(64,150,255,.28); border-radius: 10px; padding: 12px; background: rgba(64,150,255,.035); animation: bgi-flow-drop .18s ease-out; }
 @keyframes bgi-flow-drop { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
-.bgi-legacy-split { display: grid; grid-template-columns: minmax(250px, 0.85fr) minmax(0, 1.5fr); gap: 14px; align-items: start; }
+.bgi-legacy-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
 .bgi-legacy-list-pane { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.bgi-legacy-detail-pane { min-width: 0; border: 1px solid rgba(128,128,128,.2); border-radius: 10px; padding: 12px; background: rgba(128,128,128,.025); min-height: 150px; }
+.bgi-legacy-detail-pane { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 14px 16px; background: var(--ant-color-bg-container); min-height: 240px; }
 .bgi-legacy-detail-empty { min-height: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; opacity: .68; text-align: center; line-height: 1.6; }
 .bgi-legacy-tip { margin: 4px 0 0; }
 .bgi-stamina-row.is-picked { border-color: #4096ff; background: rgba(64,150,255,.1); }
 .bgi-stamina-row:focus-visible { outline: 2px solid #4096ff; outline-offset: 1px; }
 .bgi-row-chevron { flex: none; font-size: 11px; opacity: .55; }
 .bgi-reward-list:empty { display: none; }
+.bgi-fixed-rule-note { margin: 0 0 10px; padding: 8px 10px; border-radius: 7px; background: rgba(64,150,255,.09); color: var(--ant-color-text-secondary); font-size: 12px; line-height: 1.6; }
 .bgi-resin-pre-box { padding: 10px 12px; border: 1px dashed rgba(128,128,128,.28); border-radius: 8px; margin: 0 0 12px; background: rgba(128,128,128,.035); }
+@media (max-width: 1100px) {
+  .bgi-legacy-split { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
   .bgi-activity-grid { grid-template-columns: 1fr; }
   .bgi-flow-summary { display: none; }
-  .bgi-legacy-split { grid-template-columns: 1fr; }
   .bgi-task-tile { flex-basis: 150px; }
 }
 </style>

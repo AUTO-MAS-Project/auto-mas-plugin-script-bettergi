@@ -6,7 +6,14 @@ export type RewardKey = 'mail' | 'serenitea' | 'daily'
 export type FreeKind = 'custom' | 'js' | 'pathing' | 'scriptgroup' | 'keymouse'
 
 export type ActivityTask = { enabled: boolean; stepUid: string }
-export type StaminaItem = { uid: string; type: CombatType; enabled: boolean }
+export type StaminaItem = {
+  uid: string
+  type: CombatType
+  enabled: boolean
+  /** 旧队列左栏的重命名展示信息；不参与执行，但迁移/复制后保持原样。 */
+  displayName?: string
+  suffix?: string
+}
 export type FreeItem = {
   uid?: number
   kind: FreeKind
@@ -23,7 +30,8 @@ export type FlowsConfig = {
   daily: {
     enabled: boolean
     staminaOrder: StaminaItem[]
-    resin: { enabled: boolean; craftBeforeStamina: boolean }
+    /** enabled=普通合成树脂；beforeStaminaEnabled=体力作战前的独立树脂任务。 */
+    resin: { enabled: boolean; beforeStaminaEnabled: boolean }
     rewards: Record<RewardKey, boolean>
   }
   free: { enabled: boolean; items: FreeItem[] }
@@ -75,7 +83,7 @@ export function dailySequence(flows: FlowsConfig): { kind: string; label: string
   if (!flows.daily.enabled) return []
   const items: { kind: string; label: string }[] = []
   const stamina = flows.daily.staminaOrder.filter(item => item.enabled)
-  if (flows.daily.resin.enabled && flows.daily.resin.craftBeforeStamina && stamina.length) {
+  if (flows.daily.resin.beforeStaminaEnabled && stamina.length) {
     items.push({ kind: 'resin-before', label: '合成树脂（战前）' })
   }
   for (const item of stamina) items.push({ kind: 'stamina', label: item.type })
@@ -93,4 +101,3 @@ export function dailySummary(flows: FlowsConfig): string {
   const text = seq.map(x => x.label).join(' → ')
   return resinCount === 2 ? `${text}（合成树脂共 2 次）` : text
 }
-

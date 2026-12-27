@@ -450,6 +450,15 @@ async def save_one_dragon_settings(
     prepared = one_dragon.prepare_user_one_dragon_settings(
         root, script_id, user_id, config_name, settings, owner=owner
     )
+    # 活动专用实例的 60 体力是硬约束：即便调用方仍提交已隐藏的次数/树脂键，
+    # 也先锁回固定值再路由到 Plan，避免右侧保存把硬约束改掉。
+    from bettergi_adapter.tools import flows as flow_model
+
+    for activity_kind, activity_instance in flow_model.ACTIVITY_STEP_NAMES.items():
+        fixed = flow_model.ACTIVITY_FIXED_NATIVE_SETTINGS.get(activity_kind)
+        if fixed and group_name == activity_instance:
+            prepared.update(fixed)
+            break
     # 战斗4项：可映射字段同步到 Plan，全量设置仍写入原生副本。
     # 注意第三参是「右栏当前编辑的内置组名」（前端 group_name），绝不能传 config_name——
     # RIGHTBAR_TO_PLAN 按组名（自动秘境/自动地脉花…）查映射，传配置名会导致
@@ -1065,11 +1074,16 @@ def read_flows(script_id: str, user_id: str) -> dict[str, Any]:
         if payload is None
         else json.loads(payload["flows"])
     )
+    raw_plan = str((payload.get("plan") if payload else fields.plan) or "")
+    # 读路径也返回硬约束视图：旧账号已保存的 v2 配置没有 beforeStaminaEnabled 字段，
+    # 活动步骤也可能还是 {}。前端发现 needsPolicySync 后会立即通过 save_flows 持久化。
+    hardened_plan = _ensure_flow_plan_steps(raw_plan, resolved)
     return {
         "flowVersion": fields.flow_version,
         "needsMigration": payload is not None,
         "flows": resolved,
-        "plan": str((payload.get("plan") if payload else fields.plan) or ""),
+        "plan": hardened_plan,
+        "needsPolicySync": payload is None and hardened_plan != raw_plan,
         "migrationPlan": payload.get("plan") if payload else None,
         "activityExecutorReady": False,
         "activityExecutorReason": "activity_executor_unavailable",
@@ -1098,21 +1112,50 @@ def _ensure_flow_plan_steps(plan_json: str, flows: dict[str, Any]) -> str:
     for kind in flow_model.ACTIVITY_ORDER:
         uid = referenced_activity[kind]
         if uid not in by_uid:
+            fixed = flow_model.enforce_activity_fixed_settings({}, kind)
             steps.append(
                 {
                     "uid": uid,
                     "kind": "builtin",
                     "name": flow_model.ACTIVITY_STEP_NAMES[kind],
                     "enabled": False,
-                    "settings": {},
+                    "settings": fixed,
                 }
             )
             by_uid[uid] = steps[-1]
+        else:
+            # 活动体力的次数与树脂设置不开放且必须硬生效：每次保存都覆盖回固定值，
+            # 防止旧前端/手工请求留下“耗尽树脂”“用脆弱树脂”等不一致配置。
+            target = by_uid[uid]
+            existing_settings = target.get("settings")
+            target["settings"] = flow_model.enforce_activity_fixed_settings(
+                existing_settings if isinstance(existing_settings, dict) else {}, kind
+            )
+            target["name"] = flow_model.ACTIVITY_STEP_NAMES[kind]
     for item in flows["daily"]["staminaOrder"]:
         uid = item["uid"]
         step = parsed_by_uid.get(uid)
-        if step is None or not str(step.get("name") or "").startswith(item["type"]):
+        if step is None:
+            # 旧队列左栏的“添加/复制”允许新增体力实例；为它补一份独立 Plan 步骤，
+            # 之后右侧 GroupSettings 即可按 uid → 实例名读写这份独立配置。
+            used_names = {str(entry.get("name") or "") for entry in steps if isinstance(entry, dict)}
+            instance = item["type"] if item["type"] not in used_names else f"{item['type']}-{uid}"
+            new_step = {
+                "uid": uid,
+                "kind": "builtin",
+                "name": instance,
+                "enabled": bool(item.get("enabled", True)),
+                "settings": {},
+            }
+            steps.append(new_step)
+            by_uid[uid] = new_step
+            parsed_by_uid[uid] = new_step
+            continue
+        if not str(step.get("name") or "").startswith(item["type"]):
             raise ValueError(f"体力作战实例不存在或类型不匹配：{item['type']} ({uid})")
+        # 行开关是执行是否选择该实例的唯一真相；同步到 Plan 的 enabled 供旧运行兼容读取。
+        if uid in by_uid:
+            by_uid[uid]["enabled"] = bool(item.get("enabled", True))
     raw["steps"] = steps
     return json.dumps(raw, ensure_ascii=False)
 

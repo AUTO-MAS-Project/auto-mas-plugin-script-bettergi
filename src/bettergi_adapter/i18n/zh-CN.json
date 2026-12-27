@@ -1011,6 +1011,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "从左侧选择一项体力作战，查看并编辑它的独立参数。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "从左侧选择一个自由流程项目，查看并编辑它的参数。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "暂用旧队列的左右分栏布局；每项参数独立保存在它自己的执行实例中。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "合成树脂是独立任务，单击任务按钮下拉或收起参数设置。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "领取邮件没有额外参数，启用后会按任务顺序执行。"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "合成树脂与开启体力作战前合成树脂是两个独立任务；各有启停和参数，单击按钮下拉对应配置。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "领取邮件没有额外参数，启用后会按任务顺序执行。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStamina": "开启体力作战前合成树脂",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStaminaHint": "这是独立的战前任务：只在存在已启用的体力作战时执行，使用单独的一份合成树脂配置，与普通合成树脂互不影响。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "活动地脉花 / 秘境素材固定只刷取 60 体力（3 次原粹树脂），次数与树脂设置已锁定，不在此处开放。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "体力作战只能添加四种内置战斗任务。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "体力作战不能新建自定义配置组，请在自由流程中创建。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "该项目不能加入自由流程。"
 }

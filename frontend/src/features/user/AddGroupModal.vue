@@ -9,6 +9,7 @@ import {
 import { NoData } from '@auto-mas/ui'
 import {
   ALLOW_DUPLICATE_GROUPS,
+  ONE_DRAGON_GROUPS,
   kindTagClass,
   pathingDisplayName,
   type Kind,
@@ -34,6 +35,10 @@ const props = defineProps<{
    * `projects`：只挑 JS / 录制 / 地图追踪，交给调用方回填到当前配置组（上游 addToGroupMode）。
    */
   mode?: 'queue' | 'projects'
+  /** 流程作用域允许添加的类型；缺省保持旧队列全部类型。 */
+  allowedKinds?: Kind[]
+  /** 指定可添加的内置候选；缺省沿用旧队列已有的内置行。 */
+  builtinCandidates?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -48,11 +53,17 @@ const catalogs = props.catalogs
 
 /** projects 模式没有「配置组」这一类候选（脚本不能把一个组塞进另一个组）。 */
 const projectsMode = computed(() => props.mode === 'projects')
-const visibleTabs = computed<Tab[]>(() =>
-  projectsMode.value
-    ? (['js', 'keymouse', 'pathing'] as Tab[])
-    : (['scriptgroup', 'js', 'keymouse', 'pathing'] as Tab[])
-)
+const allowed = computed(() => new Set<Kind>(props.allowedKinds ?? ['builtin', 'scriptgroup', 'js', 'keymouse', 'pathing', 'custom']))
+const visibleTabs = computed<Tab[]>(() => {
+  const candidates: Tab[] = projectsMode.value
+    ? ['js', 'keymouse', 'pathing']
+    : ['scriptgroup', 'js', 'keymouse', 'pathing']
+  return candidates.filter(tabName =>
+    tabName === 'scriptgroup'
+      ? allowed.value.has('builtin') || allowed.value.has('scriptgroup')
+      : allowed.value.has(tabName as Kind)
+  )
+})
 
 const tab = ref<Tab>(projectsMode.value ? 'js' : 'scriptgroup')
 const chips = ref<Chip[]>([])
@@ -69,27 +80,39 @@ const editable = computed(
 
 const groupCandidates = computed<Identity[]>(() => {
   if (projectsMode.value) return []
-  const builtin: Identity[] = (props.queue?.rows.value ?? [])
-    .filter(row => row.kind === 'builtin')
-    .map(row => ({ kind: 'builtin' as Kind, key: row.name }))
-  const groups = catalogs.scriptGroups.value
-    .filter(option => !catalogs.isMasOwnGroup(option.value))
-    .map(option => ({ kind: 'scriptgroup' as Kind, key: option.value }))
+  const builtin: Identity[] = allowed.value.has('builtin')
+    ? (props.builtinCandidates
+        ? props.builtinCandidates.map(name => ({ kind: 'builtin' as Kind, key: name }))
+        : (props.queue?.rows.value ?? [])
+          .filter(row => row.kind === 'builtin')
+          .map(row => ({ kind: 'builtin' as Kind, key: row.name })))
+    : []
+  const groups = allowed.value.has('scriptgroup')
+    ? catalogs.scriptGroups.value
+      .filter(option => !catalogs.isMasOwnGroup(option.value))
+      .map(option => ({ kind: 'scriptgroup' as Kind, key: option.value }))
+    : []
   return [...builtin, ...groups]
 })
 
 const jsCandidates = computed<Identity[]>(() =>
-  catalogs.jsScripts.value.map(option => ({ kind: 'js' as Kind, key: option.value }))
+  allowed.value.has('js')
+    ? catalogs.jsScripts.value.map(option => ({ kind: 'js' as Kind, key: option.value }))
+    : []
 )
 const keyMouseCandidates = computed<Identity[]>(() =>
-  catalogs.keyMouseScripts.value.map(option => ({ kind: 'keymouse' as Kind, key: option.value }))
+  allowed.value.has('keymouse')
+    ? catalogs.keyMouseScripts.value.map(option => ({ kind: 'keymouse' as Kind, key: option.value }))
+    : []
 )
-const pathingFiles = computed(() => catalogs.selectedPathingFiles.value)
+const pathingFiles = computed(() => allowed.value.has('pathing') ? catalogs.selectedPathingFiles.value : [])
 
 function identityLabel(item: Identity): string {
   if (item.kind === 'builtin') {
     const row = props.queue?.rows.value.find(entry => entry.name === item.key)
-    return row && props.queue ? props.queue.label(row) : item.key
+    if (row && props.queue) return props.queue.label(row)
+    const labelKey = ONE_DRAGON_GROUPS.find(group => group.value === item.key)?.labelKey
+    return labelKey ? t(labelKey) : item.key
   }
   return catalogs.displayName(item.kind, item.key)
 }

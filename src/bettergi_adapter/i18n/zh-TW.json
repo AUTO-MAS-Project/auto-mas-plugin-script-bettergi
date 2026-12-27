@@ -1011,6 +1011,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "從左側選擇一項體力作戰，檢視並編輯它的獨立參數。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "從左側選擇一個自由流程項目，檢視並編輯它的參數。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "暫用舊佇列的左右分欄版面；每項參數獨立儲存在自己的執行實例中。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "合成樹脂是獨立任務，單擊任務按鈕展開或收起參數設定。",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "領取郵件沒有額外參數，啟用後會按任務順序執行。"
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "合成樹脂與開啟體力作戰前合成樹脂是兩個獨立任務；各有啟停與參數，單擊按鈕展開對應設定。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "領取郵件沒有額外參數，啟用後會按任務順序執行。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStamina": "開啟體力作戰前合成樹脂",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStaminaHint": "這是獨立的戰前任務：只在有已啟用的體力作戰時執行，使用單獨一份合成樹脂設定，與普通合成樹脂互不影響。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "活動地脈花 / 秘境素材固定只刷取 60 體力（3 次原粹樹脂），次數與樹脂設定已鎖定，不在此處開放。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "體力作戰只能加入四種內建戰鬥任務。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "體力作戰不能新建自訂設定組，請在自由流程中建立。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "此項目不能加入自由流程。"
 }

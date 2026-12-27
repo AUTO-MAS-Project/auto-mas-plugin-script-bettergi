@@ -1011,6 +1011,12 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickStamina": "Select a stamina task on the left to view and edit its own settings.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowPickFree": "Select a free-flow item on the left to view and edit its settings.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaLegacyHint": "Temporarily uses the legacy two-pane layout; each task keeps its settings on its own execution instance.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "Resin crafting is a separate task. Select its button to expand or collapse the settings.",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "Mail collection has no extra settings. When enabled, it runs in the listed task order."
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinTaskHint": "Craft resin and Craft resin before stamina are two independent tasks with separate switches and settings. Select a button to open its configuration.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMailNoParams": "Mail collection has no extra settings. When enabled, it runs in the listed task order.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStamina": "Craft resin before stamina",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowResinBeforeStaminaHint": "An independent pre-stamina task. It runs only when an enabled stamina task exists and keeps its own resin settings, separate from the regular resin task.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowActivityFixed60Note": "Activity leyline blossoms and material domains are fixed to 60 Resin (three Original Resin runs). Run-count and resin settings are locked and not shown here.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaOnlyCombat": "Only the four built-in combat tasks can be added to stamina battles.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowStaminaNoCustomGroup": "Custom groups cannot be added to stamina battles. Create them in the free flow instead.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeInvalidCandidate": "This item cannot be added to the free flow."
 }

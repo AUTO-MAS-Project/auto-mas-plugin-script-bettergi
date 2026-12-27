@@ -50,12 +50,17 @@ def test_migration_default_has_four_stamina_in_fixed_order_and_new_defaults():
         flows.DEFAULT_STAMINA_ORDER
     )
     assert all(x["enabled"] for x in daily["staminaOrder"])
-    assert daily["resin"] == {"enabled": True, "craftBeforeStamina": False}
+    assert daily["resin"] == {"enabled": True, "beforeStaminaEnabled": False}
     assert daily["rewards"] == {"mail": True, "serenitea": True, "daily": True}
     plan = json.loads(plan_json)
     ids = {s["uid"] for s in plan["steps"]}
     assert all(x["uid"] in ids for x in daily["staminaOrder"])
     assert set(flows.activity_step_uid(k) for k in flows.ACTIVITY_ORDER) <= ids
+    activity_plan = {
+        s["name"]: s["settings"] for s in plan["steps"] if s["uid"] in ids
+    }
+    assert activity_plan["自动地脉花-活动-地脉移涌"] == flows.ACTIVITY_FIXED_PLAN_SETTINGS[flows.ACTIVITY_LEGEND]
+    assert activity_plan["自动秘境-活动-盛材移涌"] == flows.ACTIVITY_FIXED_PLAN_SETTINGS[flows.ACTIVITY_MATERIAL]
     # 确定性幂等：再次迁移同一个内存配置不改变结果
     again, plan_again = flows.migrate_legacy_task_fields(**legacy)
     assert again == migrated and plan_again == plan_json
@@ -162,7 +167,7 @@ def test_daily_order_and_pre_craft_sequence():
         ("reward", "mail"),
         ("reward", "daily"),
     ]
-    daily["resin"]["craftBeforeStamina"] = True
+    daily["resin"]["beforeStaminaEnabled"] = True
     steps = flows.plan_daily(flows_cfg)
     assert [(s["kind"], s.get("type") or s.get("position") or s.get("reward")) for s in steps] == [
         ("resin", "before_stamina"),
@@ -172,6 +177,17 @@ def test_daily_order_and_pre_craft_sequence():
         ("reward", "mail"),
         ("reward", "daily"),
     ]
+    # 两个树脂任务互相独立：关普通合成，只开启战前任务仍会执行一次战前合成。
+    daily["resin"]["enabled"] = False
+    assert [(s["kind"], s.get("position")) for s in flows.plan_daily(flows_cfg)] == [
+        ("resin", "before_stamina"),
+        ("stamina", None),
+        ("stamina", None),
+        ("reward", None),
+        ("reward", None),
+    ]
+    daily["resin"]["enabled"] = True
+    daily["resin"]["beforeStaminaEnabled"] = False
     # 没有可运行体力项：不凭空多做一次前置合成；正常的一次仍保留
     for item in daily["staminaOrder"]:
         item["enabled"] = False
@@ -182,6 +198,22 @@ def test_daily_order_and_pre_craft_sequence():
     ]
     daily["enabled"] = False
     assert flows.plan_daily(flows_cfg) == []
+
+
+def test_early_v2_resin_flag_is_normalized_to_independent_before_stamina_task():
+    cfg = flows.default_flow_config()
+    cfg["daily"]["resin"] = {"enabled": False, "craftBeforeStamina": True}
+    normalized = flows.validate_flows(cfg)["daily"]["resin"]
+    assert normalized == {"enabled": False, "beforeStaminaEnabled": False}
+    cfg["daily"]["resin"] = {"enabled": True, "craftBeforeStamina": True}
+    normalized = flows.validate_flows(cfg)["daily"]["resin"]
+    assert normalized == {"enabled": True, "beforeStaminaEnabled": True}
+    # 新字段存在时不再读取旧字段，之后两个任务可以独立关闭/开启。
+    cfg["daily"]["resin"] = {"enabled": True, "beforeStaminaEnabled": False, "craftBeforeStamina": True}
+    assert flows.validate_flows(cfg)["daily"]["resin"] == {
+        "enabled": True,
+        "beforeStaminaEnabled": False,
+    }
 
 
 def test_free_disabled_or_empty_produces_no_steps():
