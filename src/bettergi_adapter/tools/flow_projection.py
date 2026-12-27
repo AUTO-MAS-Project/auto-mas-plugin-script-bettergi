@@ -16,7 +16,6 @@ class RuntimeProjection:
     fields: Any
     warnings: list[str]
     activity_skipped: list[str]
-    pre_resin_enabled: bool = False
 
 
 class _ProjectedFields:
@@ -57,7 +56,6 @@ def project_runtime_fields(od_fields: Any) -> RuntimeProjection | None:
     queue: list[dict[str, Any]] = []
     warnings: list[str] = []
     activity = [k for k, t in cfg["activity"]["tasks"].items() if t["enabled"]]
-    pre_resin_enabled = False
     if cfg["activity"]["enabled"] and activity:
         # 严格活动执行器尚未交付：禁止把这些任务误映射成普通战斗。
         warnings.append("活动流程启用任务保持安全跳过（原生严格活动执行器未就绪）")
@@ -65,7 +63,10 @@ def project_runtime_fields(od_fields: Any) -> RuntimeProjection | None:
         daily = cfg["daily"]
         stamina = [x for x in daily["staminaOrder"] if x["enabled"]]
         resin = daily["resin"]
-        pre_resin_enabled = bool(resin["beforeStaminaEnabled"] and stamina)
+        if resin["beforeStaminaEnabled"] and stamina:
+            # 运行时当前只能分阶段跑“执行层 → 原生”；在接入前置原生阶段前，
+            # 宁可明确不执行，也不把战前合成错误挪到战斗之后。
+            warnings.append("战前合成树脂已启用，但当前运行器尚不支持在作战前单独执行原生任务；本次跳过该前置步骤")
         for item in stamina:
             queue.append({"kind": "builtin", "name": item["type"], "uid": item.get("uid"), "planUid": item["uid"], "enabled": True})
         if resin["enabled"]:
@@ -101,9 +102,4 @@ def project_runtime_fields(od_fields: Any) -> RuntimeProjection | None:
         "plan": json.dumps(plan, ensure_ascii=False),
         "use_execution_layer": True,
     }
-    return RuntimeProjection(
-        _ProjectedFields(od_fields, overrides),
-        warnings,
-        activity,
-        bool(pre_resin_enabled),
-    )
+    return RuntimeProjection(_ProjectedFields(od_fields, overrides), warnings, activity)

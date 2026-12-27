@@ -52,7 +52,7 @@ def test_v2_projection_ignores_poisoned_legacy_queue_and_plan():
     ]
     assert "自动幽境危战" not in proj.fields.groups
     assert proj.fields.groups == ["自动秘境", "合成树脂", "领取邮件", "领取尘歌壶奖励", "领取每日奖励"]
-    assert proj.pre_resin_enabled is True
+    assert any("战前合成" in x for x in proj.warnings)
     assert any("活动流程" in x for x in proj.warnings)
 
 

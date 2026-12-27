@@ -1587,61 +1587,6 @@ class AutoProxyTask(AutoProxyWorker):
             await self.script_info.set_log(f"{message}\n正在中止相关程序")
             logger.warning(message)
 
-    def _apply_projected_resin_settings(self) -> None:
-        """把新流程共享的“合成树脂”参数写入本次运行槽位（两份任务共用）。"""
-        if self.flow_projection is None:
-            return
-        settings = one_dragon.read_user_one_dragon_settings(
-            self.script_root_path, self.script_info.script_id,
-            self.cur_user_item.user_id, "合成树脂", owner=self.config_owner,
-        )
-        slot_name = one_dragon.launch_slot_name()
-        slot = one_dragon.load_one_dragon(self.script_root_path, slot_name)
-        if not slot:
-            return
-        for key, value in settings.items():
-            slot[key] = copy.deepcopy(value)
-        one_dragon.write_one_dragon(self.script_root_path, slot_name, slot)
-
-    async def _run_projected_pre_resin(self) -> bool:
-        """战前原生阶段：只启用合成树脂，结束恢复完整的后续原生任务槽位。"""
-        slot_name = one_dragon.launch_slot_name()
-        original = one_dragon.load_one_dragon(self.script_root_path, slot_name)
-        flags = original.get("TaskEnabledList") if isinstance(original, dict) else None
-        if not isinstance(flags, dict) or "合成树脂" not in flags:
-            logger.warning("三流程运行器：运行槽位缺少合成树脂，无法执行战前合成")
-            return False
-        limited = copy.deepcopy(original)
-        limited["TaskEnabledList"] = {name: name == "合成树脂" for name in flags}
-        one_dragon.write_one_dragon(self.script_root_path, slot_name, limited)
-        success = False
-        try:
-            if not await self.kill_managed_process():
-                return False
-            self.log_start_time = datetime.now().astimezone()
-            await self.cur_user_item.add_log_record(self.log_start_time, LogRecord(phase="战前合成树脂"))
-            self.cur_user_log = self.cur_user_item.log_record[self.log_start_time]
-            await self.cur_user_item.set_state(status="运行")
-            await self.script_info.set_log("")
-            self.wait_event.clear()
-            await self.bettergi_process_manager.open_process(
-                self.script_exe_path, *self.bettergi_args,
-                target_process=self.script_target_process_info, elevated=self._launch_elevated(),
-            )
-            self._replay.started = True
-            await asyncio.sleep(1)
-            await self.log_monitor.start_monitor_file(self._resolve_log_file_path, self.log_start_time)
-            await self._wait_for_bgi_result()
-            await self.log_monitor.stop()
-            success = self.cur_user_log.status == "Success!"
-        finally:
-            one_dragon.write_one_dragon(self.script_root_path, slot_name, original)
-        if not success:
-            logger.warning("三流程运行器：战前合成树脂阶段未成功，继续后续阶段")
-        else:
-            logger.info("三流程运行器：战前合成树脂阶段完成")
-        return success
-
     async def run_account(self):
         await self.prepare_account()
         self._ready = True
@@ -1691,10 +1636,6 @@ class AutoProxyTask(AutoProxyWorker):
                     base=self.config_base,
                 )
         self._write_one_dragon_config()
-        if self.flow_projection is not None:
-            self._apply_projected_resin_settings()
-            if self.flow_projection.pre_resin_enabled:
-                await self._run_projected_pre_resin()
         # 路径 B：执行层按左栏队列顺序分批运行；相邻同作用域段合并，内置战斗段因
         # 共享 AutoFight 默认的注入边界与自定义段分开进程。失败不再中止任务：日常 4 项（领奖类）
         # 与执行层无依赖，仍由随后的一条龙承接，避免执行层异常连坐吞掉日常收益
@@ -1703,11 +1644,6 @@ class AutoProxyTask(AutoProxyWorker):
         # 临时注入并在进入后续自定义阶段前撤回；纯自定义阶段不注入。
         exec_ok = True
         exec_batches = self._execution_batches()
-        deferred_custom_batches: list[tuple[list[str], str]] = []
-        if self.flow_projection is not None:
-            # 新流程：日常战斗 → 普通树脂/奖励原生阶段 → 自由流程。
-            deferred_custom_batches = [b for b in exec_batches if b[1] == "custom"]
-            exec_batches = [b for b in exec_batches if b[1] != "custom"]
         if exec_batches:
             for batch_groups, scope in exec_batches:
                 if scope == "builtin":
@@ -1745,16 +1681,6 @@ class AutoProxyTask(AutoProxyWorker):
         # 原生一条龙（阶段2）无启用任务：不再启动 BetterGI，避免空一条龙进程不退出导致任务挂死。
         # 路径 B 下战斗/自定义组已被剔除，若日常也都关，启用任务数即为 0。
         if not self._native_one_dragon_has_tasks():
-            deferred_ok = True
-            for batch_groups, _scope in deferred_custom_batches:
-                deferred_ok = await self._run_execution_layer(batch_groups) and deferred_ok
-            if self.flow_projection is not None:
-                self.run_complete = bool(exec_ok and deferred_ok)
-                if not deferred_ok:
-                    self.execution_failure_summary = (
-                        self.execution_failure_summary or "自由流程执行失败"
-                    )
-                return
             if exec_ok:
                 # 执行层已完成，原生一条龙无活可干：整体视为成功，直接收尾
                 self.run_complete = True
@@ -1904,17 +1830,6 @@ class AutoProxyTask(AutoProxyWorker):
                     f"\n将在稍后重试 ({i + 1}/{run_limit})"
                 )
                 await asyncio.sleep(10)
-
-        # 新流程把自由流程排在全部日常任务之后；此处复用已物化的自定义段。
-        if self.flow_projection is not None and deferred_custom_batches:
-            deferred_ok = True
-            for batch_groups, _scope in deferred_custom_batches:
-                deferred_ok = await self._run_execution_layer(batch_groups) and deferred_ok
-            self.run_complete = bool(self.run_complete and deferred_ok)
-            if not deferred_ok:
-                self.execution_failure_summary = (
-                    self.execution_failure_summary or "自由流程执行失败"
-                )
 
         # 原生日志和等待退出提示会替换调度正文，结束后补回执行层失败摘要。
         if self.execution_failure_summary:
