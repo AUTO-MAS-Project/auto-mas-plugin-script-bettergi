@@ -966,7 +966,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsTitle": "Flow settings",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsHint": "Activity → Daily → Free. Click a flow header to expand or collapse it.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNotice": "Three flows are being rolled out in stages",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNoticeDesc": "This version can save the three-flow layout and switches; per-flow execution and reporting are still being validated, so runs currently use Advanced parameter editing (legacy queue) below. Activity is safely skipped until both the host calendar and strict native executor are ready; it never falls back to an ordinary resin task.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNoticeDesc": "The three-flow backend is now wired in: Daily runs its stamina group inside one native container, and Free runs separately after Daily. Report, drop and route statistics still use the legacy compatibility display; Activity is safely skipped until the host calendar and strict native executor are ready, and never falls back to an ordinary resin task.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSaving": "Saving…",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowLoading": "Loading flow settings…",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowDisabled": "Disabled",
@@ -997,7 +997,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "Only your own custom groups, JS, recordings and map routes are allowed. Default groups and MAS runtime assets cannot be added. Drag rows to reorder.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "Enable this flow to edit and drag custom tasks. Off by default.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "No custom tasks added yet",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "Edit projects, advanced combat strategies and walking settings from the right pane of Advanced parameter editing (legacy queue) below.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "Edit projects, advanced combat strategies and walking settings from the right pane inside the Free flow card.",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "Advanced parameter editing (legacy queue)",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detailed settings and fallback editor. Until the per-flow runner switch is complete, actual runs still follow this legacy queue; saving the three-flow layout does not rewrite its order.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Add custom task",
@@ -1025,5 +1025,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowNewGroup": "New group",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroups": "Clear groups",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroupsConfirm": "Remove all groups?",
-  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "Exit zoom"
+  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "Exit zoom",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowRemoveTitle": "Remove from {flow}",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowRemoveContent": "Once removed, this item no longer takes part in the {flow} run.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMultiRemoveTitle": "Remove the selected items from {flow}?",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMultiRemoveContent": "The selected rows are removed from {flow}. Your real BetterGI config is untouched."
 }

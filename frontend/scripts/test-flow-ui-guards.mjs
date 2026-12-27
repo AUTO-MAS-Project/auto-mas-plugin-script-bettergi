@@ -40,3 +40,54 @@ test('任务放大按钮与标签页同行并位于标签栏最右，不再占�
   assert.ok(!pane.includes('bettergi-settings-bar'))
   assert.match(pane, /<template #rightExtra>[\s\S]*?emit\('zoom'\)[\s\S]*?<\/template>/)
 })
+
+const FLOW_LOCALES = ['de-DE', 'en-US', 'ja-JP', 'sv-SE', 'zh-CN', 'zh-TW']
+const flowEditorPrefix = 'plugins.bettergi_adapter.panel.editor.'
+const flowLocale = locale =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../src/bettergi_adapter/i18n/${locale}.json`, import.meta.url),
+      'utf8'
+    )
+  )
+
+test('流程设置提示不再指向已移除的旧队列入口', () => {
+  for (const locale of FLOW_LOCALES) {
+    const desc = flowLocale(locale)[`${flowEditorPrefix}bettergiFlowSettingsNoticeDesc`]
+    assert.ok(desc, locale)
+    assert.doesNotMatch(desc, /旧队列|舊佇列|legacy queue|alte Warteschlange|旧キュー|gamla kön/i, locale)
+  }
+})
+
+test('日文体力作战不再使用「兵力」', () => {
+  const ja = flowLocale('ja-JP')
+  const flowValues = Object.entries(ja)
+    .filter(([key]) => key.includes('.bettergiFlow'))
+    .map(([, value]) => String(value))
+  assert.ok(flowValues.some(value => value.includes('体力作戦')))
+  assert.ok(flowValues.every(value => !value.includes('兵力')))
+})
+
+test('流程队列的移除提示使用当前流程名称而不是一条龙', () => {
+  const pane = source('FlowQueuePane.vue')
+  assert.match(pane, /bettergiFlowRemoveTitle/)
+  assert.match(pane, /bettergiFlowRemoveContent/)
+  assert.match(pane, /bettergiFlowMultiRemoveTitle/)
+  assert.match(pane, /bettergiFlowMultiRemoveContent/)
+  assert.ok(!pane.includes("t('bettergiRemoveFromDragonTitle')"))
+  assert.ok(!pane.includes("t('bettergiRemoveFromDragonContent')"))
+  assert.ok(!pane.includes("t('bettergiMultiRemoveContent')"))
+  const list = source('DragonQueueList.vue')
+  assert.match(list, /removeLabel \|\| t\('bettergiRemoveFromDragonTitle'\)/)
+  for (const locale of FLOW_LOCALES) {
+    const table = flowLocale(locale)
+    for (const key of [
+      'bettergiFlowRemoveTitle',
+      'bettergiFlowRemoveContent',
+      'bettergiFlowMultiRemoveTitle',
+      'bettergiFlowMultiRemoveContent',
+    ]) {
+      assert.match(table[`${flowEditorPrefix}${key}`], /\{flow\}/, `${locale}:${key}`)
+    }
+  }
+})

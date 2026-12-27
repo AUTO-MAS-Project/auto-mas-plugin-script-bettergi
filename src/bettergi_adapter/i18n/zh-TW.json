@@ -966,7 +966,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsTitle": "流程設定",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsHint": "活動 → 日常 → 自由。點擊流程標題可展開或收起。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNotice": "三流程正在分階段接入",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNoticeDesc": "目前版本可儲存三流程佈局與開關；按流程執行與報告切換仍在驗證中，實際執行暫沿用底部「進階參數編輯（舊佇列）」。活動流程在宿主日程與原生嚴格執行器就緒前只會安全略過，不會改用普通樹脂任務。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNoticeDesc": "三流程後端已接入：日常由一次原生容器承載體力作戰組，自由流程在日常之後獨立執行。報告、掉落與路線統計仍沿用舊相容顯示；活動流程在宿主日程與原生嚴格執行器就緒前只做安全略過，不會改用普通樹脂任務。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSaving": "儲存中…",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowLoading": "正在讀取流程設定…",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowDisabled": "已關閉",
@@ -997,7 +997,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "僅允許自己的自訂配置組、JS、錄製、地圖追蹤；預設配置組和 MAS 執行期資產不可加入。按住列可拖動排序。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "開啟後可編輯與拖拽自訂任務；預設關閉。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "尚未加入自訂任務",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "詳細項目、戰鬥策略進階與行走設定仍在底部「進階參數編輯（舊佇列）」右欄編輯。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "詳細項目、戰鬥策略進階與行走設定在自由流程卡片內的右欄編輯。",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "進階參數編輯（舊佇列）",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "詳細設定與回退入口。按流程執行器切換完成前，實際執行仍以舊佇列為準；儲存三流程佈局不會自動改寫舊佇列順序。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "加入自訂任務",
@@ -1025,5 +1025,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowNewGroup": "新建設定組",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroups": "清空設定組",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroupsConfirm": "移除所有設定組？",
-  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "退出放大"
+  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "退出放大",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowRemoveTitle": "從「{flow}」移除",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowRemoveContent": "移除後該項不再參與本次「{flow}」執行。",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMultiRemoveTitle": "移除「{flow}」中選取的項目？",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMultiRemoveContent": "選取的行會從「{flow}」移除，不影響 BetterGI 裡的實際設定。"
 }

@@ -966,7 +966,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsTitle": "Flödesinställningar",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsHint": "Aktivitet → Daglig → Fri. Klicka på en rubrik för att fälla ut eller ihop.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNotice": "Tre flöden införs stegvis",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNoticeDesc": "Den här versionen kan spara treflödeslayouten och reglagen; körning och rapportering per flöde håller fortfarande på att verifieras, så körningen använder tills vidare den gamla kön under Avancerad parameterredigering. Aktivitetsflödet hoppas säkert över tills värdens schema och den strikta inbyggda köraren är klara; den faller aldrig tillbaka på en vanlig hartsuppgift.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowSettingsNoticeDesc": "Treflödesbackenden är nu ansluten: Dagliga flödet kör sin hartsgrupp i en enda inbyggd container och det fria flödet körs separat efter det dagliga. Rapporter, drop- och ruttstatistik använder fortfarande den gamla kompatibilitetsvisningen. Aktivitetsflödet hoppas säkert över tills värdens schema och den strikta inbyggda köraren är klara och faller aldrig tillbaka på en vanlig hartsuppgift.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowSaving": "Sparar…",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowLoading": "Läser flödesinställningar…",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowDisabled": "Av",
@@ -997,7 +997,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "Endast egna konfigurationsgrupper, JS, inspelningar och kartrutter tillåts. Standardgrupper och MAS körningstillgångar kan inte läggas till. Dra rader för att ändra ordning.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "Aktivera för att redigera och ordna egna uppgifter. Av som standard.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEmpty": "Inga egna uppgifter ännu",
-  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "Projekt, avancerade stridsstrategier och gånginställningar redigeras fortfarande i högra panelen under Avancerad parameterredigering (gammal kö) nedan.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeLegacyEditHint": "Projekt, avancerade stridsstrategier och gånginställningar redigeras i högra panelen i kortet Fritt flöde.",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueue": "Avancerad parameterredigering (gammal kö)",
   "plugins.bettergi_adapter.panel.editor.bettergiLegacyQueueHint": "Detaljinställningar och reservredigerare. Tills omställningen till körning per flöde är klar följer den faktiska körningen fortfarande denna gamla kö; att spara treflödeslayouten ändrar inte dess ordning.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeAdd": "Lägg till egen uppgift",
@@ -1025,5 +1025,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowNewGroup": "Ny grupp",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroups": "Rensa grupper",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowClearGroupsConfirm": "Ta bort alla grupper?",
-  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "Avsluta förstoring"
+  "plugins.bettergi_adapter.panel.editor.bettergiExitZoom": "Avsluta förstoring",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowRemoveTitle": "Ta bort från {flow}",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowRemoveContent": "När objektet har tagits bort deltar det inte längre i körningen {flow}.",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMultiRemoveTitle": "Ta bort de valda objekten från {flow}?",
+  "plugins.bettergi_adapter.panel.editor.bettergiFlowMultiRemoveContent": "De valda raderna tas bort från {flow}. Din faktiska BetterGI-konfiguration påverkas inte."
 }

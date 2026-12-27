@@ -52,6 +52,12 @@ const combatChoices = computed(() =>
     ['自动首领讨伐', 'bettergiGroupBoss'],
   ].map(([value, key]) => ({ value, label: props.t(key) }))
 )
+const flowLabel = computed(() =>
+  props.t(props.mode === 'free' ? 'bettergiFlowFree' : 'bettergiFlowStamina')
+)
+const flowRemoveTitle = computed(() =>
+  props.t('bettergiFlowRemoveTitle', { flow: flowLabel.value })
+)
 
 function onAddChoice(value: string) {
   adapter.add({ kind: 'builtin', key: value })
@@ -102,8 +108,8 @@ function confirmRename(payload: { displayName: string; suffix: string }) {
 function removeRow(row: Entry) {
   void props.editor.panel
     .confirm({
-      title: props.t('bettergiRemoveFromDragonTitle'),
-      message: props.t('bettergiRemoveFromDragonContent'),
+      title: flowRemoveTitle.value,
+      message: props.t('bettergiFlowRemoveContent', { flow: flowLabel.value }),
       confirmText: props.t('confirm'),
       cancelText: props.t('cancel'),
       danger: true,
@@ -115,8 +121,8 @@ function removeRow(row: Entry) {
 function removeRows(rows: Entry[]) {
   void props.editor.panel
     .confirm({
-      title: props.t('bettergiMultiRemoveTitle'),
-      message: props.t('bettergiMultiRemoveContent'),
+      title: props.t('bettergiFlowMultiRemoveTitle', { flow: flowLabel.value }),
+      message: props.t('bettergiFlowMultiRemoveContent', { flow: flowLabel.value }),
       confirmText: props.t('bettergiMultiRemove'),
       cancelText: props.t('cancel'),
       danger: true,
@@ -138,6 +144,7 @@ function removeRows(rows: Entry[]) {
       :create-blank-label="mode === 'free' ? t('bettergiFlowNewGroup') : undefined"
       :clear-label="t(mode === 'stamina' ? 'bettergiFlowClearCombatTasks' : 'bettergiFlowClearGroups')"
       :clear-confirm-title="t(mode === 'stamina' ? 'bettergiFlowClearCombatConfirm' : 'bettergiFlowClearGroupsConfirm')"
+      :remove-label="flowRemoveTitle"
       :show-create-blank="mode === 'free'"
       :add-choices="mode === 'stamina' ? combatChoices : undefined"
       @add="addOpen = true"

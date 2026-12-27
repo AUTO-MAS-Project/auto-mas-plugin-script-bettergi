@@ -24,6 +24,8 @@ const props = defineProps<{
   createBlankLabel?: string
   clearLabel?: string
   clearConfirmTitle?: string
+  /** 新流程用当前流程名覆盖删除动作的提示；缺省保持旧队列的“从一条龙移除”。 */
+  removeLabel?: string
   showCreateBlank?: boolean
   /** 提供时“添加”按钮改为下拉菜单，点击某项直接触发 addChoice。 */
   addChoices?: { value: string; label: string }[]
@@ -272,13 +274,13 @@ function chooseAdd(info: { key: string | number }) {
                 <template #icon><CopyOutlined /></template>
               </a-button>
             </a-tooltip>
-            <a-tooltip :title="t('bettergiRemoveFromDragonTitle')">
+            <a-tooltip :title="removeLabel || t('bettergiRemoveFromDragonTitle')">
               <a-button
                 size="small"
                 type="text"
                 danger
                 class="group-row-action-btn group-row-action-btn--danger"
-                :aria-label="t('bettergiRemoveFromDragonTitle')"
+                :aria-label="removeLabel || t('bettergiRemoveFromDragonTitle')"
                 @click.stop="remove(element)"
               >
                 <template #icon><DeleteOutlined /></template>
