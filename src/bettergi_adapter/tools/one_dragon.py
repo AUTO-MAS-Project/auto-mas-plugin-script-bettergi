@@ -33,6 +33,7 @@ UUID 是每实例随机生成的临时标识，因此本模块按组名识别与
 非独立模式（``IfUseMasConfig=False``）保持原生来源 BGI 所选实配，本模块的独立槽位逻辑不生效。
 """
 
+import copy
 import hashlib
 import json
 import stat
