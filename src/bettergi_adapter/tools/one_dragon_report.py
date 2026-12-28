@@ -59,7 +59,18 @@ _BGI_TASK_FAILURE_RE = re.compile(
     r'^(?P<quote>"?)(?:领取邮件|合成树脂|自动秘境|自动首领讨伐|自动幽境危战|自动地脉花|'
     r"领取尘歌壶奖励|领取每日奖励|领取纪行奖励)(?P=quote)(?:执行异常|失败)[:：]"
 )
-_BGI_TASK_RESULT_RE = re.compile(r"任务结果[:：]\s*(Unverified|Partial|Skipped)[，,]")
+_BGI_TASK_RESULT_RE = re.compile(
+    r"任务结果[:：]\s*(?P<kind>Unverified|Partial|Skipped|Success|Completed)[，,]\s*"
+    r"(?P<message>.*)$"
+)
+# 树脂不足导致的正常提前收尾：是“本次可做的已完成，其余因客观条件未执行”，
+# 不是步骤失败/部分完成，也不该进入“需关注”计数。只认明确的耗尽/不足措辞。
+_RESIN_EXHAUSTION_HINTS = ("树脂耗尽", "树脂不足", "树脂已用完")
+_RESIN_EXPECTED_STOPS = (
+    "指定讨伐次数模式未开启补充树脂，停止讨伐",
+    "补充树脂未成功，停止讨伐",
+)
+_RESIN_NOOP_HINTS = ("无需合成浓缩树脂",)
 # 步内异常信号；TaskRunner 的任务失败与 TaskControl 可恢复报错按日志来源区分。
 # 真实 BGI Serilog 里级别写在头行的第二个括号（``[..] [ERR] [Primary:..]``），
 # 消息/异常原因另起一行；``任务执行异常``/``执行失败`` 则直接出现在消息行。
@@ -168,8 +179,71 @@ def _clean_step_task(line: str) -> str:
     return s.strip() or "未知任务"
 
 
+def _resin_completion_note(text: str) -> str:
+    """若是树脂不足造成的正常提前收尾/无需操作，返回用户可读附注；否则空串。
+
+    不把所有“树脂相关失败”洗成成功：只认已确认的耗尽/不足结束语，OCR、
+    页面、参数、补充后重识别失败等仍按原警告或失败路径处理。
+    """
+
+    cleaned = str(text or "").strip().strip('"')
+    has_resin_hint = any(hint in cleaned for hint in _RESIN_EXHAUSTION_HINTS)
+    has_expected_stop = any(hint in cleaned for hint in _RESIN_EXPECTED_STOPS)
+    has_noop = any(hint in cleaned for hint in _RESIN_NOOP_HINTS)
+    match = _BGI_TASK_RESULT_RE.search(cleaned)
+    if match is not None:
+        cleaned = str(match.group("message") or "").strip()
+        # 上游任务结果行是终态证据：结果正文明确说耗尽/不足才中性化。
+        if cleaned and (
+            any(hint in cleaned for hint in _RESIN_EXHAUSTION_HINTS)
+            or any(hint in cleaned for hint in _RESIN_EXPECTED_STOPS)
+            or any(hint in cleaned for hint in _RESIN_NOOP_HINTS)
+        ):
+            return cleaned.rstrip("。")
+        return ""
+    # 过程 Info/WRN 只有明确是终止语句时才算完成附注；例如中途打印的
+    # “树脂不足提示”仍等最终 TaskResult 或异常证据，避免把非终态日志提前定性。
+    if (
+        has_expected_stop
+        or has_noop
+        or (
+            has_resin_hint
+            and any(
+                marker in cleaned
+                for marker in ("任务结束", "结束任务", "停止运行", "停止讨伐")
+            )
+        )
+    ):
+        return cleaned.rstrip("。")
+    return ""
+
+
+def _mark_resin_completed(step: dict, note: str) -> bool:
+    """把已验证的树脂耗尽收尾标为完成，原因只作中性附注。"""
+
+    if step.get("fatal") or not note:
+        return False
+    previous = str(step.get("completion_note") or "")
+    if not previous:
+        step["completion_note"] = note
+    elif note not in previous:
+        step["completion_note"] = f"{previous}；{note}"
+    step["completion_reason"] = "resin_exhausted"
+    step["resin_exhausted"] = True
+    step.pop("skipped", None)
+    step.pop("skip_text", None)
+    return True
+
+
 def _append_step_warning(step: dict, text: str) -> None:
-    """保留同一节点的不同警告原因，重复日志不反复加入汇总。"""
+    """保留同一节点的不同警告原因；树脂耗尽的正常收尾单独记为完成附注。"""
+
+    if _mark_resin_completed(step, _resin_completion_note(text)):
+        return
+    if any(hint in str(text or "") for hint in _RESIN_EXHAUSTION_HINTS):
+        # 运行中“检测到树脂不足提示”等只是过程信号，最终结果会给出正常收尾；
+        # 它不是独立异常，不能先计入 warning_steps。
+        return
     previous = step.get("warning_text")
     if not previous:
         step["warning_text"] = text
@@ -185,6 +259,10 @@ def _note_step_issue(
     TaskRunner 捕获任务级异常后仍打印结束；局部重试的 ERR 则只记录问题。
     任务失败出口和已知的不可恢复信号见上方日志规则。
     """
+    # 旧版 BGI 把“树脂耗尽/当前树脂不足”抛成异常；按产品口径这是本步正常完成，
+    # 不能留下 fatal/issue，否则会把整条日常报成部分失败。
+    if _mark_resin_completed(step, _resin_completion_note(line)):
+        return
     # 新版 Dispatcher 将失败结果写入日志后正常返回，执行层的 DONE 不能覆盖该终态。
     fatal = (
         fatal
@@ -217,11 +295,17 @@ def _note_step_result(step: dict, line: str) -> bool:
     if match is None:
         return False
     if not step.get("fatal"):
-        if match.group(1) == "Skipped":
+        kind = match.group("kind")
+        if _mark_resin_completed(step, _resin_completion_note(line)):
+            return True
+        if kind == "Skipped":
             step["skipped"] = True
             step.pop("warning_text", None)
-        elif match.group(1) == "Unverified" and step.get("skip_text"):
+        elif kind == "Unverified" and step.get("skip_text"):
             # 已明确无需合成时，没有需要确认的产出，保留跳过原因即可。
+            pass
+        elif kind in {"Success", "Completed"}:
+            # 成功结果没有额外说明时不需要制造人工警告。
             pass
         else:
             # 结果说明不是执行报错；自定义项目按 issue 判失败，不能混入警告。
@@ -233,34 +317,27 @@ def _note_step_warning_or_skip(step: dict, line: str, logger_name: str) -> bool:
     """承接上游明确打印的局部失败、指定次数提前停止和无需合成说明。"""
     if step.get("fatal"):
         return False
+    if line.startswith(_MAS_STEP_PREFIX):
+        # 执行层机器标记由下方 marker 分支按各自语义收口；这里的文本规则
+        # 不能把 RESIN_END 当成普通过程消息忽略，否则该步会被当成未收尾。
+        return False
     text = line.replace('"', "").replace("：", ":")
     task, _, detail = text.partition(":")
     reason = detail.strip()
+    note = _resin_completion_note(line)
+    if note and _mark_resin_completed(step, note):
+        return True
+    if "奖励结果页未检测到退出按钮" in line and "跳过本轮奖励识别" in line:
+        # 奖励没有识别出来不等于没有掉落；保留为需关注，并让掉落统计降级为不完整。
+        _append_step_warning(step, line.strip())
+        step["reward_recognition_skipped"] = True
+        return True
     if (
         logger_name.endswith(".TaskControl")
         and task == "领取尘歌壶奖励"
         and reason == "寻找阿圆失败"
     ):
         _append_step_warning(step, reason)
-    elif (
-        logger_name.endswith(".AutoBossTask")
-        and task == "自动首领讨伐"
-        and reason
-        in (
-            "指定讨伐次数模式未开启补充树脂，停止讨伐",
-            "补充树脂未成功，停止讨伐",
-        )
-    ):
-        # 只认指定次数模式的停止说明；正常刷到树脂耗尽不额外警告。
-        _append_step_warning(step, reason)
-    elif (
-        logger_name.endswith(".TaskControl")
-        and line == "无需合成浓缩树脂"
-        and not step.get("bgi_project")
-    ):
-        step["skipped"] = True
-        step["skip_text"] = line
-        step.pop("warning_text", None)
     else:
         return False
     return True
@@ -287,8 +364,52 @@ def _align_task_names(
     return task_names
 
 
+def _align_v2_task_names(
+    steps: list[dict], descriptors: list[dict] | None
+) -> list[str] | None:
+    """按物化任务的真实角色对齐 v2 原生进度，无法唯一解释时返回 None。
+
+    BGI 0.69 的 ``N`` 可以包含自定义组，而 ``x`` 仍按内置任务递增；不能继续
+    假设 ``N == 内置任务数``。这里只尝试两种可验证的字面规则，两者冲突即放弃：
+
+    * ``native_index``：``x`` 是内置任务在原生任务序列中的序号；
+    * ``task_order_index``：``x`` 是整个 TaskOrder 的位置，但该位置必须是内置任务。
+    """
+
+    if not descriptors:
+        return None
+    native = [d for d in descriptors if d.get("kind") == "native"]
+    progress = [s for s in steps if s.get("report_source") == "native_container"]
+    if not progress or not native:
+        return None
+    try:
+        xs = [int(s["index"]) for s in progress]
+        totals = {int(s["total"]) for s in progress}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if len(xs) != len(set(xs)) or xs != sorted(xs):
+        return None
+    if not totals or not totals <= {len(native), len(descriptors)}:
+        return None
+    candidates: list[list[str]] = []
+    if all(1 <= x <= len(native) for x in xs):
+        candidates.append([str(native[x - 1].get("name") or "") for x in xs])
+    if all(
+        1 <= x <= len(descriptors) and descriptors[x - 1].get("kind") == "native"
+        for x in xs
+    ):
+        candidates.append([str(descriptors[x - 1].get("name") or "") for x in xs])
+    if not candidates or any(not all(names) for names in candidates):
+        return None
+    unique = {tuple(names) for names in candidates}
+    return list(next(iter(unique))) if len(unique) == 1 else None
+
+
 def parse_one_dragon_report(
-    log: str, task_names: list[str] | None = None
+    log: str,
+    task_names: list[str] | None = None,
+    *,
+    task_descriptors: list[dict] | None = None,
 ) -> list[dict] | None:
     """解析「一条龙」分步执行报告，按执行顺序返回步骤字典列表。
 
@@ -313,6 +434,7 @@ def parse_one_dragon_report(
     last_time = ""
     pending_err = False  # 上一条头行级别为 [ERR]/[FTL]，紧随其后的消息行即异常原因
     pending_fatal = False
+    pending_warning = False
     logger_name = ""
     reward_issue = ""
     reward_time = ""
@@ -341,6 +463,7 @@ def parse_one_dragon_report(
             pending_fatal = "[FTL]" in raw or (
                 "[ERR]" in raw and logger_name.endswith(".TaskRunner")
             )
+            pending_warning = cur is not None and "[WRN]" in raw and not pending_err
             continue
         line = raw.strip()
         if not line:
@@ -359,6 +482,7 @@ def parse_one_dragon_report(
             reward_line = line_index
             reward_uncertain = "未领取" not in line
             pending_err = False
+            pending_warning = False
             continue
 
         if pending_err:
@@ -369,6 +493,13 @@ def parse_one_dragon_report(
                     cur, line, fatal=pending_fatal, logger_name=logger_name
                 )
             continue
+
+        if pending_warning:
+            # 上游明确标成 WRN 的步骤内消息不因不在白名单而丢失；是否降级仍由
+            # 任务终态/明确失败信号决定，一条普通警告不直接判负。
+            pending_warning = False
+            if cur is not None and not cur.get("fatal"):
+                _append_step_warning(cur, line)
 
         pm = _BGI_STEP_PROGRESS_RE.match(line)
         if pm:
@@ -381,6 +512,7 @@ def parse_one_dragon_report(
                 "index": int(pm.group(1)),
                 "total": int(pm.group(2)),
                 "task": "",
+                "report_source": "native_container",
                 "start": last_time,
                 "log_line": line_index,
                 "end": "",
@@ -428,12 +560,33 @@ def parse_one_dragon_report(
 
     if not steps and not reward_issue:
         return None
-    # 任务名优先取配置里的权威顺序表（进度行不带名字），对不上才用中途推断的结果
-    aligned = _align_task_names(steps, task_names) if steps else None
-    # 移除解析过程使用的内部 issue 原始行，避免携带多余细节（已汇总为 issue_count/text）
-    for s in steps:
-        if aligned is not None:
-            s["task"] = aligned[int(s["index"]) - 1]
+    # 任务名优先取配置里的权威顺序表（进度行不带名字）。v2 使用物化时的
+    # 结构化任务描述；不能解释时明确留空，不使用过程日志猜测。
+    numeric = [s for s in steps if s.get("report_source") == "native_container"]
+    descriptor_aligned = (
+        _align_v2_task_names(steps, task_descriptors)
+        if steps and task_descriptors is not None
+        else None
+    )
+    aligned = (
+        _align_task_names(steps, task_names)
+        if steps and task_descriptors is None
+        else None
+    )
+    if task_descriptors is not None:
+        for order, s in enumerate(numeric):
+            if descriptor_aligned is not None:
+                s["task"] = descriptor_aligned[order]
+                s["name_provenance"] = "config"
+            else:
+                s["observed_text"] = str(s.get("task") or "")
+                s["task"] = ""
+                s["name_provenance"] = "unnamed"
+    else:
+        # 移除解析过程使用的内部 issue 原始行，避免携带多余细节（已汇总为 issue_count/text）
+        for s in steps:
+            if aligned is not None:
+                s["task"] = aligned[int(s["index"]) - 1]
     if reward_issue:
         # 优先关联到领取步骤；未启用领奖时仍保留独立检查结果，不嫁接给最后的无关任务。
         reward_step = (
@@ -519,6 +672,7 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
     pending_err = False  # 上一条头行级别为 [ERR]/[FTL]，紧随其后的消息行即异常原因
     project_has_mas = False  # 当前 BGI 项目内部打了 MAS 标记 → 它就是执行层本体
     pending_fatal = False
+    pending_warning = False
     logger_name = ""
 
     def finalize(ok: bool) -> None:
@@ -539,6 +693,8 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
             "index": len(steps) + 1,
             "total": 0,  # 收尾时统一回填（见末尾），此处占位
             "task": name or uid,
+            "instance_uid": uid,
+            "report_source": "mas_marker",
             "start": last_time,
             "log_line": line_index,
             "end": "",
@@ -583,6 +739,11 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
             pending_fatal = "[FTL]" in raw or (
                 "[ERR]" in raw and logger_name.endswith(".TaskRunner")
             )
+            pending_warning = (
+                (project is not None or cur is not None)
+                and "[WRN]" in raw
+                and not pending_err
+            )
             continue
         line = raw.strip()
         if not line:
@@ -590,6 +751,7 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
 
         if pending_err:
             pending_err = False
+            pending_warning = False
             if project is not None:
                 project["issue"].append(line)
             if cur is not None:
@@ -599,6 +761,10 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
             continue
 
         target = cur if cur is not None else project
+        if pending_warning:
+            pending_warning = False
+            if target is not None and not target.get("fatal"):
+                _append_step_warning(target, line)
         if project is not None and project.get("project_kind") == "pathing":
             _note_pathing_line(project, line)
         if target is not None and _note_step_warning_or_skip(
@@ -648,7 +814,8 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
                 # 树脂耗尽是开了「树脂耗尽模式」后的预期停止条件，按正常收尾处理（与 main.js 一致）
                 if cur is None:
                     start(uid, name)
-                cur["issue"].append(detail or "树脂耗尽，任务结束")
+                note = _resin_completion_note(detail) or detail or "树脂耗尽，任务结束"
+                _mark_resin_completed(cur, note)
                 finalize(True)
                 cur = None
             elif marker == "MAS_STEP_MISSING_CONFIG":

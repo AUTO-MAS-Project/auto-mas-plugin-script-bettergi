@@ -32,6 +32,7 @@ from auto_mas_core.host.core_history import aggregate_data
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import (
     HistoryAggregationItem,
+    HistorySnapshotStatistic,
     HistoryWrite,
     WSTaskNoticeData,
 )
@@ -80,7 +81,7 @@ from .tools import (
 from .tools import (
     flows as flow_model,
 )
-from .tools.drop_statistics import parse_drop_lines
+from .tools.drop_statistics import parse_drop_events, parse_drop_lines
 from .tools.error_screenshots import (
     ErrorScreenshot,
     ErrorScreenshotCollector,
@@ -106,6 +107,14 @@ from .tools.pathing_routes import (
     select_route_reporting,
 )
 from .tools.push_log import step_state, steps_to_push_log
+from .tools.run_report import (
+    attempt_key,
+    build_run_report,
+    canonicalize_steps,
+    render_account_result,
+    report_for_snapshot,
+    step_warning_messages,
+)
 
 logger = get_logger("BetterGI 自动代理")
 
@@ -411,6 +420,7 @@ class AutoProxyTask(AutoProxyWorker):
         self.route_report_mode = DEFAULT_ROUTE_REPORT_MODE
         self.route_report_lines = []
         self._reset_route_reporting()
+        self._reset_v2_report_context()
         self._log_progress = {}
         self._ready = False
         self._user_scripts_started = False
@@ -570,6 +580,7 @@ class AutoProxyTask(AutoProxyWorker):
     async def prepare_account(self):
         self._reset_error_screenshots()
         self._reset_route_reporting()
+        self._reset_v2_report_context()
         self.bettergi_process_manager = ProcessManager(reseek_target=True)
         self.wait_event = asyncio.Event()
 
@@ -874,6 +885,88 @@ class AutoProxyTask(AutoProxyWorker):
             else DEFAULT_ROUTE_REPORT_MODE
         )
         self.route_report_lines = []
+
+    def _reset_v2_report_context(self) -> None:
+        """每次账号运行重新绑定尝试；旧运行日志不进入本次报告。"""
+
+        self._v2_attempt_counts = {}
+        self._v2_attempt_evidence = {flow: [] for flow in flow_model.FLOW_ORDER}
+        self._v2_run_report = None
+
+    def _begin_v2_attempt(self, flow: str) -> str:
+        counts = getattr(self, "_v2_attempt_counts", None)
+        if counts is None:
+            counts = self._v2_attempt_counts = {}
+        number = int(counts.get(flow) or 0) + 1
+        counts[flow] = number
+        return attempt_key(flow, number)
+
+    def _capture_v2_attempt(
+        self,
+        flow: str,
+        attempt_id: str,
+        log: Any,
+        raw_steps: list[dict] | None,
+        *,
+        task_descriptors: list[dict] | None = None,
+        route_catalog: RouteCatalog | None = None,
+    ) -> tuple[list[dict], list[dict]]:
+        """在流程仍持有回执时收口本尝试证据；收尾不再回读临时组。"""
+
+        steps = canonicalize_steps(
+            flow,
+            attempt_id,
+            raw_steps,
+            task_descriptors=task_descriptors,
+        )
+        pathing_steps = [s for s in steps if s.get("project_kind") == "pathing"]
+        routes = (
+            enrich_route_steps(pathing_steps, catalog=route_catalog)
+            if pathing_steps
+            else []
+        )
+        lines = list(getattr(log, "content", None) or [])
+        events: list[dict] = []
+        diagnostics: dict[str, Any] = {}
+        if getattr(self, "drop_statistics_enabled", False):
+            events, diagnostics = parse_drop_events(
+                lines,
+                flow_id=flow,
+                log_ref=f"{attempt_id}:log",
+                steps=steps,
+            )
+        evidence = {
+            "attempt_id": attempt_id,
+            "log_ref": f"{attempt_id}:log",
+            "steps": steps,
+            "routes": routes,
+            "drop_events": events,
+            "drop_diagnostics": diagnostics,
+            "_log_obj": log,
+        }
+        all_evidence = getattr(self, "_v2_attempt_evidence", None)
+        if all_evidence is None:
+            all_evidence = self._v2_attempt_evidence = {}
+        all_evidence.setdefault(flow, []).append(evidence)
+        return steps, events
+
+    def _build_v2_run_report(self) -> dict[str, Any]:
+        summary = getattr(self, "_flow_summary", None) or {}
+        started = getattr(self, "user_start_time", None)
+        report = build_run_report(
+            list(summary.get("results") or []),
+            evidence=getattr(self, "_v2_attempt_evidence", None),
+            account=str(
+                getattr(getattr(self, "cur_user_item", None), "name", "") or ""
+            ),
+            started_at=started.strftime("%Y-%m-%d %H:%M:%S") if started else "",
+            ended_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            drop_statistics_enabled=bool(
+                getattr(self, "drop_statistics_enabled", False)
+            ),
+        )
+        self._v2_run_report = report
+        return report
 
     def _build_route_catalog(self) -> RouteCatalog:
         """登记本次执行层/原生配置实际引用的 ScriptGroup，离线解析路线文件。"""
@@ -1688,6 +1781,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         if self.flow_config is None:
             raise RuntimeError("三流程配置尚未准备")
+        self._reset_v2_report_context()
         ledger_dir = config_source.account_data_dir(
             self.script_config, self.cur_user_config
         )
@@ -1720,6 +1814,9 @@ class AutoProxyTask(AutoProxyWorker):
                 await self.script_info.set_log("\n".join(lines))
             raise
         self._flow_summary = summary
+        report = self._build_v2_run_report()
+        self.partial_failed_steps = int(report.get("failed_steps_count") or 0)
+        self.warning_steps = int(report.get("warning_steps_count") or 0)
         results = list(summary.get("results") or [])
         lines = list(summary.get("lines") or [])
         for line in lines:
@@ -1872,6 +1969,7 @@ class AutoProxyTask(AutoProxyWorker):
         """日常流程：一次 ``startOneDragon MAS独立配置``，体力作战作为合成组内嵌。"""
 
         engine = "native_daily_container"
+        attempt_id = self._begin_v2_attempt("daily")
         steps = list(entry.get("steps") or [])
         try:
             pairs, conflicts = self._v2_advanced_global_plan()
@@ -1885,6 +1983,7 @@ class AutoProxyTask(AutoProxyWorker):
                 return flow_model.make_flow_result(
                     "daily",
                     "failed",
+                    attempt_id=attempt_id,
                     engine=engine,
                     reasons=["advanced_strategy_global_conflict"],
                     warnings=conflicts,
@@ -1927,11 +2026,16 @@ class AutoProxyTask(AutoProxyWorker):
                 ),
                 drop_statistics_enabled=bool(self.drop_statistics_enabled),
             )
+            # 必须在 finally 清理临时组之前读入内存；报告阶段只使用冻结目录。
+            route_catalog = RouteCatalog(
+                run.created_groups, root=self.script_root_path
+            ).freeze()
         except Exception as exc:
             logger.opt(exception=True).warning(f"三流程日常容器物化失败: {exc}")
             return flow_model.make_flow_result(
                 "daily",
                 "failed",
+                attempt_id=attempt_id,
                 engine=engine,
                 reasons=["materialize_failed"],
                 warnings=[f"{type(exc).__name__}: {exc}"],
@@ -1953,6 +2057,7 @@ class AutoProxyTask(AutoProxyWorker):
         cleanup_ok = False
         previous_log = self.cur_user_log
         daily_log = None
+        canonical_steps: list[dict[str, Any]] = []
         try:
             try:
                 # 共享默认先写、高级策略后写（队伍策略优先）；两者都登记进本流程全局快照。
@@ -1986,6 +2091,40 @@ class AutoProxyTask(AutoProxyWorker):
                 )
             if self.cur_user_log is not previous_log:
                 daily_log = self.cur_user_log
+            # 在回执清理前收口本尝试的步骤与掉落证据；后续报告只投影这份结果。
+            if daily_log is not None:
+                content = "".join(daily_log.content)
+                if content.strip():
+                    try:
+                        parsed_steps = (
+                            _merge_one_dragon_reports(
+                                parse_one_dragon_report(
+                                    content,
+                                    task_descriptors=run.task_descriptors,
+                                ),
+                                parse_execution_layer_report(content),
+                            )
+                            or []
+                        )
+                        parsed_steps.sort(key=lambda s: int(s.get("log_line", 1 << 30)))
+                        for index, parsed_step in enumerate(parsed_steps, 1):
+                            parsed_step["index"] = index
+                            parsed_step["total"] = len(parsed_steps)
+                        canonical_steps, _ = self._capture_v2_attempt(
+                            "daily",
+                            attempt_id,
+                            daily_log,
+                            parsed_steps,
+                            task_descriptors=run.task_descriptors,
+                            route_catalog=route_catalog,
+                        )
+                    except Exception as exc:
+                        logger.opt(exception=True).warning(
+                            f"日常流程步骤报告生成失败: {type(exc).__name__}: {exc}"
+                        )
+                        warnings.append(
+                            f"步骤报告生成失败：{type(exc).__name__}: {exc}"
+                        )
             # 首领奖励入账只依赖日志里已确认的领奖记录，不依赖整个容器最终状态：
             # 即使后续步骤失败/取消，已实际领取的次数也必须累计，不能漏记下一轮仍按旧额度。
             if daily_log is not None:
@@ -2026,22 +2165,14 @@ class AutoProxyTask(AutoProxyWorker):
             reasons = [
                 "bgi_stop_unconfirmed" if not stop_confirmed else "cleanup_failed"
             ]
-        step_failures = 0
+        step_failures = sum(1 for s in canonical_steps if not s.get("ok"))
         if success and daily_log is not None:
-            content = "".join(daily_log.content)
-            with suppress(Exception):
-                parsed_steps = (
-                    _merge_one_dragon_reports(
-                        parse_one_dragon_report(content, self._v2_daily_task_names),
-                        parse_execution_layer_report(content),
-                    )
-                    or []
+            if not step_failures:
+                matched = _MAS_PLAN_DONE_WITH_FAILURES_RE.search(
+                    "".join(daily_log.content)
                 )
-                step_failures = sum(1 for s in parsed_steps if not s.get("ok"))
-                if not step_failures:
-                    matched = _MAS_PLAN_DONE_WITH_FAILURES_RE.search(content)
-                    if matched:
-                        step_failures = int(matched.group(1))
+                if matched:
+                    step_failures = int(matched.group(1))
             if step_failures and cleanup_ok:
                 status = "partial"
                 warnings.append(f"{step_failures} 个步骤失败（已跳过继续）")
@@ -2052,11 +2183,14 @@ class AutoProxyTask(AutoProxyWorker):
             warnings.append("运行时回执恢复失败，已保留回执并阻断后续流程")
         if error_text:
             warnings.append(error_text)
+        warnings.extend(step_warning_messages(canonical_steps))
         return flow_model.make_flow_result(
             "daily",
             status,
+            attempt_id=attempt_id,
             engine=engine,
             launches=launches,
+            steps=canonical_steps,
             reasons=reasons,
             warnings=warnings,
             resource_possible=bool(launches),
@@ -2066,6 +2200,7 @@ class AutoProxyTask(AutoProxyWorker):
         """自由流程：只排日常之后，独立一次 ``--startGroups``，仅非内置自定义段。"""
 
         engine = "mas_execution_layer"
+        attempt_id = self._begin_v2_attempt("free")
         self._exec_launch_started = False
         self._exec_stop_confirmed = False
         try:
@@ -2079,6 +2214,7 @@ class AutoProxyTask(AutoProxyWorker):
             return flow_model.make_flow_result(
                 "free",
                 "blocked",
+                attempt_id=attempt_id,
                 engine=engine,
                 reasons=["bgi_stop_unconfirmed"],
                 warnings=["旧 BetterGI 进程未确认退出，未物化自由流程"],
@@ -2100,6 +2236,7 @@ class AutoProxyTask(AutoProxyWorker):
                 return flow_model.make_flow_result(
                     "free",
                     "skipped",
+                    attempt_id=attempt_id,
                     engine=engine,
                     reasons=["no_runnable_items"],
                 )
@@ -2107,11 +2244,15 @@ class AutoProxyTask(AutoProxyWorker):
             run = flow_runner.write_free_run(
                 self.script_root_path, self.cur_user_item.user_id, segments
             )
+            route_catalog = RouteCatalog(
+                run.created_groups, root=self.script_root_path
+            ).freeze()
         except Exception as exc:
             logger.opt(exception=True).warning(f"三流程自由流程物化失败: {exc}")
             return flow_model.make_flow_result(
                 "free",
                 "failed",
+                attempt_id=attempt_id,
                 engine=engine,
                 reasons=["materialize_failed"],
                 warnings=[f"{type(exc).__name__}: {exc}"],
@@ -2123,6 +2264,7 @@ class AutoProxyTask(AutoProxyWorker):
         cleanup_ok = False
         cleanup_errors: list[str] = []
         stop_confirmed = False
+        canonical_steps: list[dict[str, Any]] = []
         try:
             try:
                 self._exec_runs_custom_groups = True
@@ -2131,6 +2273,15 @@ class AutoProxyTask(AutoProxyWorker):
                 success = await self._run_execution_layer(
                     run.group_names, phase=flow_runner.FREE_PHASE
                 )
+                stored = getattr(self, "_last_execution_report", None) or {}
+                if stored.get("steps") is not None and stored.get("log") is not None:
+                    canonical_steps, _ = self._capture_v2_attempt(
+                        "free",
+                        attempt_id,
+                        stored["log"],
+                        list(stored.get("steps") or []),
+                        route_catalog=route_catalog,
+                    )
             except asyncio.CancelledError:
                 cancelled = True
             except Exception as exc:
@@ -2185,11 +2336,14 @@ class AutoProxyTask(AutoProxyWorker):
             warnings.append("运行时回执恢复失败，已保留回执并阻断后续流程")
         if error_text:
             warnings.append(error_text)
+        warnings.extend(step_warning_messages(canonical_steps))
         return flow_model.make_flow_result(
             "free",
             status,
+            attempt_id=attempt_id,
             engine=engine,
             launches=launches,
+            steps=canonical_steps,
             reasons=reasons,
             warnings=warnings,
             resource_possible=bool(launches),
@@ -2734,6 +2888,7 @@ class AutoProxyTask(AutoProxyWorker):
         """
         self._exec_launch_started = False
         self._exec_stop_confirmed = False
+        self._last_execution_report = None
         group_names = list(
             self.exec_group_names if group_names is None else group_names
         )
@@ -2930,6 +3085,9 @@ class AutoProxyTask(AutoProxyWorker):
         # 失败而判本次执行层失败（配置组照样走到「执行结束」），所以只能按 BGI 项目行自己补计；
         # 否则这类失败会静默消失（2026-09-19 实机：自定义项失败仍报「成功」）。
         exec_steps = parse_execution_layer_report("".join(exec_log.content)) or []
+        if getattr(self, "_flow_v2", False):
+            # 同一次解析同时供流程结论与 v2 报告使用，finish_account 不再重算。
+            self._last_execution_report = {"log": exec_log, "steps": exec_steps}
         custom_failed_names = [
             step["task"]
             for step in exec_steps
@@ -3448,6 +3606,11 @@ class AutoProxyTask(AutoProxyWorker):
         # 写入历史记录（对齐 General/SRC/MaaEnd/Okww 行为）
         await self.run_user_scripts_after()
 
+        if getattr(self, "_flow_v2", False):
+            # v2 只投影运行期收口的证据；旧两相解析整段留给 v1，不在这里再跑一次。
+            await self._finish_account_v2()
+            return
+
         # v2 的日常容器在运行结束已按回执清理，任务名必须在物化时捕获（用于分步报告
         # 把「一条龙任务执行: X/N」还原成任务名，含两次合成树脂）。
         native_task_names = (
@@ -3704,6 +3867,170 @@ class AutoProxyTask(AutoProxyWorker):
                 logger.opt(exception=True).error(
                     f"推送 BetterGI 账号统计通知时出现异常: {e}"
                 )
+
+    async def _finish_account_v2(self) -> None:
+        """v2 收尾：一次投影、兼容历史写入、同一报告驱动全部通知视图。"""
+
+        report = self._build_v2_run_report()
+        self.partial_failed_steps = int(report.get("failed_steps_count") or 0)
+        self.warning_steps = int(report.get("warning_steps_count") or 0)
+        all_steps = [
+            step
+            for flow in report.get("flows") or []
+            for attempt in flow.get("attempts") or []
+            for step in attempt.get("steps") or []
+        ]
+        route_attempts = [
+            route
+            for flow in report.get("flows") or []
+            for attempt in flow.get("attempts") or []
+            for route in attempt.get("routes") or []
+        ]
+        route_mode = str(getattr(self, "route_report_mode", DEFAULT_ROUTE_REPORT_MODE))
+        display_steps, _ = select_route_reporting(all_steps or None, route_mode)
+        self.route_report_lines = (
+            route_report_lines(route_attempts, route_mode, include_flow=True)
+            if route_attempts
+            else []
+        )
+        if all_steps:
+            logger.info(
+                f"账号 {self.cur_user_item.name} v2 报告："
+                f"{len(all_steps)} 步，{len(route_attempts)} 次路线尝试"
+            )
+        if self.push_log_mode != "关闭" and display_steps:
+            await self._append_step_details(display_steps)
+
+        # 把结构化事件按绑定的日志对象分回历史记录；旧 counter 总值仍按物品汇总。
+        attempt_by_log: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+        for flow in report.get("flows") or []:
+            evidence_list = (
+                getattr(self, "_v2_attempt_evidence", {}).get(flow["flow_id"]) or []
+            )
+            for attempt, evidence in zip(flow.get("attempts") or [], evidence_list):
+                log_obj = evidence.get("_log_obj")
+                if log_obj is not None:
+                    attempt_by_log[id(log_obj)] = (flow, attempt)
+
+        history_records = []
+        for t, log_item in self.cur_user_item.iter_history_logs():
+            if log_item.status == "BetterGI 正常运行中" or (
+                self.cancelled
+                and log_item is self.cur_user_log
+                and log_item.status == "未开始监看日志"
+            ):
+                await log_item.set_state(status="任务被用户手动中止")
+            was_cancelled = (
+                self.cancelled
+                and log_item is self.cur_user_log
+                and log_item.status == "任务被用户手动中止"
+            )
+            if len(log_item.content) == 0:
+                await log_item.set_state(content=["未捕获到任何日志内容"])
+                if not was_cancelled:
+                    await log_item.set_state(status="未捕获到日志")
+            matched = attempt_by_log.get(id(log_item))
+            flow_report, attempt = matched if matched is not None else (None, None)
+            history_status = log_item.status
+            if attempt is not None and log_item.status == "Success!":
+                failed = sum(1 for step in attempt["steps"] if not step.get("ok"))
+                warned = sum(1 for step in attempt["steps"] if step.get("warning_text"))
+                if failed or warned:
+                    history_status = (
+                        f"流程完成（有警告：{failed} 个步骤失败，{warned} 项需关注）"
+                    )
+            data: dict[str, Any] = {}
+            if self.drop_statistics_enabled and attempt is not None:
+                counts: dict[str, int] = {}
+                for event in attempt.get("drop_events") or []:
+                    for item in event.get("items") or []:
+                        name = str(item.get("name") or "")
+                        count = int(item.get("count") or 0)
+                        if name and count > 0:
+                            counts[name] = counts.get(name, 0) + count
+                if counts:
+                    data["drop_statistics"] = {"kind": "counter", "value": counts}
+            attempt_finished = bool(
+                matched is not None
+                and flow_report.get("status") in {"completed", "partial"}
+            )
+            history_records.append(
+                HistoryWrite(
+                    time=t.astimezone(UTC4),
+                    username=self.cur_user_item.name,
+                    script_name=self.script_info.name,
+                    status=(
+                        "cancelled"
+                        if was_cancelled
+                        else "success"
+                        if log_item.status == "Success!" or attempt_finished
+                        else "error"
+                    ),
+                    message=history_status,
+                    logs="".join(log_item.content),
+                    data=data,
+                )
+            )
+        if history_records:
+            # 只挂在最后一条，避免把同一份账号快照重复存多份；累计仍由旧 counter 求和。
+            history_records[-1].data["bettergi_run_report_v1"] = (
+                HistorySnapshotStatistic(value=report_for_snapshot(report))
+            )
+
+        await self._persist_user_run_result()
+        self._restore_one_dragon_config()
+        if history_records:
+            if not self.cancelled:
+                self._replay.attach(history_records)
+            await save_history(history_records)
+
+        if not history_records:
+            return
+        try:
+            statistics: dict[str, Any] = {}
+            if display_steps:
+                statistics["one_dragon_steps"] = display_steps
+            if self.route_report_lines:
+                statistics["route_report_text"] = "\n".join(self.route_report_lines)
+            drops = report.get("drop_summary") or {}
+            if drops.get("total"):
+                statistics["drop_statistics"] = drops["total"]
+            statistics["user_info"] = self.cur_user_item.name
+            statistics["warning_count"] = int(report.get("warnings_count") or 0)
+            start_time = getattr(self, "user_start_time", datetime.now())
+            statistics["start_time"] = start_time.strftime("%Y-%m-%d %H:%M:%S")
+            statistics["end_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            user_result, success_symbol, _ = render_account_result(report)
+            if not self.run_complete:
+                user_result, success_symbol = (
+                    getattr(self.cur_user_item, "result", "代理任务未完成"),
+                    "X",
+                )
+            statistics["user_result"] = user_result
+            statistics["run_report"] = report
+            logger.info(
+                f"账号 {self.cur_user_item.name} 统计通知字段: "
+                f"{sorted(statistics.keys())}"
+            )
+            delivery = await Notify.push_statistics_report(
+                payload=_format_bettergi.build_statistics_payload(
+                    title=(
+                        f"{datetime.now().strftime('%m-%d')} |{success_symbol}|  "
+                        f"{self.cur_user_item.name} 的 BetterGI 自动代理统计报告"
+                    ),
+                    message=statistics,
+                ),
+                user_config=self.cur_user_config,
+                task_info=self.task_info,
+                compact_summary=True,
+            )
+            if delivery.attempted == 0:
+                logger.debug("BetterGI 账号统计没有可投递的目标")
+        except Exception as error:
+            await self._push_dispatch_log(f"推送账号统计通知失败: {error}")
+            logger.opt(exception=True).error(
+                f"推送 BetterGI 账号统计通知时出现异常: {error}"
+            )
 
     async def _persist_user_run_result(self) -> None:
         if self.cur_user_config is None:

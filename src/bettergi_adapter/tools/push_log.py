@@ -70,8 +70,9 @@ def steps_to_push_log(steps: list[dict]) -> list[tuple[str, str, float]]:
     文本形态与 ``_PUSH_STATUS_RE`` 的状态行契约对齐（状态标记 + ": " + 节点名），
     汇总式渲染按状态分组合并节点名。成功/失败节点只保留判定；失败步骤的实际报错、
     未确认结果与白名单异常参考 ZZZ-OD 输出「⚠ 异常:」并保留原因，不改变整体成败。
-    步内可恢复报错（含树脂耗尽这类预期停止）的数量与完整原因都在统计通知的
-    分步表里。节点级失败与警告一律 ``LOG_TYPE_NORMAL``
+    树脂耗尽等正常收尾记为带附注的成功节点（保留宿主 ``✅ 成功`` 状态词兼容），
+    不计入异常；其余步内可恢复报错的数量与完整原因都在统计通知的分步表里。
+    节点级失败与警告一律 ``LOG_TYPE_NORMAL``
     + 文本「❌ 失败:」体现（始终展示），推送时机由全局 ``SendTaskResultTime``
     控制——与 ok 系 / MaaEnd 的后置处理口径一致。
 
@@ -86,6 +87,13 @@ def steps_to_push_log(steps: list[dict]) -> list[tuple[str, str, float]]:
     entries: list[tuple[str, str, float]] = []
     for step in steps:
         task = str(step.get("task") or "未知任务")
+        flow_prefix = {
+            "activity": "活动",
+            "daily": "日常",
+            "free": "自由",
+        }.get(str(step.get("flow_id") or ""))
+        if flow_prefix:
+            task = f"【{flow_prefix}】{task}"
         state = step_state(step)
         if state == "failed":
             text = f"❌ 失败: {task}"
@@ -93,6 +101,13 @@ def steps_to_push_log(steps: list[dict]) -> list[tuple[str, str, float]]:
             text = f"⏭ 跳过: {task}"
             if step.get("skip_text"):
                 text += f"（{step['skip_text']}）"
+        elif step.get("completion_note") and step.get("warning_text"):
+            text = (
+                f"⚠ 异常: {task}（完成，附注：{step['completion_note']}；"
+                f"仍需关注：{step['warning_text']}）"
+            )
+        elif step.get("completion_note"):
+            text = f"✅ 成功: {task}（完成，附注：{step['completion_note']}）"
         elif step.get("warning_text"):
             text = f"⚠ 异常: {task}（{step['warning_text']}）"
         else:
