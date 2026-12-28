@@ -968,6 +968,27 @@ class AutoProxyTask(AutoProxyWorker):
         all_evidence.setdefault(flow, []).append(evidence)
         return steps, events
 
+    def _snapshot_v2_execution_report(
+        self, log: Any, raw_steps: list[dict] | None = None
+    ) -> list[dict]:
+        """按本轮日志对象幂等保存执行层原始证据，供取消/超时收尾读取。"""
+
+        if not getattr(self, "_flow_v2", False):
+            return []
+        existing = getattr(self, "_last_execution_report", None) or {}
+        if existing.get("log") is log and existing.get("steps") is not None:
+            return list(existing.get("steps") or [])
+        steps = (
+            list(raw_steps)
+            if raw_steps is not None
+            else parse_execution_layer_report(
+                "".join(getattr(log, "content", []) or [])
+            )
+            or []
+        )
+        self._last_execution_report = {"log": log, "steps": steps}
+        return list(steps)
+
     def _build_v2_run_report(self) -> dict[str, Any]:
         summary = getattr(self, "_flow_summary", None) or {}
         started = getattr(self, "user_start_time", None)
@@ -2220,6 +2241,9 @@ class AutoProxyTask(AutoProxyWorker):
 
         engine = "mas_execution_layer"
         attempt_id = self._begin_v2_attempt("free")
+        # 在首个 await 前清掉可能由上一账号/上一轮留下的快照引用；否则在启动
+        # 状态写入处被取消时，外层收口会误读上一轮日志为本次证据。
+        self._last_execution_report = None
         self._exec_launch_started = False
         self._exec_stop_confirmed = False
         try:
@@ -3096,6 +3120,11 @@ class AutoProxyTask(AutoProxyWorker):
             result["success"] = False
             failure_reason = f"执行层执行异常: {e}"
         finally:
+            if getattr(self, "_flow_v2", False):
+                # 先同步保存、再 await 清理：总时限可能在 monitor.stop/截图/
+                # kill_managed_process 的任一等待点击中，已捕获日志不能因此丢失。
+                with suppress(Exception):
+                    self._snapshot_v2_execution_report(exec_log)
             await monitor.stop()
             if (
                 not result["success"]
@@ -3107,14 +3136,8 @@ class AutoProxyTask(AutoProxyWorker):
             # 执行层结束后还可能运行一条龙，账号终态由后续调度与收尾确认。
             self._exec_stop_confirmed = bool(await self.kill_managed_process())
             if getattr(self, "_flow_v2", False):
-                # CancelledError 会绕过 finally 之后的报告整理；先把已经写入
-                # exec_log 的真实步骤/奖励收口，取消不得丢历史收益与完成项。
                 with suppress(Exception):
-                    self._last_execution_report = {
-                        "log": exec_log,
-                        "steps": parse_execution_layer_report("".join(exec_log.content))
-                        or [],
-                    }
+                    self._snapshot_v2_execution_report(exec_log)
             # 「段」组文件由 _restore_one_dragon_config 统一删除（含异常路径）
 
         # 累计成功领奖：日志已在 monitor.stop() 前捕获完毕，这里按步骤 uid 还原次数并落库。
@@ -3139,9 +3162,6 @@ class AutoProxyTask(AutoProxyWorker):
             exec_steps = list(stored_report.get("steps") or [])
         else:
             exec_steps = parse_execution_layer_report("".join(exec_log.content)) or []
-        if getattr(self, "_flow_v2", False):
-            # 同一次解析同时供流程结论与 v2 报告使用，finish_account 不再重算。
-            self._last_execution_report = {"log": exec_log, "steps": exec_steps}
         custom_failed_names = [
             step["task"]
             for step in exec_steps

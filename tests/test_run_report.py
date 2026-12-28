@@ -796,3 +796,69 @@ def test_hidden_route_keeps_warning_reason_without_exposing_route_details():
     for text in (payload.summary.text, payload.text, payload.html):
         assert reason in text
         assert "秘密路线-月落银.json" not in text
+
+
+def test_timeout_rewrites_cancelled_blocking_reason_for_not_started_flows():
+    results = [
+        flows.make_flow_result("activity", "skipped", reasons=["flow_disabled"]),
+        flows.make_flow_result("daily", "cancelled", reasons=["cancelled"]),
+        flows.make_flow_result("free", "blocked", reasons=["cancelled"]),
+    ]
+    report = build_run_report(
+        results,
+        terminal={
+            "kind": "timeout",
+            "reason": "account_time_limit",
+            "message": "运行超过 1 分钟，已终止",
+            "status": "timeout",
+        },
+    )
+    by_flow = {flow["flow_id"]: flow for flow in report["flows"]}
+    assert by_flow["activity"]["status"] == "skipped"
+    assert by_flow["daily"]["status"] == "blocked"
+    assert by_flow["free"]["status"] == "blocked"
+    assert by_flow["daily"]["reasons"] == ["account_time_limit"]
+    assert by_flow["free"]["reasons"] == ["account_time_limit"]
+    assert report["status"] == "timeout"
+
+
+def test_cancelled_flow_projects_warning_reason_from_saved_step_evidence():
+    reason = "部分完成：战斗次数已达标，但路径未完全走完"
+    step = canonicalize_steps(
+        "free",
+        "free:1",
+        [
+            {
+                "task": "秘密路线-月落银.json",
+                "project_kind": "pathing",
+                "ok": True,
+                "outcome": "partial",
+                "warning_text": reason,
+            }
+        ],
+    )[0]
+    # 取消时状态机可能只合成 cancelled 结果，没有机会携带步骤 warnings。
+    cancelled = flows.make_flow_result(
+        "free", "cancelled", attempt_id="free:1", reasons=["cancelled"]
+    )
+    assert cancelled["warnings"] == []
+    report = build_run_report(
+        [cancelled],
+        evidence={"free": [{"attempt_id": "free:1", "steps": [step]}]},
+    )
+    free = next(flow for flow in report["flows"] if flow["flow_id"] == "free")
+    assert free["status"] == "cancelled"
+    assert free["warnings"] == [reason]
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": "自由流程已取消",
+            "run_report": report,
+        },
+    )
+    for text in (payload.summary.text, payload.text, payload.html):
+        assert reason in text
+        assert "秘密路线-月落银.json" not in text

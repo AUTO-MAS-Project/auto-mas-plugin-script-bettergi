@@ -145,6 +145,13 @@ def _flow_report(
                 "drop_diagnostics": {},
             }
         )
+    warnings = list(dict.fromkeys(str(x) for x in result.get("warnings") or []))
+    # 取消/超时可能由状态机合成没有 warnings 的 FlowResult；真正的步骤警告
+    # 已经随日志证据保存，投影时并入流程级原因，展示层隐藏路线也仍有原因可读。
+    for attempt in attempts:
+        for warning in step_warning_messages(attempt["steps"]):
+            if warning not in warnings:
+                warnings.append(warning)
     return {
         "flow_id": flow,
         # 兼容现有纯摘要函数/旧视图对 flow 字段的读取。
@@ -155,7 +162,7 @@ def _flow_report(
         "launches": int(result.get("launches") or 0),
         "resource_possible": bool(result.get("resource_possible", False)),
         "reasons": list(dict.fromkeys(str(x) for x in result.get("reasons") or [])),
-        "warnings": list(dict.fromkeys(str(x) for x in result.get("warnings") or [])),
+        "warnings": warnings,
         "attempts": attempts,
     }
 
@@ -194,14 +201,20 @@ def build_run_report(
     if terminal_state is not None:
         reason = str(terminal_state.get("reason") or "account_aborted")
         for flow in flows:
-            if flow["status"] == "cancelled":
-                # 中断中的流程是硬时限/边界阻断，不是用户主动取消。
-                flow["status"] = "blocked"
+            if flow["status"] == "cancelled" or "cancelled" in flow["reasons"]:
+                # 当前中断流程及状态机为其后未启动流程补的 cancelled/blocked
+                # 都是账号边界终态的派生结果，统一归因到真实原因，不能显示成
+                # 用户主动取消；独立完成/失败的结果与其他原因保持不动。
+                if flow["status"] == "cancelled":
+                    flow["status"] = "blocked"
                 flow["reasons"] = list(
                     dict.fromkeys(
-                        [r for r in flow["reasons"] if r != "cancelled"] + [reason]
+                        reason if item == "cancelled" else item
+                        for item in flow["reasons"]
                     )
                 )
+                if reason not in flow["reasons"]:
+                    flow["reasons"].append(reason)
         status = str(terminal_state.get("status") or "failed")
     else:
         # 状态机本应已补齐三个流程；直接调用本函数时仍保持固定顺序且不臆造缺项。

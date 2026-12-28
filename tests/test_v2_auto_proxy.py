@@ -1081,8 +1081,8 @@ async def test_finish_account_v2_projects_once_and_keeps_legacy_drop_counter(
 async def test_free_v2_captures_route_identity_from_snapshot_before_cleanup(tmp_path):
     cfg = _flow_config(with_free=True)
     worker, root, _owner = _worker(tmp_path, cfg)
-    worker._reset_v2_report_context()
     _seed_free_group_copy(tmp_path)
+    worker._reset_v2_report_context()
     owner_group = one_dragon.per_owner_script_group_path(SCRIPT, USER, "我的配置组")
     owner_group.write_text(
         json.dumps(
@@ -1457,3 +1457,141 @@ async def test_account_deadline_during_flow_preserves_completed_and_marks_timeou
     assert symbol == "✗"
     assert statuses["daily"]["launches"] == 1
     record.set_state.assert_awaited_with(status="运行超过 0.003 分钟，已终止")
+
+
+async def test_deadline_during_execution_cleanup_keeps_rewards_in_timeout_history(
+    tmp_path, monkeypatch
+):
+    """监看已正常收到奖励，kill 等待进程退出时才到总时限：证据仍进入历史。"""
+
+    cfg = _flow_config(with_free=True)
+    worker, root, _owner = _worker(tmp_path, cfg)
+    _seed_free_group_copy(tmp_path)
+    worker._reset_v2_report_context()
+    # 模拟复用 Worker：入口必须在首个 await 前丢掉上一轮引用。
+    stale = SimpleNamespace(content=["旧轮不应被收口"])
+    worker._last_execution_report = {"log": stale, "steps": [{"task": "旧步骤"}]}
+    worker.drop_statistics_enabled = True
+    worker.script_config = SimpleNamespace(
+        run=SimpleNamespace(hard_time_limit=0.03, use_admin=False), uid=SCRIPT
+    )
+    worker.cur_user_config = SimpleNamespace(uid=USER)
+    log = SimpleNamespace(content=[], status="")
+
+    async def set_state(**kwargs):
+        if "content" in kwargs:
+            log.content = list(kwargs["content"])
+        if "status" in kwargs:
+            log.status = kwargs["status"]
+
+    log.set_state = AsyncMock(side_effect=set_state)
+    log.append_content = AsyncMock()
+    log.phase = "执行层"
+    worker.cur_user_item.add_log_record = AsyncMock(return_value=log)
+    worker.cur_user_log = None
+    worker.script_exe_path = "BetterGI.exe"
+    worker.script_target_process_info = None
+    worker.log_time_range = None
+    worker.log_time_format = None
+    worker.bettergi_process_manager = SimpleNamespace(open_process=AsyncMock())
+    kill_calls = 0
+
+    async def kill_at_cleanup():
+        nonlocal kill_calls
+        kill_calls += 1
+        if kill_calls <= 2:
+            return True  # 自由流程入口、执行层入口各确认一次旧进程
+        if kill_calls == 3:
+            assert worker._last_execution_report is not None
+            await asyncio.sleep(60)  # 执行层收尾等待退出时到达总时限
+        return True  # 取消已捕获后，外层第四次确认可以正常停止
+
+    worker.kill_managed_process = AsyncMock(side_effect=kill_at_cleanup)
+    captured = [
+        "MAS_STEP_BEGIN: uid-one 自动秘境-测试\n",
+        '自动秘境：本轮奖励识别结果 "摩拉 x100"\n',
+        "MAS_STEP_DONE: uid-one 自动秘境-测试\n",
+        f'配置组 "{GROUP}" 执行结束\n',
+    ]
+    log_time = datetime.now(timezone.utc)
+
+    class NormalFinishingMonitor:
+        def __init__(self, _time_range, _time_format, callback):
+            self.callback = callback
+
+        async def start_monitor_file(self, _path, _start):
+            await self.callback(captured, log_time)
+
+        async def stop(self):
+            pass
+
+    mod = importlib.import_module("bettergi_adapter.AutoProxy")
+    monkeypatch.setattr(mod, "LogMonitor", NormalFinishingMonitor)
+    monkeypatch.setattr(mod, "point", lambda *args, **kwargs: None)
+    worker._run_daily_flow_v2 = AsyncMock(
+        return_value=flows.make_flow_result(
+            "daily",
+            "completed",
+            engine="native_daily_container",
+            launches=1,
+            resource_possible=True,
+        )
+    )
+    worker.run_account = worker._run_account_v2
+
+    await worker.main_logic()
+
+    assert kill_calls >= 4
+    assert worker._flow_summary["status"] == "cancelled"
+    assert worker._last_execution_report["log"] is log
+    assert [step["task"] for step in worker._last_execution_report["steps"]] == [
+        "自动秘境-测试"
+    ]
+
+    worker.cur_user_item.iter_history_logs = lambda: [(datetime.now(timezone.utc), log)]
+    worker.cur_user_item.result = "旧结果"
+    worker.script_info.name = "托管"
+    worker.push_log_mode = "关闭"
+    worker.route_report_mode = "跟随通用"
+    worker._replay = SimpleNamespace(attach=lambda records: None)
+    worker.user_start_time = datetime.now().astimezone()
+    worker.cancelled = False
+    worker.run_complete = False
+    worker.execution_failure_summary = ""
+    worker.task_info = SimpleNamespace()
+    worker._persist_user_run_result = AsyncMock()
+    worker._restore_one_dragon_config = lambda: None
+    save = AsyncMock()
+    push = AsyncMock(return_value=SimpleNamespace(attempted=1))
+    monkeypatch.setattr(mod, "save_history", save)
+    monkeypatch.setattr(mod.Notify, "push_statistics_report", push)
+
+    await worker._finish_account_v2()
+
+    records = save.await_args.args[0]
+    assert len(records) == 1
+    record = records[0]
+    assert record.status == "error"
+    assert "运行超过 0.03 分钟，已终止" in record.message
+    assert record.data["drop_statistics"].value == {"摩拉": 100}
+    snapshot = record.data["bettergi_run_report_v1"].value
+    assert snapshot["status"] == "timeout"
+    assert snapshot["terminal"]["kind"] == "timeout"
+    by_flow = {flow["flow_id"]: flow for flow in snapshot["flows"]}
+    assert by_flow["daily"]["status"] == "completed"
+    assert by_flow["free"]["status"] == "blocked"
+    assert by_flow["free"]["reasons"] == ["account_time_limit"]
+    free_steps = by_flow["free"]["attempts"][0]["steps"]
+    assert free_steps[0]["task"] == "自动秘境-测试"
+    assert free_steps[0]["ok"] is True
+    assert by_flow["free"]["attempts"][0]["drop_events"][0]["items"] == [
+        {"name": "摩拉", "count": 100}
+    ]
+    payload = push.await_args.kwargs["payload"]
+    assert "代理任务超时：" in payload.summary.text
+    assert "日常流程：完成" in payload.summary.text
+    assert "自由流程：被阻断" in payload.summary.text
+    assert "账号运行达到总时限，已终止" in payload.summary.text
+    assert "用户取消" not in payload.summary.text
+    assert "摩拉: 100" in payload.summary.text
+    assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
