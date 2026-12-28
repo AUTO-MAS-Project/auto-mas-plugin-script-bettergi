@@ -459,6 +459,50 @@ async def test_native_replay_is_for_failed_steps_only(
             assert worker.warning_steps == 1
 
 
+async def test_cancel_free_flow_preserves_daily_failure_replay(
+    completed_worker, monkeypatch, tmp_path
+):
+    from bettergi_adapter import history
+
+    worker, record_history, _ = completed_worker
+    worker._flow_v2 = True
+    worker.run_complete = False
+    daily = worker.cur_user_log
+    daily.content = [
+        "一条龙任务执行: 1/1\n[08:00:01.000] [ERR] BGI.TaskRunner\n",
+        '执行异常\n→ "任务结束"\n一条龙和配置组任务结束\n',
+    ]
+    save = AsyncMock(
+        return_value=SimpleNamespace(path=tmp_path / "daily.mp4", archive_mode="move")
+    )
+    monkeypatch.setattr(
+        history, "Plugin", SimpleNamespace(services={"obs.save_replay": save})
+    )
+    async with worker._replay_before_stop(failed=True):
+        await worker.kill_managed_process()
+
+    free = SimpleNamespace(
+        phase="执行层", status="任务被用户手动中止", content=["自由流程启动\n"]
+    )
+    worker.cur_user_log = free
+    worker.cancelled = True
+    worker.cur_user_item.status = free.status
+    worker.cur_user_item.result = free.status
+    worker.cur_user_item.iter_history_logs = lambda: [
+        (datetime.now(timezone.utc), log) for log in (daily, free)
+    ]
+    await worker.finish_account()
+    save.assert_awaited_once()
+    daily_record, free_record = [
+        call.args[0] for call in record_history.await_args_list
+    ]
+    assert daily_record.status == "success"
+    assert "1 个步骤失败" in daily_record.message
+    assert [a.path for a in daily_record.attachments] == [tmp_path / "daily.mp4"]
+    assert free_record.status == "cancelled"
+    assert not free_record.attachments
+
+
 def test_restore_stygian_copy():
     from bettergi_adapter.tools import backup_archive
 

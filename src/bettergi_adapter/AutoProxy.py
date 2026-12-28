@@ -3540,7 +3540,8 @@ class AutoProxyTask(AutoProxyWorker):
                     data=data,
                 )
             )
-            if not self.cancelled:
+            # 后续流程被取消时，前面已完成的失败轮次仍应归档自己的回放。
+            if not was_cancelled:
                 self._replay.attach(log_item, history_records[-1])
 
         # 一条龙分步执行报告：按执行顺序列出每步做了什么、成败与经过（供统计通知/邮件模板）。
