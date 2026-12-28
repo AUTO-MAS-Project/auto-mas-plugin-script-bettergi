@@ -351,6 +351,14 @@ class RouteCatalog:
         self._metadata[key] = result
         return result
 
+    def freeze(self) -> "RouteCatalog":
+        """把分类所需的路线元数据预先读入内存，之后不依赖临时组/晚到文件。"""
+
+        for candidates in self._by_name.values():
+            for route_rel in candidates:
+                self.metadata(route_rel)
+        return self
+
 
 def is_pathing_step(step: Mapping[str, Any]) -> bool:
     return step.get("project_kind") == "pathing"
@@ -421,7 +429,12 @@ def _span(step: Mapping[str, Any]) -> str:
     return f"{start} → {end}（{_duration(step)}）"
 
 
-def route_report_lines(steps: Iterable[Mapping[str, Any]], mode: str) -> list[str]:
+def route_report_lines(
+    steps: Iterable[Mapping[str, Any]],
+    mode: str,
+    *,
+    include_flow: bool = False,
+) -> list[str]:
     """按账号级路线策略排版【大地图路线】；跟随通用／无返回空列表。"""
 
     if mode not in ("简洁", "详细"):
@@ -474,11 +487,18 @@ def route_report_lines(steps: Iterable[Mapping[str, Any]], mode: str) -> list[st
     for step in attempts:
         label = str(step.get("category_label") or "未分类")
         name = _short(step.get("task") or "未知路线", 100)
+        flow_label = ""
+        if include_flow:
+            flow_label = {
+                "activity": "【活动】",
+                "daily": "【日常】",
+                "free": "【自由】",
+            }.get(str(step.get("flow_id") or ""), "")
         outcome = step.get("outcome") or "uncertain"
         span = _span(step)
         tail = f" · {span}" if span else ""
         if outcome == "success":
-            lines.append(f"✓ {label} · {name} · 成功{tail}")
+            lines.append(f"✓ {flow_label}{label} · {name} · 成功{tail}")
         elif outcome == "partial":
             reason = _short(
                 step.get("warning_text")
@@ -487,22 +507,22 @@ def route_report_lines(steps: Iterable[Mapping[str, Any]], mode: str) -> list[st
             )
             if reason.startswith("部分完成："):
                 reason = reason[len("部分完成：") :]
-            lines.append(f"◐ {label} · {name} · 部分完成（{reason}）{tail}")
+            lines.append(f"◐ {flow_label}{label} · {name} · 部分完成（{reason}）{tail}")
         elif outcome == "skipped":
             reason = _short(
                 step.get("skip_text") or step.get("warning_text") or "未进入执行"
             )
-            lines.append(f"⏭ {label} · {name} · 跳过（{reason}）{tail}")
+            lines.append(f"⏭ {flow_label}{label} · {name} · 跳过（{reason}）{tail}")
         elif outcome == "failed":
             reason = _short(
                 step.get("issue_text") or step.get("warning_text") or "未正常完成"
             )
-            lines.append(f"✗ {label} · {name} · 失败 · {reason}{tail}")
+            lines.append(f"✗ {flow_label}{label} · {name} · 失败 · {reason}{tail}")
         else:
             reason = _short(
                 step.get("warning_text") or step.get("issue_text") or "缺少终态证据"
             )
-            lines.append(f"? {label} · {name} · 未确认 · {reason}{tail}")
+            lines.append(f"? {flow_label}{label} · {name} · 未确认 · {reason}{tail}")
     return lines
 
 

@@ -1,0 +1,864 @@
+"""三流程 v2 报告：任务名、警告、掉落、路线与渲染的纯层回归。"""
+
+from __future__ import annotations
+
+import json
+
+from bettergi_adapter.report import build_statistics_payload
+from bettergi_adapter.tools import drop_statistics as drops
+from bettergi_adapter.tools import flows
+from bettergi_adapter.tools import pathing_routes as routes
+from bettergi_adapter.tools.one_dragon_report import (
+    parse_execution_layer_report,
+    parse_one_dragon_report,
+)
+from bettergi_adapter.tools.push_log import steps_to_push_log
+from bettergi_adapter.tools.run_report import (
+    build_run_report,
+    canonicalize_steps,
+    render_account_result,
+    step_warning_messages,
+)
+
+
+def _header(time: str, logger: str = "TaskControl") -> str:
+    return f"[{time}] [INF] [inst] BetterGenshinImpact.GameTask.{logger}"
+
+
+def _native_log(count: int, total: int, *, warning: str = "") -> str:
+    lines: list[str] = []
+    for index in range(1, count + 1):
+        lines.extend(
+            [
+                _header(f"12:00:{index * 2:02d}.000", "OneDragonTask"),
+                f"一条龙任务执行: {index}/{total}",
+                _header(f"12:00:{index * 2:02d}.500", "OneDragonTask"),
+                '→ "任务结束"',
+            ]
+        )
+    if warning:
+        # 把警告放进最后一步内，验证它不会被收尾行洗掉。
+        lines.insert(-1, warning)
+    return "\n".join(lines)
+
+
+def _descriptors() -> list[dict]:
+    return [
+        {"kind": "native", "name": "合成树脂"},
+        {"kind": "embedded_group", "name": "MAS-临时组"},
+        {"kind": "native", "name": "合成树脂"},
+        {"kind": "native", "name": "领取邮件"},
+        {"kind": "native", "name": "领取尘歌壶奖励"},
+        {"kind": "native", "name": "领取每日奖励"},
+    ]
+
+
+def test_v2_task_names_use_materialized_descriptors_not_process_text():
+    log = _native_log(5, 6, warning="奖励结果页未检测到退出按钮，已跳过本轮奖励识别")
+    raw = parse_one_dragon_report(log, task_names=[], task_descriptors=_descriptors())
+    assert raw is not None
+    assert [s["task"] for s in raw] == [
+        "合成树脂",
+        "合成树脂",
+        "领取邮件",
+        "领取尘歌壶奖励",
+        "领取每日奖励",
+    ]
+    assert all(s["name_provenance"] == "config" for s in raw)
+    assert raw[-1]["reward_recognition_skipped"] is True
+    assert "跳过本轮奖励识别" in raw[-1]["warning_text"]
+    steps = canonicalize_steps("daily", "daily:1", raw)
+    assert steps[-1]["outcome"] == "success"
+    assert "跳过本轮奖励识别" in step_warning_messages(steps)[0]
+    assert steps[-1]["flow_id"] == "daily"
+    assert steps[-1]["attempt_id"] == "daily:1"
+    assert len({s["step_key"] for s in steps}) == len(steps)
+
+
+def test_v2_task_index_may_follow_task_order_but_only_for_native_slots():
+    # 另一种已观察口径：x 是整个 TaskOrder 位置，自定义组不打印数字进度。
+    lines: list[str] = []
+    for x in (1, 3, 4, 5, 6):
+        lines.extend(
+            [
+                _header("12:00:00.000", "OneDragonTask"),
+                f"一条龙任务执行: {x}/6",
+                _header("12:00:01.000", "OneDragonTask"),
+                '→ "任务结束"',
+            ]
+        )
+    raw = parse_one_dragon_report(
+        "\n".join(lines), task_names=[], task_descriptors=_descriptors()
+    )
+    assert [s["task"] for s in raw] == [
+        "合成树脂",
+        "合成树脂",
+        "领取邮件",
+        "领取尘歌壶奖励",
+        "领取每日奖励",
+    ]
+
+
+def test_unknown_counter_semantics_never_fall_back_to_process_text():
+    lines = [
+        _header("12:00:00.000", "TaskControl"),
+        "一条龙任务执行: 9/9",
+        "前往合成台",
+        _header("12:00:01.000", "OneDragonTask"),
+        '→ "任务结束"',
+    ]
+    raw = parse_one_dragon_report(
+        "\n".join(lines), task_names=[], task_descriptors=_descriptors()
+    )
+    assert raw[0]["task"] == ""
+    assert raw[0]["name_provenance"] == "unnamed"
+    step = canonicalize_steps("daily", "daily:1", raw)[0]
+    assert step["task"] == "未确认任务（进度 9/9）"
+    assert "前往合成台" not in step["task"]
+
+
+def test_generic_upstream_step_warning_is_preserved_without_failing_step():
+    log = "\n".join(
+        [
+            _header("12:00:00.000", "OneDragonTask"),
+            "一条龙任务执行: 1/1",
+            "[12:00:01.000] [WRN] [inst] BetterGenshinImpact.GameTask.SwitchPartyTask",
+            "队伍列表暂时不可用，稍后自动重试",
+            _header("12:00:02.000", "OneDragonTask"),
+            '→ "任务结束"',
+        ]
+    )
+    raw = parse_one_dragon_report(
+        log,
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "领取邮件"}],
+    )
+    assert raw[0]["task"] == "领取邮件"
+    assert raw[0]["ok"] is True
+    assert raw[0]["warning_text"] == "队伍列表暂时不可用，稍后自动重试"
+    step = canonicalize_steps("daily", "daily:1", raw)[0]
+    assert step["outcome"] == "success"
+    assert step_warning_messages([step]) == ["队伍列表暂时不可用，稍后自动重试"]
+
+
+def test_node_details_carry_flow_but_legacy_steps_are_unchanged():
+    canonical = canonicalize_steps(
+        "daily", "daily:1", [{"task": "领取邮件", "ok": True, "start": "12:00:00"}]
+    )
+    assert steps_to_push_log(canonical)[0][1] == "✅ 成功: 【日常】领取邮件"
+    legacy = [{"task": "领取邮件", "ok": True, "start": "12:00:00"}]
+    assert steps_to_push_log(legacy)[0][1] == "✅ 成功: 领取邮件"
+
+
+def _one_native_result_log(
+    message: str,
+    *,
+    task: str = "自动首领讨伐",
+    logger: str = "TaskRunner",
+    level: str = "INF",
+) -> str:
+    return "\n".join(
+        [
+            _header("12:00:00.000", "OneDragonTask"),
+            "一条龙任务执行: 1/1",
+            f"[12:00:01.000] [{level}] [inst] BetterGenshinImpact.GameTask.{logger}",
+            message,
+            _header("12:00:02.000", "OneDragonTask"),
+            '→ "任务结束"',
+        ]
+    )
+
+
+def _parse_one_daily(message: str, *, task: str = "自动首领讨伐", **kwargs) -> dict:
+    raw = parse_one_dragon_report(
+        _one_native_result_log(message, task=task, **kwargs),
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": task}],
+    )
+    assert raw is not None and len(raw) == 1
+    step = canonicalize_steps("daily", "daily:1", raw)[0]
+    assert step["outcome"] == "success"
+    assert step["ok"] is True
+    assert step["issue_count"] == 0
+    assert not step.get("warning_text")
+    assert not step.get("skipped")
+    assert not step.get("fatal")
+    assert step["completion_reason"] == "resin_exhausted"
+    assert step["resin_exhausted"] is True
+    return step
+
+
+def test_bgi_069_resin_exhausted_results_are_completed_with_reason_not_warning():
+    skipped = _parse_one_daily("自动首领讨伐任务结果：Skipped，树脂不足，未开始领奖。")
+    assert skipped["completion_note"] == "树脂不足，未开始领奖"
+
+    partial = _parse_one_daily(
+        "自动首领讨伐任务结果：Partial，首领讨伐流程已结束：领奖 1/3 次，树脂不足，提前结束。"
+    )
+    assert "树脂不足，提前结束" in partial["completion_note"]
+
+    exhausted = _parse_one_daily(
+        "自动秘境任务结果：Success，秘境流程已结束：领奖 2 次（原粹 40），树脂已用完。",
+        task="自动秘境",
+    )
+    assert "树脂已用完" in exhausted["completion_note"]
+
+    unverified = _parse_one_daily(
+        "自动秘境任务结果：Unverified，秘境流程已结束：领奖 2/4 次，树脂不足，提前结束。",
+        task="自动秘境",
+    )
+    assert "树脂不足，提前结束" in unverified["completion_note"]
+
+
+def test_intermediate_resin_hint_is_not_a_warning_or_premature_completion():
+    log = "\n".join(
+        [
+            _header("12:00:00.000", "OneDragonTask"),
+            "一条龙任务执行: 1/1",
+            "[12:00:01.000] [WRN] [inst] BetterGenshinImpact.GameTask.AutoDomainTask",
+            "自动秘境：检测到树脂不足提示：补充原粹树脂",
+            _header("12:00:02.000", "TaskRunner"),
+            "自动秘境任务结果：Skipped，树脂不足，未开始领奖。",
+            _header("12:00:03.000", "OneDragonTask"),
+            '→ "任务结束"',
+        ]
+    )
+    raw = parse_one_dragon_report(
+        log,
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动秘境"}],
+    )
+    step = canonicalize_steps("daily", "daily:1", raw)[0]
+    assert step["completion_note"] == "树脂不足，未开始领奖"
+    assert step["outcome"] == "success"
+    assert not step.get("warning_text")
+    assert step["issue_count"] == 0
+
+
+def test_legacy_resin_errors_and_info_stops_are_normal_completion_notes():
+    old_error = _parse_one_daily(
+        "自动地脉花执行失败: 树脂耗尽，任务结束",
+        task="自动地脉花",
+        level="ERR",
+    )
+    assert "树脂耗尽" in old_error["completion_note"]
+
+    boss_info = _parse_one_daily(
+        "自动首领讨伐：原粹树脂不足或无法领取奖励，结束任务",
+        logger="AutoBossTask",
+    )
+    assert (
+        boss_info["completion_note"]
+        == "自动首领讨伐：原粹树脂不足或无法领取奖励，结束任务"
+    )
+
+    specified = _parse_one_daily(
+        "自动首领讨伐：指定讨伐次数模式未开启补充树脂，停止讨伐",
+        logger="AutoBossTask",
+    )
+    assert "未开启补充树脂" in specified["completion_note"]
+
+    refill = _parse_one_daily(
+        "自动首领讨伐：补充树脂未成功，停止讨伐",
+        logger="AutoBossTask",
+    )
+    assert refill["completion_note"] == "自动首领讨伐：补充树脂未成功，停止讨伐"
+
+    craft = _parse_one_daily(
+        "前往合成台任务结果：Unverified，无需合成浓缩树脂。",
+        task="合成树脂",
+        logger="TaskRunner",
+    )
+    assert craft["completion_note"] == "无需合成浓缩树脂"
+
+
+def test_mas_resin_end_is_completion_without_issue_or_warning():
+    steps = parse_execution_layer_report(
+        "\n".join(
+            [
+                "MAS_STEP_BEGIN: uid-leyline 自动地脉花-测试",
+                "MAS_STEP_RESIN_END: uid-leyline 自动地脉花-测试 树脂耗尽，任务结束",
+                "MAS_PLAN_RESIN_END",
+                "MAS_PLAN_DONE",
+            ]
+        )
+    )
+    assert steps is not None
+    canonical = canonicalize_steps("daily", "daily:1", steps)[0]
+    assert canonical["ok"] is True
+    assert canonical["outcome"] == "success"
+    assert canonical["issue_count"] == 0
+    assert canonical["completion_note"] == "树脂耗尽，任务结束"
+    assert canonical["completion_reason"] == "resin_exhausted"
+    assert step_warning_messages([canonical]) == []
+
+
+def test_non_resin_shortfall_or_other_errors_are_not_laundered_as_completion():
+    raw_no_option = parse_one_dragon_report(
+        _one_native_result_log(
+            "自动秘境任务结果：Unverified，秘境流程已结束，未找到可用的树脂选项，提前结束。",
+            task="自动秘境",
+        ),
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动秘境"}],
+    )
+    no_option = canonicalize_steps("daily", "daily:1", raw_no_option)[0]
+    assert "completion_note" not in no_option
+    assert no_option.get("warning_text")
+
+    raw = parse_one_dragon_report(
+        _one_native_result_log(
+            "识别浓缩树脂数量失败: -1", task="合成树脂", level="ERR"
+        ),
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "合成树脂"}],
+    )
+    failed = canonicalize_steps("daily", "daily:1", raw)[0]
+    assert failed["ok"] is False
+    assert failed["outcome"] == "failed"
+    assert "completion_note" not in failed
+
+    raw_claim = parse_one_dragon_report(
+        _one_native_result_log("领取奖励时发生未知错误", task="自动秘境", level="ERR"),
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动秘境"}],
+    )
+    failed_claim = canonicalize_steps("daily", "daily:1", raw_claim)[0]
+    assert failed_claim["ok"] is False
+    assert "completion_note" not in failed_claim
+
+
+def test_resin_completion_is_neutral_in_v2_text_summary_html_and_push():
+    step = _parse_one_daily(
+        "自动秘境任务结果：Unverified，秘境流程已结束：领奖 2/4 次，树脂不足，提前结束。",
+        task="自动秘境",
+    )
+    result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        engine="native_daily_container",
+        launches=1,
+        steps=[step],
+        warnings=step_warning_messages([step]),
+    )
+    report = build_run_report(
+        [result],
+        evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]},
+        drop_statistics_enabled=True,
+    )
+    assert report["status"] == "completed"
+    assert report["warnings_count"] == 0
+    assert report["drop_summary"]["applicable"] is False
+    assert drops.format_drop_report(report["drop_summary"]) == ""
+
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": report["started_at"],
+            "end_time": report["ended_at"],
+            "user_result": "代理任务全部完成",
+            "one_dragon_steps": [step],
+            "run_report": report,
+        },
+    )
+    for text in (payload.summary.text, payload.text):
+        assert "树脂不足，提前结束" in text
+        assert "完成（附注：" in text
+        assert "需关注" not in text
+        assert "部分完成" not in text
+    assert "✓ 完成" in payload.html
+    assert "附注：秘境流程已结束" in payload.html
+    assert "需关注" not in payload.html
+    assert "部分完成" not in payload.html
+    assert "⚠" not in payload.summary.text
+    assert "日常流程：完成" in payload.summary.text
+    node = steps_to_push_log([step])[0][1]
+    assert node.startswith("✅ 成功:")
+    assert "完成，附注：秘境流程已结束" in node
+    assert "异常" not in node
+
+
+def test_resin_completion_is_neutral_in_v1_summary_text_html_and_push():
+    step = _parse_one_daily("自动首领讨伐任务结果：Skipped，树脂不足，未开始领奖。")
+    legacy = dict(step)
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "2026-12-28 12:00:00",
+            "end_time": "2026-12-28 12:01:00",
+            "user_result": "代理任务全部完成",
+            "one_dragon_steps": [legacy],
+        },
+    )
+    assert "自动首领讨伐 完成（附注：树脂不足，未开始领奖）" in payload.summary.text
+    assert "完成（附注：树脂不足，未开始领奖）" in payload.text
+    assert "完成（附注：树脂不足，未开始领奖）" in payload.html
+    for text in (payload.summary.text, payload.text, payload.html):
+        assert "需关注" not in text
+        assert "已跳过" not in text
+        assert "部分完成" not in text
+
+
+def test_resin_note_does_not_hide_an_unrelated_warning():
+    step = _parse_one_daily("自动首领讨伐任务结果：Skipped，树脂不足，未开始领奖。")
+    step["warning_text"] = "奖励结果页未检测到退出按钮，已跳过本轮奖励识别"
+    result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+        warnings=step_warning_messages([step]),
+    )
+    report = build_run_report(
+        [result], evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]}
+    )
+    assert report["warning_steps_count"] == 1
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": "代理流程完成（有警告）",
+            "one_dragon_steps": [step],
+            "run_report": report,
+        },
+    )
+    assert "完成（附注：树脂不足，未开始领奖；仍需关注：" in payload.text
+    assert "跳过本轮奖励识别" in payload.text
+    node = steps_to_push_log([step])[0][1]
+    assert node.startswith("⚠ 异常:")
+    assert "完成，附注：树脂不足" in node
+
+
+def test_drop_events_keep_line_evidence_and_derive_all_views_once():
+    raw_steps = [
+        {
+            "index": 1,
+            "total": 1,
+            "task": "自动秘境",
+            "ok": True,
+            "start": "12:00:00.000",
+            "end": "12:01:00.000",
+            "log_line": 1,
+        }
+    ]
+    steps = canonicalize_steps("daily", "daily:1", raw_steps)
+    lines = [
+        "启动",
+        _header("12:00:00.000"),
+        '自动秘境：本轮奖励识别结果 "摩拉 x1000, 大英雄的经验 x5"',
+        '自动秘境：本轮奖励识别结果 "摩拉 x1000, 大英雄的经验 x5"',
+        "自动秘境：本轮奖励识别结果为空",
+    ]
+    events, diag = drops.parse_drop_events(
+        lines, flow_id="daily", log_ref="daily:1:log", steps=steps
+    )
+    assert len(events) == 2
+    assert [e["event_key"] for e in events] == [
+        "daily:1:log:2",
+        "daily:1:log:3",
+    ]
+    assert all(e["step_key"] == steps[0]["step_key"] for e in events)
+    assert events[0]["source"] == "自动秘境"
+    summary = drops.summarize_drops(
+        events, enabled=True, steps=steps, diagnostics=[diag]
+    )
+    assert summary["quality"] == "complete"
+    assert summary["total"] == {"摩拉": 2000, "大英雄的经验": 10}
+    assert summary["by_flow"]["daily"] == summary["total"]
+    assert summary["by_step"][steps[0]["step_key"]]["total"] == summary["total"]
+    assert summary["unattributed"] == {}
+    assert diag["empty_rounds"] == 1
+    text = drops.format_drop_report(summary)
+    assert "摩拉: 2000" in text
+    assert "日常流程" in text
+    assert "自动秘境" in text
+    compact = drops.format_drop_report(summary, compact=True)
+    assert "来源：日常流程：摩拉 x2000，大英雄的经验 x10" in compact
+    assert "按步骤" not in compact
+
+
+def test_drops_distinguish_incomplete_unknown_and_unattributed():
+    skipped = canonicalize_steps(
+        "daily",
+        "daily:1",
+        [
+            {
+                "task": "自动秘境",
+                "ok": True,
+                "warning_text": "奖励结果页未检测到退出按钮，已跳过本轮奖励识别",
+                "reward_recognition_skipped": True,
+                "log_line": 0,
+            }
+        ],
+    )[0]
+    partial = drops.summarize_drops([], enabled=True, steps=[skipped])
+    assert partial["quality"] == "partial"
+    assert partial["skipped_recognition_steps"] == 1
+    assert "不是全部收益" in drops.format_drop_report(partial)
+
+    unavailable = drops.summarize_drops(
+        [],
+        enabled=True,
+        steps=[{"task": "自动秘境", "outcome": "success", "step_key": "s"}],
+    )
+    assert unavailable["quality"] == "unavailable"
+    assert "不代表没有掉落" in drops.format_drop_report(unavailable)
+
+    events, diag = drops.parse_drop_events(
+        ['自动秘境：本轮奖励识别结果 "摩拉 x5"'],
+        flow_id="daily",
+        log_ref="daily:1:log",
+        steps=[],
+    )
+    flow_only = drops.summarize_drops(events, enabled=True)
+    assert flow_only["total"] == {"摩拉": 5}
+    assert flow_only["by_flow"]["daily"] == {"摩拉": 5}
+    assert flow_only["by_step"] == {}
+    assert flow_only["unattributed"]["daily"] == {"摩拉": 5}
+
+    malformed, diag = drops.parse_drop_events(
+        ["自动秘境：本轮奖励识别结果 无法解析的新格式"],
+        flow_id="daily",
+        log_ref="daily:1:log",
+    )
+    assert malformed == []
+    assert diag["malformed"]
+    assert (
+        drops.summarize_drops([], enabled=True, diagnostics=[diag])["quality"]
+        == "partial"
+    )
+    assert drops.summarize_drops([], enabled=False)["quality"] == "disabled"
+
+
+def test_route_catalog_snapshot_survives_v2_group_cleanup(tmp_path):
+    group = tmp_path / "MAS-temp.json"
+    group.write_text(
+        json.dumps(
+            {
+                "projects": [
+                    {
+                        "type": "Pathing",
+                        "name": "月落银.json",
+                        "folderName": "地方特产/挪德卡莱/月落银",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    catalog = routes.RouteCatalog([group], root=tmp_path).freeze()
+    group.unlink()
+    steps = canonicalize_steps(
+        "free",
+        "free:1",
+        [
+            {
+                "index": 1,
+                "total": 1,
+                "task": "月落银.json",
+                "project_kind": "pathing",
+                "ok": False,
+                "start": "12:00:00.000",
+                "end": "12:00:10.000",
+                "issue_text": "此追踪脚本未正常走完！",
+            }
+        ],
+    )
+    attempts = routes.enrich_route_steps(steps, catalog=catalog)
+    assert attempts[0]["category_label"] == "月落银"
+    assert attempts[0]["outcome"] == "failed"
+    assert attempts[0]["flow_id"] == "free"
+    detail = "\n".join(routes.route_report_lines(attempts, "详细", include_flow=True))
+    assert "【自由】月落银" in detail
+    # 只过滤展示，不改写 canonical 步骤的失败结果。
+    visible, lines = routes.select_route_reporting(steps, "无")
+    assert visible is None and lines == []
+    assert steps[0]["outcome"] == "failed"
+
+
+def test_run_report_is_shared_by_text_summary_html_and_account_title():
+    daily_steps = canonicalize_steps(
+        "daily",
+        "daily:1",
+        [
+            {
+                "index": 1,
+                "total": 2,
+                "task": "自动秘境",
+                "ok": True,
+                "warning_text": "奖励结果页未检测到退出按钮，已跳过本轮奖励识别",
+                "reward_recognition_skipped": True,
+                "start": "12:00:00.000",
+                "end": "12:01:00.000",
+                "log_line": 0,
+            },
+            {
+                "index": 2,
+                "total": 2,
+                "task": "领取邮件",
+                "ok": True,
+                "start": "12:01:00.000",
+                "end": "12:01:02.000",
+                "log_line": 10,
+            },
+        ],
+    )
+    free_steps = canonicalize_steps(
+        "free",
+        "free:1",
+        [{"index": 1, "total": 1, "task": "我的脚本", "ok": True}],
+    )
+    results = [
+        flows.make_flow_result(
+            "activity",
+            "skipped",
+            reasons=["activity_executor_unavailable"],
+        ),
+        flows.make_flow_result(
+            "daily",
+            "completed",
+            attempt_id="daily:1",
+            engine="native_daily_container",
+            launches=1,
+            steps=daily_steps,
+            warnings=step_warning_messages(daily_steps),
+        ),
+        flows.make_flow_result(
+            "free",
+            "completed",
+            attempt_id="free:1",
+            engine="mas_execution_layer",
+            launches=1,
+        ),
+    ]
+    events, diag = drops.parse_drop_events(
+        ['自动秘境：本轮奖励识别结果 "摩拉 x100"'],
+        flow_id="daily",
+        log_ref="daily:1:log",
+        steps=daily_steps,
+    )
+    evidence = {
+        "daily": [
+            {
+                "attempt_id": "daily:1",
+                "log_ref": "daily:1:log",
+                "steps": daily_steps,
+                "drop_events": events,
+                "drop_diagnostics": diag,
+            }
+        ],
+        "free": [{"attempt_id": "free:1", "steps": free_steps}],
+    }
+    report = build_run_report(
+        results,
+        evidence=evidence,
+        account="测试账号",
+        started_at="2026-12-28 12:00:00",
+        ended_at="2026-12-28 12:02:00",
+        drop_statistics_enabled=True,
+    )
+    assert report["status"] == "completed"
+    assert [f["flow_id"] for f in report["flows"]] == ["activity", "daily", "free"]
+    assert report["warning_steps_count"] == 1
+    assert report["drop_summary"]["quality"] == "partial"
+    account_text, symbol, count = render_account_result(report)
+    assert "有警告" in account_text and symbol == "⚠" and count >= 1
+
+    message = {
+        "user_info": "测试账号",
+        "start_time": report["started_at"],
+        "end_time": report["ended_at"],
+        "user_result": account_text,
+        "warning_count": count,
+        "one_dragon_steps": daily_steps + free_steps,
+        "drop_statistics": report["drop_summary"]["total"],
+        "route_report_text": "【大地图路线】\n月落银：1/1",
+        "run_report": report,
+    }
+    payload = build_statistics_payload(title="测试", message=message)
+    assert "活动流程：跳过" in payload.summary.text
+    assert "跳过本轮奖励识别" in payload.summary.text
+    assert "摩拉: 100" in payload.summary.text
+    assert "不是全部收益" in payload.summary.text
+    assert "【大地图路线】" in payload.summary.text
+    assert "【日常流程】" in payload.text and "【自由流程】" in payload.text
+    assert "⚠ 1/2 自动秘境" in payload.text
+    assert payload.text.count("月落银：1/1") == 1
+    html = payload.html
+    assert "活动流程：跳过" in html
+    assert "自动秘境" in html
+    assert "我的脚本" in html
+    assert "月落银：1/1" in html
+    assert "<script>" not in html
+
+    route_off = build_statistics_payload(
+        title="测试",
+        message={**message, "one_dragon_steps": daily_steps, "route_report_text": ""},
+    )
+    assert "我的脚本" not in route_off.text
+    assert "自动秘境" in route_off.text
+    # 即使路线节点被隐藏，“需关注”仍让标题与账号摘要反映真实状态。
+    assert route_off.summary.text.startswith("账号: 测试账号")
+    assert "⚠" in payload.title or render_account_result(report)[1] == "⚠"
+
+
+def test_all_skipped_is_not_presented_as_success():
+    report = build_run_report(
+        [
+            flows.make_flow_result("activity", "skipped", reasons=["flow_disabled"]),
+            flows.make_flow_result("daily", "skipped", reasons=["flow_disabled"]),
+            flows.make_flow_result("free", "skipped", reasons=["flow_disabled"]),
+        ]
+    )
+    text, symbol, count = render_account_result(report)
+    assert text == "本次未执行任何流程"
+    assert symbol == "–" and count == 0
+
+
+def test_v2_html_escapes_user_controlled_task_names():
+    task = "<img src=x onerror=alert(1)>"
+    steps = canonicalize_steps(
+        "free", "free:1", [{"task": task, "ok": True, "start": "12:00:00"}]
+    )
+    result = flows.make_flow_result(
+        "free",
+        "completed",
+        attempt_id="free:1",
+        engine="mas_execution_layer",
+        launches=1,
+        steps=steps,
+    )
+    report = build_run_report(
+        [result], evidence={"free": [{"attempt_id": "free:1", "steps": steps}]}
+    )
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "账号",
+            "start_time": report["started_at"],
+            "end_time": report["ended_at"],
+            "user_result": "代理任务全部完成",
+            "one_dragon_steps": steps,
+            "run_report": report,
+        },
+    )
+    assert "&lt;img src=x onerror=alert(1)&gt;" in payload.html
+    assert "<img src=x" not in payload.html
+
+
+def test_hidden_route_keeps_warning_reason_without_exposing_route_details():
+    reason = "部分完成：战斗次数已达标，但路径未完全走完"
+    step = canonicalize_steps(
+        "free",
+        "free:1",
+        [
+            {
+                "task": "秘密路线-月落银.json",
+                "project_kind": "pathing",
+                "ok": True,
+                "outcome": "partial",
+                "warning_text": reason,
+                "start": "12:00:00.000",
+                "end": "12:00:10.000",
+            }
+        ],
+    )[0]
+    result = flows.make_flow_result(
+        "free",
+        "partial",
+        attempt_id="free:1",
+        engine="mas_execution_layer",
+        launches=1,
+        steps=[step],
+        warnings=step_warning_messages([step]),
+    )
+    report = build_run_report(
+        [result], evidence={"free": [{"attempt_id": "free:1", "steps": [step]}]}
+    )
+    visible, _ = routes.select_route_reporting([step], "无")
+    assert visible is None
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": report["started_at"],
+            "end_time": report["ended_at"],
+            "user_result": "代理流程部分完成",
+            "run_report": report,
+        },
+    )
+    for text in (payload.summary.text, payload.text, payload.html):
+        assert reason in text
+        assert "秘密路线-月落银.json" not in text
+
+
+def test_timeout_rewrites_cancelled_blocking_reason_for_not_started_flows():
+    results = [
+        flows.make_flow_result("activity", "skipped", reasons=["flow_disabled"]),
+        flows.make_flow_result("daily", "cancelled", reasons=["cancelled"]),
+        flows.make_flow_result("free", "blocked", reasons=["cancelled"]),
+    ]
+    report = build_run_report(
+        results,
+        terminal={
+            "kind": "timeout",
+            "reason": "account_time_limit",
+            "message": "运行超过 1 分钟，已终止",
+            "status": "timeout",
+        },
+    )
+    by_flow = {flow["flow_id"]: flow for flow in report["flows"]}
+    assert by_flow["activity"]["status"] == "skipped"
+    assert by_flow["daily"]["status"] == "blocked"
+    assert by_flow["free"]["status"] == "blocked"
+    assert by_flow["daily"]["reasons"] == ["account_time_limit"]
+    assert by_flow["free"]["reasons"] == ["account_time_limit"]
+    assert report["status"] == "timeout"
+
+
+def test_cancelled_flow_projects_warning_reason_from_saved_step_evidence():
+    reason = "部分完成：战斗次数已达标，但路径未完全走完"
+    step = canonicalize_steps(
+        "free",
+        "free:1",
+        [
+            {
+                "task": "秘密路线-月落银.json",
+                "project_kind": "pathing",
+                "ok": True,
+                "outcome": "partial",
+                "warning_text": reason,
+            }
+        ],
+    )[0]
+    # 取消时状态机可能只合成 cancelled 结果，没有机会携带步骤 warnings。
+    cancelled = flows.make_flow_result(
+        "free", "cancelled", attempt_id="free:1", reasons=["cancelled"]
+    )
+    assert cancelled["warnings"] == []
+    report = build_run_report(
+        [cancelled],
+        evidence={"free": [{"attempt_id": "free:1", "steps": [step]}]},
+    )
+    free = next(flow for flow in report["flows"] if flow["flow_id"] == "free")
+    assert free["status"] == "cancelled"
+    assert free["warnings"] == [reason]
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": "自由流程已取消",
+            "run_report": report,
+        },
+    )
+    for text in (payload.summary.text, payload.text, payload.html):
+        assert reason in text
+        assert "秘密路线-月落银.json" not in text

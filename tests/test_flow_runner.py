@@ -204,7 +204,7 @@ def test_prepare_daily_run_is_transactional_and_never_writes_owner(tmp_path):
         party_name="通用队",
         daily_reward_party_name="每日队",
         auto_boss_strategy_name="通用策略",
-        drop_statistics_enabled=False,
+        drop_statistics_enabled=True,
     )
     try:
         group = GROUP
@@ -217,6 +217,15 @@ def test_prepare_daily_run_is_transactional_and_never_writes_owner(tmp_path):
             "领取尘歌壶奖励",
             "领取每日奖励",
         ]
+        assert [item["kind"] for item in run.task_descriptors] == [
+            "native",
+            "embedded_group",
+            "native",
+            "native",
+            "native",
+            "native",
+        ]
+        assert run.task_descriptors[1]["display_name"] == "日常体力作战"
         assert [p.name for p in run.created_groups] == [f"{group}.json"]
         assert (root / "User" / "ScriptGroup" / f"{group}.json").is_file()
         assert (root / "User" / "JsScript" / "MASOneDragon" / "main.js").is_file()
@@ -246,6 +255,8 @@ def test_prepare_daily_run_is_transactional_and_never_writes_owner(tmp_path):
         assert globals_now["autoLeyLineOutcropConfig"]["Team"] == "通用队"
         assert globals_now["autoStygianOnslaughtConfig"]["fightTeamName"] == "通用队"
         assert globals_now["autoBossConfig"]["strategyName"] == "通用策略"
+        # 奖励识别只在本次日常物化事务内强制打开；返回前随回执恢复。
+        assert globals_now["autoDomainConfig"]["rewardRecognitionEnabled"] is True
         # 原生一条龙自己的 autoDomainConfig.partyName 不由通用队覆盖。
         assert globals_now["autoDomainConfig"]["partyName"] == "旧队"
     finally:
