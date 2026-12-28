@@ -130,23 +130,22 @@ def _flow_report_lines(report: dict, *, include_step_warnings: bool) -> list[str
     """流程状态与可见警告；紧凑渠道也保留需关注的具体原因。"""
 
     visible_steps = report.get("_visible_steps")
-    all_step_warnings = {
-        str(step.get("warning_text"))
-        for flow in report.get("flows") or []
-        for attempt in flow.get("attempts") or []
-        for step in attempt.get("steps") or []
-        if step.get("warning_text")
-    }
     lines: list[str] = []
     for flow in report.get("flows") or []:
         result = format_flow_result(flow)
         icon = _FLOW_ICONS.get(str(flow.get("status")), "•")
         lines.append(f"{icon} {result}")
+        visible_warning_texts = {
+            str(step.get("warning_text")).strip()
+            for step in visible_steps or ()
+            if step.get("flow_id") == flow.get("flow_id") and step.get("warning_text")
+        }
         reasons = list(flow.get("warnings") or [])
         for warning in reasons:
             text = str(warning)
-            if text in all_step_warnings:
-                # 路线“无”等展示策略只隐藏节点，不删除已进入流程/账号状态的失败。
+            if text in visible_warning_texts:
+                # 可见步骤会在下方（或完整版分步表）带任务名展示同一原因。
+                # 隐藏路线只去掉路线名/详情，流程级警告原因仍必须保留。
                 continue
             lines.append(f"   ⚠ {text}")
         if include_step_warnings and visible_steps is not None:
@@ -262,23 +261,22 @@ def _run_report_html(
     for flow in report.get("flows") or []:
         flow_id = str(flow.get("flow_id") or "")
         icon = _FLOW_ICONS.get(str(flow.get("status")), "•")
+        flow_steps = steps_by_flow.get(flow_id, [])
+        visible_warning_texts = {
+            str(step.get("warning_text")).strip()
+            for step in flow_steps
+            if step.get("warning_text")
+        }
         warnings = [
             str(w)
             for w in (flow.get("warnings") or [])
-            if str(w)
-            not in {
-                str(step.get("warning_text"))
-                for attempt in flow.get("attempts") or []
-                for step in attempt.get("steps") or []
-                if step.get("warning_text")
-            }
+            if str(w) not in visible_warning_texts
         ]
         body = [
             f'<section class="flow"><h3>{esc(icon)} {esc(format_flow_result(flow))}</h3>'
         ]
         for warning in warnings:
             body.append(f'<p class="warn">⚠ {esc(warning)}</p>')
-        flow_steps = steps_by_flow.get(flow_id, [])
         if flow_steps:
             body.append(
                 "<table><thead><tr><th>步骤</th><th>任务</th><th>结果</th><th>经过</th></tr></thead><tbody>"

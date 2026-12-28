@@ -892,6 +892,24 @@ class AutoProxyTask(AutoProxyWorker):
         self._v2_attempt_counts = {}
         self._v2_attempt_evidence = {flow: [] for flow in flow_model.FLOW_ORDER}
         self._v2_run_report = None
+        self._v2_terminal_state = None
+
+    def _mark_v2_terminal_state(
+        self,
+        kind: str,
+        reason: str,
+        message: str,
+        *,
+        status: str,
+    ) -> None:
+        """记录账号边界已判明的终态；它优先于流程聚合出的取消/空结果。"""
+
+        self._v2_terminal_state = {
+            "kind": kind,
+            "reason": reason,
+            "message": message,
+            "status": status,
+        }
 
     def _begin_v2_attempt(self, flow: str) -> str:
         counts = getattr(self, "_v2_attempt_counts", None)
@@ -956,6 +974,7 @@ class AutoProxyTask(AutoProxyWorker):
         report = build_run_report(
             list(summary.get("results") or []),
             evidence=getattr(self, "_v2_attempt_evidence", None),
+            terminal=getattr(self, "_v2_terminal_state", None),
             account=str(
                 getattr(getattr(self, "cur_user_item", None), "name", "") or ""
             ),
@@ -2273,21 +2292,23 @@ class AutoProxyTask(AutoProxyWorker):
                 success = await self._run_execution_layer(
                     run.group_names, phase=flow_runner.FREE_PHASE
                 )
-                stored = getattr(self, "_last_execution_report", None) or {}
-                if stored.get("steps") is not None and stored.get("log") is not None:
-                    canonical_steps, _ = self._capture_v2_attempt(
-                        "free",
-                        attempt_id,
-                        stored["log"],
-                        list(stored.get("steps") or []),
-                        route_catalog=route_catalog,
-                    )
             except asyncio.CancelledError:
                 cancelled = True
             except Exception as exc:
                 error_text = f"{type(exc).__name__}: {exc}"
                 logger.opt(exception=True).warning(
                     f"三流程自由流程执行异常: {error_text}"
+                )
+            # 正常返回、执行异常与中途取消共用这一次收口：取消前已写入日志的
+            # 奖励和已完成步骤必须先进入证据，随后才恢复回执并继续传播取消。
+            stored = getattr(self, "_last_execution_report", None) or {}
+            if stored.get("steps") is not None and stored.get("log") is not None:
+                canonical_steps, _ = self._capture_v2_attempt(
+                    "free",
+                    attempt_id,
+                    stored["log"],
+                    list(stored.get("steps") or []),
+                    route_catalog=route_catalog,
                 )
             # _run_execution_layer 的 finally 已尝试停止并记录确认结果；
             # 若仍为 False（未执行到 finally 或停止失败），再尝试一次确认。
@@ -2360,6 +2381,12 @@ class AutoProxyTask(AutoProxyWorker):
             message = (
                 f"运行超过 {self.script_config.run.hard_time_limit:g} 分钟，已终止"
             )
+            self._mark_v2_terminal_state(
+                "timeout",
+                "account_time_limit",
+                message,
+                status="timeout",
+            )
             await self.cur_user_item.set_state(status="异常")
             record = self.cur_user_log
             if record is None:
@@ -2387,6 +2414,13 @@ class AutoProxyTask(AutoProxyWorker):
             should_abort=lambda: task_stopped(self),
             owner=self,
         ):
+            message = "游戏更新未完成，已中止任务"
+            self._mark_v2_terminal_state(
+                "pre_flow_failed",
+                "game_update_failed",
+                message,
+                status="failed",
+            )
             await self.cur_user_item.set_state(status="异常")
             return
 
@@ -2394,8 +2428,15 @@ class AutoProxyTask(AutoProxyWorker):
 
         # 切换账号（单独执行 --startGroups，先于一条龙）
         if not await self._switch_account():
+            message = "切换账号失败，已中止任务"
+            self._mark_v2_terminal_state(
+                "pre_flow_failed",
+                "account_switch_failed",
+                message,
+                status="failed",
+            )
             await self.cur_user_item.set_state(status="异常")
-            await self.script_info.set_log("切换账号失败，已中止任务")
+            await self.script_info.set_log(message)
             logger.error(f"账号 {self.cur_user_item.name} 切换账号失败，中止任务")
             return
 
@@ -3065,6 +3106,15 @@ class AutoProxyTask(AutoProxyWorker):
                 await self._capture_error_screenshot(f"执行层失败：{failure_reason}")
             # 执行层结束后还可能运行一条龙，账号终态由后续调度与收尾确认。
             self._exec_stop_confirmed = bool(await self.kill_managed_process())
+            if getattr(self, "_flow_v2", False):
+                # CancelledError 会绕过 finally 之后的报告整理；先把已经写入
+                # exec_log 的真实步骤/奖励收口，取消不得丢历史收益与完成项。
+                with suppress(Exception):
+                    self._last_execution_report = {
+                        "log": exec_log,
+                        "steps": parse_execution_layer_report("".join(exec_log.content))
+                        or [],
+                    }
             # 「段」组文件由 _restore_one_dragon_config 统一删除（含异常路径）
 
         # 累计成功领奖：日志已在 monitor.stop() 前捕获完毕，这里按步骤 uid 还原次数并落库。
@@ -3084,7 +3134,11 @@ class AutoProxyTask(AutoProxyWorker):
         # 自定义项（配置组 / 脚本 / 路径 / 录制）不走 main.js，BGI 也不会因为其中某个项目
         # 失败而判本次执行层失败（配置组照样走到「执行结束」），所以只能按 BGI 项目行自己补计；
         # 否则这类失败会静默消失（2026-09-19 实机：自定义项失败仍报「成功」）。
-        exec_steps = parse_execution_layer_report("".join(exec_log.content)) or []
+        stored_report = getattr(self, "_last_execution_report", None) or {}
+        if stored_report.get("log") is exec_log:
+            exec_steps = list(stored_report.get("steps") or [])
+        else:
+            exec_steps = parse_execution_layer_report("".join(exec_log.content)) or []
         if getattr(self, "_flow_v2", False):
             # 同一次解析同时供流程结论与 v2 报告使用，finish_account 不再重算。
             self._last_execution_report = {"log": exec_log, "steps": exec_steps}
@@ -3954,6 +4008,9 @@ class AutoProxyTask(AutoProxyWorker):
                 matched is not None
                 and flow_report.get("status") in {"completed", "partial"}
             )
+            attempt_cancelled = bool(
+                matched is not None and flow_report.get("status") == "cancelled"
+            )
             history_records.append(
                 HistoryWrite(
                     time=t.astimezone(UTC4),
@@ -3961,7 +4018,7 @@ class AutoProxyTask(AutoProxyWorker):
                     script_name=self.script_info.name,
                     status=(
                         "cancelled"
-                        if was_cancelled
+                        if was_cancelled or attempt_cancelled
                         else "success"
                         if log_item.status == "Success!" or attempt_finished
                         else "error"
@@ -4001,7 +4058,11 @@ class AutoProxyTask(AutoProxyWorker):
             statistics["start_time"] = start_time.strftime("%Y-%m-%d %H:%M:%S")
             statistics["end_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             user_result, success_symbol, _ = render_account_result(report)
-            if not self.run_complete:
+            if (
+                not self.run_complete
+                and not report.get("terminal")
+                and report.get("status") != "cancelled"
+            ):
                 user_result, success_symbol = (
                     getattr(self.cur_user_item, "result", "代理任务未完成"),
                     "X",

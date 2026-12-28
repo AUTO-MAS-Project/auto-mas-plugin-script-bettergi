@@ -750,3 +750,49 @@ def test_v2_html_escapes_user_controlled_task_names():
     )
     assert "&lt;img src=x onerror=alert(1)&gt;" in payload.html
     assert "<img src=x" not in payload.html
+
+
+def test_hidden_route_keeps_warning_reason_without_exposing_route_details():
+    reason = "部分完成：战斗次数已达标，但路径未完全走完"
+    step = canonicalize_steps(
+        "free",
+        "free:1",
+        [
+            {
+                "task": "秘密路线-月落银.json",
+                "project_kind": "pathing",
+                "ok": True,
+                "outcome": "partial",
+                "warning_text": reason,
+                "start": "12:00:00.000",
+                "end": "12:00:10.000",
+            }
+        ],
+    )[0]
+    result = flows.make_flow_result(
+        "free",
+        "partial",
+        attempt_id="free:1",
+        engine="mas_execution_layer",
+        launches=1,
+        steps=[step],
+        warnings=step_warning_messages([step]),
+    )
+    report = build_run_report(
+        [result], evidence={"free": [{"attempt_id": "free:1", "steps": [step]}]}
+    )
+    visible, _ = routes.select_route_reporting([step], "无")
+    assert visible is None
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": report["started_at"],
+            "end_time": report["ended_at"],
+            "user_result": "代理流程部分完成",
+            "run_report": report,
+        },
+    )
+    for text in (payload.summary.text, payload.text, payload.html):
+        assert reason in text
+        assert "秘密路线-月落银.json" not in text

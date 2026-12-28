@@ -12,7 +12,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from .drop_statistics import summarize_drops
 from .flow_runtime import aggregate_account_status, format_flow_result
-from .flows import FLOW_ORDER
+from .flows import FLOW_ORDER, make_flow_result
 
 FLOW_LABELS = {"activity": "活动流程", "daily": "日常流程", "free": "自由流程"}
 REPORT_VERSION = 1
@@ -164,12 +164,13 @@ def build_run_report(
     results: Sequence[Mapping[str, Any]],
     *,
     evidence: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    terminal: Mapping[str, Any] | None = None,
     account: str = "",
     started_at: str = "",
     ended_at: str = "",
     drop_statistics_enabled: bool = False,
 ) -> dict[str, Any]:
-    """把本次账号运行的 FlowResult 投影成可序列化报告。"""
+    """把本次账号运行的 FlowResult 与账号边界终态投影成可序列化报告。"""
 
     by_flow = {
         str(result.get("flow")): result
@@ -177,13 +178,34 @@ def build_run_report(
         if isinstance(result, Mapping)
     }
     evidence = evidence or {}
+    terminal_state = deepcopy(dict(terminal)) if terminal else None
+    if terminal_state is not None:
+        # 超时/前置阻断由账号边界判定：三流程尚未启动时也必须有明确的阻断结果，
+        # 不能把空 results 聚合成“全部正常跳过”。已经完成的流程结果原样保留。
+        reason = str(terminal_state.get("reason") or "account_aborted")
+        for flow in FLOW_ORDER:
+            if flow not in by_flow:
+                by_flow[flow] = make_flow_result(flow, "blocked", reasons=[reason])
     flows = [
         _flow_report(by_flow[flow], evidence=list(evidence.get(flow) or []))
         for flow in FLOW_ORDER
         if flow in by_flow
     ]
-    # 状态机本应已补齐三个流程；直接调用本函数时仍保持固定顺序且不臆造缺项。
-    status = aggregate_account_status(flows)
+    if terminal_state is not None:
+        reason = str(terminal_state.get("reason") or "account_aborted")
+        for flow in flows:
+            if flow["status"] == "cancelled":
+                # 中断中的流程是硬时限/边界阻断，不是用户主动取消。
+                flow["status"] = "blocked"
+                flow["reasons"] = list(
+                    dict.fromkeys(
+                        [r for r in flow["reasons"] if r != "cancelled"] + [reason]
+                    )
+                )
+        status = str(terminal_state.get("status") or "failed")
+    else:
+        # 状态机本应已补齐三个流程；直接调用本函数时仍保持固定顺序且不臆造缺项。
+        status = aggregate_account_status(flows)
     all_steps = [
         step
         for flow in flows
@@ -231,6 +253,7 @@ def build_run_report(
         "ended_at": ended_at,
         "status": status,
         "flows": flows,
+        "terminal": terminal_state,
         "warnings_count": failed_steps + warning_steps + flow_warnings,
         "failed_steps_count": failed_steps,
         "warning_steps_count": warning_steps,
@@ -255,12 +278,18 @@ def render_account_result(report: Mapping[str, Any]) -> tuple[str, str, int]:
         for flow in flows
         if flow.get("status") in {"failed", "partial", "cancelled", "blocked"}
     ]
+    terminal = report.get("terminal") or {}
+    if status == "timeout" or terminal.get("kind") == "timeout":
+        detail = str(terminal.get("message") or "账号运行总时限已到")
+        return f"代理任务超时：{detail}", "✗", warning_count
     if status == "cancelled":
         text = "；".join(format_flow_result(flow) for flow in flows)
         return text or "代理任务已取消", "✗", warning_count
     if status == "skipped":
         return "本次未执行任何流程", "–", warning_count
     if status == "failed":
+        if terminal.get("message"):
+            return f"代理任务未执行：{terminal['message']}", "✗", warning_count
         return (
             "代理任务失败：" + "；".join(format_flow_result(f) for f in bad),
             "✗",

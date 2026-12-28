@@ -67,6 +67,9 @@ REASON_LABELS = {
     "owner_cache_changed": "owner 缓存被意外改写，已中止",
     "bgi_stop_unconfirmed": "BetterGI 进程停止未确认，已保留回执并阻断后续流程",
     "cleanup_failed": "运行时回执恢复失败，已阻断后续流程",
+    "account_time_limit": "账号运行达到总时限，已终止",
+    "game_update_failed": "游戏更新未完成，三流程未开始",
+    "account_switch_failed": "切换账号失败，三流程未开始",
 }
 
 
