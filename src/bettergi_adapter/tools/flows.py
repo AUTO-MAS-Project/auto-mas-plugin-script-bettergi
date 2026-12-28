@@ -941,6 +941,7 @@ def make_flow_result(
     flow: str,
     status: str,
     *,
+    attempt_id: str = "",
     engine: str = "",
     launches: int = 0,
     steps: list[dict[str, Any]] | None = None,
@@ -958,6 +959,7 @@ def make_flow_result(
         raise ValueError("launches 不能为负数")
     return {
         "flow": flow,
+        "attempt_id": attempt_id,
         "status": status,
         "engine": engine,
         "launches": launches,
@@ -1099,6 +1101,7 @@ async def execute_flow_plan(
         normalized = make_flow_result(
             flow,
             str(result.get("status") or "failed"),
+            attempt_id=str(result.get("attempt_id") or ""),
             engine=str(result.get("engine") or ""),
             launches=int(result.get("launches") or 0),
             steps=list(result.get("steps") or []),

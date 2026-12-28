@@ -151,9 +151,23 @@ def materialize_daily_slot(
     plan = build_daily_plan(effective_orders)
     container = inject_into_slot(native_slot, plan)
     one_dragon.write_one_dragon(root_path, slot_name, container)
+    task_descriptors: list[dict[str, str]] = []
+    seen: dict[str, int] = {}
+    for kind, name in plan.items:
+        role = "native" if kind == "native" else "embedded_group"
+        identity = f"{role}:{name}"
+        seen[identity] = seen.get(identity, 0) + 1
+        descriptor = {
+            "kind": role,
+            "name": name,
+            "display_name": name if role == "native" else "日常体力作战",
+            "key": f"{identity}:{seen[identity]}",
+        }
+        task_descriptors.append(descriptor)
     return {
         "slot": slot_name,
         "tasks": plan.names(),
+        "taskDescriptors": task_descriptors,
         "taskOrder": list(container["TaskOrder"]),
         "createdGroups": created_groups,
     }

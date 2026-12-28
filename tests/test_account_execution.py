@@ -463,6 +463,8 @@ async def test_cancel_free_flow_preserves_daily_failure_replay(
     completed_worker, monkeypatch, tmp_path
 ):
     from bettergi_adapter import history
+    from bettergi_adapter.tools import flows
+    from bettergi_adapter.tools.one_dragon_report import parse_one_dragon_report
 
     worker, record_history, _ = completed_worker
     worker._flow_v2 = True
@@ -472,6 +474,18 @@ async def test_cancel_free_flow_preserves_daily_failure_replay(
         "一条龙任务执行: 1/1\n[08:00:01.000] [ERR] BGI.TaskRunner\n",
         '执行异常\n→ "任务结束"\n一条龙和配置组任务结束\n',
     ]
+    # v2 在日常流程结束时收口步骤，账号收尾只读取已绑定到本轮日志的证据。
+    steps, _ = worker._capture_v2_attempt(
+        "daily", "daily:1", daily, parse_one_dragon_report("".join(daily.content))
+    )
+    worker._flow_summary = {
+        "results": [
+            flows.make_flow_result(
+                "daily", "partial", attempt_id="daily:1", steps=steps
+            ),
+            flows.make_flow_result("free", "cancelled"),
+        ]
+    }
     save = AsyncMock(
         return_value=SimpleNamespace(path=tmp_path / "daily.mp4", archive_mode="move")
     )

@@ -126,6 +126,7 @@ class DailyRun:
     receipt: RuntimeReceipt
     slot: str
     tasks: list[str]
+    task_descriptors: list[dict[str, str]]
     task_order: list[str]
     created_groups: list[Path]
 
@@ -349,6 +350,9 @@ def prepare_daily_run(
         receipt=receipt,
         slot=str(result["slot"]),
         tasks=[str(name) for name in result.get("tasks") or []],
+        task_descriptors=[
+            dict(descriptor) for descriptor in result.get("taskDescriptors") or []
+        ],
         task_order=[str(uid) for uid in result.get("taskOrder") or []],
         created_groups=[Path(path) for path in result.get("createdGroups") or []],
     )
