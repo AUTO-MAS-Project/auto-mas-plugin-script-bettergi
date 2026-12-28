@@ -11,6 +11,7 @@ from auto_mas_core import History, Plugin
 from auto_mas_core.execution_session import is_worker
 from auto_mas_core.host.core_history import HistorySaveError
 from auto_mas_core.host.models_schema import HistoryAttachmentInput, HistoryWrite
+from auto_mas_core.host.models_task import LogRecord
 from auto_mas_core.host.utils import get_logger
 
 logger = get_logger("BetterGI历史")
@@ -51,13 +52,23 @@ class FailureReplay:
     started: bool = False
     requested: bool = False
     attachment: HistoryAttachmentInput | None = None
+    source: LogRecord | None = None
 
     @asynccontextmanager
-    async def before_stop(self, *, failed: bool) -> AsyncIterator[None]:
-        if not failed or not self.started or self.requested or is_worker():
+    async def before_stop(
+        self, *, failed: bool, source: LogRecord | None
+    ) -> AsyncIterator[None]:
+        if (
+            not failed
+            or not self.started
+            or self.requested
+            or source is None
+            or is_worker()
+        ):
             yield
             return
         self.requested = True
+        self.source = source
         try:
             async with asyncio.TaskGroup() as tasks:
                 capture = tasks.create_task(_failure_replay())
@@ -71,9 +82,10 @@ class FailureReplay:
         if not capture.cancelled():
             self.attachment = capture.result()
 
-    def attach(self, records: list[HistoryWrite]) -> None:
-        if self.attachment is not None and records and records[-1].status == "error":
-            records[-1].attachments.append(self.attachment)
+    def attach(self, source: LogRecord, record: HistoryWrite) -> None:
+        # 部分失败可保留 success，且后续流程会另写日志。只归档到触发回放的那轮。
+        if self.attachment is not None and self.source is source:
+            record.attachments.append(self.attachment)
             self.attachment = None
 
 

@@ -180,7 +180,9 @@ async def test_bound_client_starts_without_login(method, monkeypatch):
     worker._ensure_user_game_running.assert_awaited_once_with("bound-game.exe")
 
 
-@pytest.mark.parametrize("scenario", ["fatal", "unchanged", "growing"])
+@pytest.mark.parametrize(
+    "scenario", ["fatal", "unchanged", "growing", "partial", "custom", "cancelled"]
+)
 async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, scenario):
     mod = importlib.import_module("bettergi_adapter.AutoProxy")
     tick = 0
@@ -205,6 +207,7 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
         "asyncio",
         SimpleNamespace(
             Event=asyncio.Event,
+            CancelledError=asyncio.CancelledError,
             TimeoutError=asyncio.TimeoutError,
             sleep=AsyncMock(),
             wait_for=wait_for,
@@ -220,6 +223,16 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
             callback = self.callback
             if scenario == "fatal":
                 lines.extend(["MAS_PLAN_FAIL: test\n", '配置组 "group" 执行结束'])
+            elif scenario == "partial":
+                lines.extend(
+                    ["MAS_PLAN_DONE_WITH_FAILURES 2\n", '配置组 "group" 执行结束']
+                )
+            elif scenario == "custom":
+                lines.extend(
+                    ['→ 开始执行JS脚本: "未完成"\n', '配置组 "group" 执行结束']
+                )
+            elif scenario == "cancelled":
+                raise asyncio.CancelledError()
             await callback(lines, log_time)
 
         async def stop(self):
@@ -227,7 +240,7 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
 
     monkeypatch.setattr(mod, "LogMonitor", Monitor)
     monkeypatch.setattr(mod, "point", lambda *args: None)
-    log = SimpleNamespace(set_state=AsyncMock(), content=[])
+    log = SimpleNamespace(set_state=AsyncMock(), content=lines)
     worker = object.__new__(AutoProxyTask)
     worker._replay = mod.FailureReplay()
     worker.exec_group_names = ["group"]
@@ -236,13 +249,27 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
     )
     worker.script_exe_path = "BetterGI.exe"
     worker.script_target_process_info = None
-    worker.script_config = SimpleNamespace(run=SimpleNamespace(use_admin=False))
+    worker.run_complete = worker.cancelled = False
+    worker.script_config = SimpleNamespace(
+        run=SimpleNamespace(use_admin=False, failure_replay_enabled=True)
+    )
     worker.log_time_range = worker.log_time_format = None
     worker.kill_managed_process = AsyncMock(return_value=True)
     worker.bettergi_process_manager = SimpleNamespace(open_process=AsyncMock())
     worker._push_dispatch_log = AsyncMock()
     worker._bgi_alive = AsyncMock(return_value=True)
-    assert await worker._run_execution_layer() is (scenario == "growing")
+    capture = AsyncMock(return_value=None)
+    monkeypatch.setattr("bettergi_adapter.history._failure_replay", capture)
+    if scenario == "cancelled":
+        with pytest.raises(asyncio.CancelledError):
+            await worker._run_execution_layer()
+        capture.assert_not_awaited()
+        assert worker._exec_stop_confirmed
+        return
+    assert await worker._run_execution_layer() is (
+        scenario in ("growing", "partial", "custom")
+    )
+    assert capture.await_count == int(scenario != "growing")
     status = log.set_state.await_args.kwargs["status"]
     if scenario == "unchanged":
         assert tick == 300
@@ -250,6 +277,10 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
     elif scenario == "growing":
         assert tick == 360
         assert status == "Success!"
+    elif scenario in ("partial", "custom"):
+        count = 2 if scenario == "partial" else 1
+        assert status.startswith(f"部分失败：{count}")
+        assert worker.partial_failed_steps == count
     else:
         assert "致命" in status
 
@@ -318,7 +349,8 @@ async def test_execution_failure_keeps_completed_daily_count_and_partial_status(
     assert worker.cur_user_config.info.remained_day == 1
 
 
-async def test_close_game_failure_preserves_completed_history(monkeypatch):
+@pytest.fixture
+def completed_worker(monkeypatch):
     mod = importlib.import_module("bettergi_adapter.AutoProxy")
     worker = object.__new__(AutoProxyTask)
     log = SimpleNamespace(
@@ -342,7 +374,11 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
 
     from bettergi_adapter.history import FailureReplay
 
-    worker._replay = FailureReplay()
+    worker.cur_user_log = log
+    worker._replay = FailureReplay(started=True)
+    worker.script_config = SimpleNamespace(
+        run=SimpleNamespace(failure_replay_enabled=True)
+    )
     monkeypatch.setattr(History, "record", AsyncMock())
     worker.log_monitor = None
     worker.run_complete = True
@@ -351,18 +387,76 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
     worker.execution_failure_summary = ""
     worker.push_log_mode = "关闭"
     worker.kill_managed_process = AsyncMock()
-    worker._close_game = AsyncMock(side_effect=RuntimeError("目标进程已退出"))
+    worker._close_game = AsyncMock()
     worker.run_user_scripts_after = AsyncMock()
     worker._native_one_dragon_task_names = lambda: []
     worker._restore_one_dragon_config = lambda: None
     push_report = AsyncMock()
     monkeypatch.setattr(mod.Notify, "push_statistics_report", push_report)
+    return worker, History.record, push_report
+
+
+async def test_close_game_failure_preserves_completed_history(completed_worker):
+    worker, record_history, push_report = completed_worker
+    worker._close_game.side_effect = RuntimeError("目标进程已退出")
 
     await worker.finish_account()
-    records = [call.args[0] for call in History.record.await_args_list]
+    records = [call.args[0] for call in record_history.await_args_list]
     assert [record.status for record in records] == ["success"]
     assert worker.cur_user_config.data.proxy_times == 1
     push_report.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["partial", "warning", "disabled", "cancelled", "worker", "unstarted", "obs_error"],
+)
+async def test_native_replay_is_for_failed_steps_only(
+    completed_worker, monkeypatch, tmp_path, mode
+):
+    from bettergi_adapter import history
+
+    worker, record_history, _ = completed_worker
+    worker.cancelled = mode == "cancelled"
+    worker._replay.started = mode != "unstarted"
+    worker.script_config.run.failure_replay_enabled = mode != "disabled"
+    monkeypatch.setattr(history, "is_worker", lambda: mode == "worker")
+    worker.cur_user_log.content = [
+        "检查每日奖励结果：未领取\n"
+        if mode == "warning"
+        else (
+            "一条龙任务执行: 1/1\n[08:00:01.000] [ERR] BGI.TaskRunner\n"
+            '执行异常\n→ "任务结束"\n'
+        ),
+        "一条龙和配置组任务结束\n",
+    ]
+    events = []
+
+    async def save():
+        events.append("capture")
+        if mode == "obs_error":
+            raise RuntimeError("OBS 不可用")
+        return SimpleNamespace(path=tmp_path / "failure.mp4", archive_mode="move")
+
+    monkeypatch.setattr(
+        history, "Plugin", SimpleNamespace(services={"obs.save_replay": save})
+    )
+    worker.kill_managed_process.side_effect = lambda: events.append("stop")
+    await worker.finish_account()
+    record = record_history.await_args.args[0]
+    assert record.status == "success"
+    assert worker.cur_user_config.data.proxy_times == 1
+    if mode in ("partial", "obs_error"):
+        worker.cur_user_item.set_state.assert_awaited_once_with(status="部分失败")
+        assert events == ["capture", "stop"]
+        assert [a.role for a in record.attachments] == (
+            ["failure_replay"] if mode == "partial" else []
+        )
+    else:
+        assert events == ["stop"]
+        assert not record.attachments
+        if mode == "warning":
+            assert worker.warning_steps == 1
 
 
 def test_restore_stygian_copy():

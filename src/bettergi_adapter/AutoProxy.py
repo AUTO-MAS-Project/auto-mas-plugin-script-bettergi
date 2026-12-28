@@ -392,6 +392,23 @@ def _merge_one_dragon_reports(*phases: list[dict] | None) -> list[dict] | None:
     return merged
 
 
+def _native_failure_count(content: str, task_names: list[str]) -> int:
+    """容器正常结束仍可能跳过失败步骤；单纯告警不触发失败回放。"""
+    try:
+        steps = _merge_one_dragon_reports(
+            parse_one_dragon_report(content, task_names),
+            parse_execution_layer_report(content),
+        )
+        failed = sum(not step["ok"] for step in steps or [])
+        if not failed and (match := _MAS_PLAN_DONE_WITH_FAILURES_RE.search(content)):
+            return int(match.group(1))
+        return failed
+    except Exception as exc:
+        # 判断回放时进程尚未退出，解析异常不能阻止清理。
+        logger.warning(f"一条龙失败步骤统计异常: {exc}")
+        return 0
+
+
 class AutoProxyTask(AutoProxyWorker):
     """BetterGI 自动代理：拼 `startOneDragon <configName>` 启动并监控日志"""
 
@@ -1668,14 +1685,6 @@ class AutoProxyTask(AutoProxyWorker):
             return False, errors
         return True, []
 
-    async def _confirm_v2_bgi_stopped(self, *, replay: bool) -> bool:
-        """确认 BetterGI 进程已完全退出；取消信号继续向上传播。"""
-
-        if replay:
-            async with self._replay_before_stop():
-                return bool(await self.kill_managed_process())
-        return bool(await self.kill_managed_process())
-
     def _record_v2_cancel_summary(self, summary: Any) -> None:
         """硬取消穿透状态机时同步留痕已完成流程（随后仍会上抛取消）。"""
 
@@ -1988,8 +1997,13 @@ class AutoProxyTask(AutoProxyWorker):
                 daily_log = self.cur_user_log
             # 首领奖励入账只依赖日志里已确认的领奖记录，不依赖整个容器最终状态：
             # 即使后续步骤失败/取消，已实际领取的次数也必须累计，不能漏记下一轮仍按旧额度。
+            step_failures = 0
             if daily_log is not None:
                 content = "".join(daily_log.content)
+                if success:
+                    step_failures = _native_failure_count(
+                        content, self._v2_daily_task_names
+                    )
                 if content.strip():
                     try:
                         await self._record_boss_claims(content)
@@ -2000,9 +2014,10 @@ class AutoProxyTask(AutoProxyWorker):
             # 成功分支同样先确认进程退出（BGI 结束日志早于进程结束/延迟保存）；
             # 普通任务失败只要停止+恢复确认成功，就仍允许自由流程继续。
             try:
-                stop_confirmed = await self._confirm_v2_bgi_stopped(
-                    replay=not success and not cancelled
-                )
+                async with self._replay_before_stop(
+                    failed=(not success or step_failures > 0) and not cancelled
+                ):
+                    stop_confirmed = bool(await self.kill_managed_process())
             except asyncio.CancelledError:
                 cancelled = True
                 stop_confirmed = False
@@ -2026,25 +2041,9 @@ class AutoProxyTask(AutoProxyWorker):
             reasons = [
                 "bgi_stop_unconfirmed" if not stop_confirmed else "cleanup_failed"
             ]
-        step_failures = 0
-        if success and daily_log is not None:
-            content = "".join(daily_log.content)
-            with suppress(Exception):
-                parsed_steps = (
-                    _merge_one_dragon_reports(
-                        parse_one_dragon_report(content, self._v2_daily_task_names),
-                        parse_execution_layer_report(content),
-                    )
-                    or []
-                )
-                step_failures = sum(1 for s in parsed_steps if not s.get("ok"))
-                if not step_failures:
-                    matched = _MAS_PLAN_DONE_WITH_FAILURES_RE.search(content)
-                    if matched:
-                        step_failures = int(matched.group(1))
-            if step_failures and cleanup_ok:
-                status = "partial"
-                warnings.append(f"{step_failures} 个步骤失败（已跳过继续）")
+        if step_failures and cleanup_ok:
+            status = "partial"
+            warnings.append(f"{step_failures} 个步骤失败（已跳过继续）")
         warnings.extend(cleanup_errors)
         if not stop_confirmed:
             warnings.append("BetterGI 进程停止未确认，已保留清理回执并阻断后续流程")
@@ -2447,7 +2446,7 @@ class AutoProxyTask(AutoProxyWorker):
             await self.script_info.set_log(
                 f"{self.cur_user_log.status}\n正在中止相关程序"
             )
-            async with self._replay_before_stop(final=i + 1 == run_limit):
+            async with self._replay_before_stop(failed=i + 1 == run_limit):
                 await self.kill_managed_process()
             try:
                 await Notify.send_notice(
@@ -2734,6 +2733,7 @@ class AutoProxyTask(AutoProxyWorker):
         """
         self._exec_launch_started = False
         self._exec_stop_confirmed = False
+        self._replay.started = False
         group_names = list(
             self.exec_group_names if group_names is None else group_names
         )
@@ -2845,6 +2845,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         monitor = LogMonitor(self.log_time_range, self.log_time_format, on_log)
 
+        cancelled = False
         try:
             point(self, "start_script")
             self._exec_launch_started = True
@@ -2895,6 +2896,9 @@ class AutoProxyTask(AutoProxyWorker):
                         f"（{_BGI_PLAN_COMBAT_IDLE_TIMEOUT_SECONDS}s 无日志输出）"
                     )
                     break
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         except Exception as e:
             logger.opt(exception=True).warning(f"执行层执行异常: {e}")
             result["success"] = False
@@ -2908,8 +2912,31 @@ class AutoProxyTask(AutoProxyWorker):
                 # 超时、提前退出、必填配置缺失等不一定伴随新的 [ERR] 行，
                 # 结束进程前补一张当前画面；本轮已有截图则不重复抓取。
                 await self._capture_error_screenshot(f"执行层失败：{failure_reason}")
-            # 执行层结束后还可能运行一条龙，账号终态由后续调度与收尾确认。
-            self._exec_stop_confirmed = bool(await self.kill_managed_process())
+            # 自定义配置组不走 main.js，必须在停进程前同时检查 BGI 项目行。
+            try:
+                exec_steps = (
+                    parse_execution_layer_report("".join(exec_log.content)) or []
+                )
+            except Exception as exc:
+                logger.warning(f"执行层分步解析异常: {exc}")
+                exec_steps = []
+            custom_failed_names = [
+                step["task"]
+                for step in exec_steps
+                if step.get("bgi_project") and not step["ok"]
+            ]
+            custom_failed = len(custom_failed_names)
+            # JS 收尾不覆盖 BGI 明确报出的任务失败；同一步只计一次，自定义项另行累加。
+            parsed_failed = sum(
+                not step["ok"] for step in exec_steps if not step.get("bgi_project")
+            )
+            failed_steps = (
+                max(partial_failed, step_failed, parsed_failed) + custom_failed
+            )
+            async with self._replay_before_stop(
+                failed=not cancelled and (not result["success"] or failed_steps > 0)
+            ):
+                self._exec_stop_confirmed = bool(await self.kill_managed_process())
             # 「段」组文件由 _restore_one_dragon_config 统一删除（含异常路径）
 
         # 累计成功领奖：日志已在 monitor.stop() 前捕获完毕，这里按步骤 uid 还原次数并落库。
@@ -2926,21 +2953,6 @@ class AutoProxyTask(AutoProxyWorker):
                 f"账号 {self.cur_user_item.name} 执行层有任务未执行（配置缺失）: {reason}"
             )
 
-        # 自定义项（配置组 / 脚本 / 路径 / 录制）不走 main.js，BGI 也不会因为其中某个项目
-        # 失败而判本次执行层失败（配置组照样走到「执行结束」），所以只能按 BGI 项目行自己补计；
-        # 否则这类失败会静默消失（2026-09-19 实机：自定义项失败仍报「成功」）。
-        exec_steps = parse_execution_layer_report("".join(exec_log.content)) or []
-        custom_failed_names = [
-            step["task"]
-            for step in exec_steps
-            if step.get("bgi_project") and not step["ok"]
-        ]
-        custom_failed = len(custom_failed_names)
-        # JS 收尾不覆盖 BGI 明确报出的任务失败；同一步只计一次，自定义项另行累加。
-        parsed_failed = sum(
-            not step["ok"] for step in exec_steps if not step.get("bgi_project")
-        )
-        failed_steps = max(partial_failed, step_failed, parsed_failed) + custom_failed
         failed_names = "、".join(step["task"] for step in exec_steps if not step["ok"])
         failure_detail = f"：{failed_names}" if failed_names else ""
         if custom_failed:
@@ -3394,13 +3406,13 @@ class AutoProxyTask(AutoProxyWorker):
         finally:
             await self.run_user_scripts_after()
 
-    def _replay_before_stop(self, *, final: bool = True):
+    def _replay_before_stop(self, *, failed: bool):
         return self._replay.before_stop(
-            failed=final
+            source=self.cur_user_log,
+            failed=failed
             and self._replay.started
-            and not self.run_complete
             and not self.cancelled
-            and self.script_config.run.failure_replay_enabled
+            and self.script_config.run.failure_replay_enabled,
         )
 
     async def finish_account(self):
@@ -3422,9 +3434,28 @@ class AutoProxyTask(AutoProxyWorker):
         if self.log_monitor is not None:
             with suppress(Exception):
                 await self.log_monitor.stop()
-        async with self._replay_before_stop():
+        # v2 在日常容器停止前已判断过回放，任务名也已在物化时保存。
+        flow_v2 = getattr(self, "_flow_v2", False)
+        native_task_names = list(getattr(self, "_v2_daily_task_names", []) or [])
+        if not flow_v2:
+            try:
+                native_task_names = self._native_one_dragon_task_names()
+            except Exception as exc:
+                logger.warning(f"读取一条龙任务名失败，按日志判断失败步骤: {exc}")
+        failed = not self.run_complete
+        if (
+            not flow_v2
+            and self._replay.started
+            and self.run_complete
+            and self.cur_user_log is not None
+            and self.cur_user_log.phase == "一条龙"
+            and self.script_config.run.failure_replay_enabled
+        ):
+            content = "".join(self.cur_user_log.content)
+            failed = _native_failure_count(content, native_task_names) > 0
+        async with self._replay_before_stop(failed=failed):
             stop_confirmed = await self.kill_managed_process()
-        if getattr(self, "_flow_v2", False):
+        if flow_v2:
             if stop_confirmed:
                 with suppress(Exception):
                     pending_errors = await self._flush_v2_pending_receipts()
@@ -3448,13 +3479,6 @@ class AutoProxyTask(AutoProxyWorker):
         # 写入历史记录（对齐 General/SRC/MaaEnd/Okww 行为）
         await self.run_user_scripts_after()
 
-        # v2 的日常容器在运行结束已按回执清理，任务名必须在物化时捕获（用于分步报告
-        # 把「一条龙任务执行: X/N」还原成任务名，含两次合成树脂）。
-        native_task_names = (
-            list(getattr(self, "_v2_daily_task_names", []) or [])
-            if getattr(self, "_flow_v2", False)
-            else self._native_one_dragon_task_names()
-        )
         history_records = []
         for t, log_item in self.cur_user_item.iter_history_logs():
             if log_item.status == "BetterGI 正常运行中" or (
@@ -3516,6 +3540,8 @@ class AutoProxyTask(AutoProxyWorker):
                     data=data,
                 )
             )
+            if not self.cancelled:
+                self._replay.attach(log_item, history_records[-1])
 
         # 一条龙分步执行报告：按执行顺序列出每步做了什么、成败与经过（供统计通知/邮件模板）。
         # 一次任务最多两相（执行层 → 原生一条龙），两相**都要进表**：只取一相会让后跑的
@@ -3638,8 +3664,6 @@ class AutoProxyTask(AutoProxyWorker):
         self._restore_one_dragon_config()
 
         if history_records:
-            if not self.cancelled:
-                self._replay.attach(history_records)
             await save_history(history_records)
 
         if history_records:
@@ -3770,7 +3794,7 @@ class AutoProxyTask(AutoProxyWorker):
             )
         await self._capture_error_screenshot(f"运行异常：{e}")
         with suppress(Exception):
-            async with self._replay_before_stop():
+            async with self._replay_before_stop(failed=not self.run_complete):
                 await self.kill_managed_process()
         with suppress(Exception):
             await self._persist_user_run_result()

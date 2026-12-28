@@ -148,6 +148,59 @@ def _worker(tmp_path: Path, cfg: dict) -> tuple[AutoProxyTask, Path, Path]:
     return worker, root, owner_cache
 
 
+@pytest.mark.parametrize("success", [True, False])
+async def test_daily_failure_replay_stays_with_daily_log(
+    tmp_path, monkeypatch, success
+):
+    from bettergi_adapter import history
+
+    cfg = _flow_config(with_free=True)
+    worker, _, _ = _worker(tmp_path, cfg)
+    worker.script_config.run.failure_replay_enabled = True
+    daily = SimpleNamespace(
+        status="Success!" if success else "执行异常",
+        content=["MAS_PLAN_DONE_WITH_FAILURES 1\n"],
+    )
+    events = []
+
+    async def launch(phase):
+        worker._v2_launch_started = worker._replay.started = True
+        worker.cur_user_log = daily
+        return True, success
+
+    async def capture():
+        events.append("capture")
+        return history.HistoryAttachmentInput(
+            path=tmp_path / "failure.mp4",
+            kind="video",
+            role="failure_replay",
+            display_name="失败回放",
+        )
+
+    monkeypatch.setattr(history, "_failure_replay", capture)
+    worker._launch_v2_native_once = launch
+    worker.kill_managed_process.side_effect = lambda: events.append("stop") or True
+    result = await worker._run_daily_flow_v2(
+        {
+            "action": "run",
+            "engine": "native_daily_container",
+            "steps": flows.plan_daily(cfg),
+        }
+    )
+    assert result["status"] == ("partial" if success else "failed")
+    assert events == ["capture", "stop"]
+    worker.cur_user_log = SimpleNamespace(status="Success!")
+    async with worker._replay_before_stop(failed=True):
+        pass
+    assert events == ["capture", "stop"]
+    free_record = SimpleNamespace(attachments=[])
+    daily_record = SimpleNamespace(attachments=[])
+    worker._replay.attach(worker.cur_user_log, free_record)
+    worker._replay.attach(daily, daily_record)
+    assert not free_record.attachments
+    assert [a.role for a in daily_record.attachments] == ["failure_replay"]
+
+
 async def test_daily_runner_embeds_stamina_group_then_cleans_everything(tmp_path):
     cfg = _flow_config()
     worker, root, owner_cache = _worker(tmp_path, cfg)
