@@ -280,10 +280,49 @@ def report_for_snapshot(report: Mapping[str, Any]) -> dict[str, Any]:
     return deepcopy(dict(report))
 
 
+# 这些跳过原因表示流程根本没有开启，或开启后没有任何可执行任务/活动。
+# 它们留在 RunReport/历史快照里供排障，但属于通知里的无效信息，不参与展示。
+# 注意不要吞掉需要解释的跳过：执行器未就绪、日程不可用、活动已完成、安全阻断等
+# 仍必须出现在通知中，否则用户无法知道为什么该跑的活动没有跑。
+_NON_INFORMATIVE_SKIP_REASONS = frozenset(
+    {
+        "flow_disabled",
+        "no_runnable_steps",
+        "no_runnable_items",
+        "calendar_disabled",
+        "no_active_activity",
+        "task_disabled",
+        "not_configured",
+    }
+)
+
+
+def is_flow_visible(flow: Mapping[str, Any]) -> bool:
+    """该流程是否应在通知中展示（不改写报告状态与历史快照）。"""
+
+    if str(flow.get("status") or "") != "skipped":
+        return True
+    reasons = [str(reason) for reason in (flow.get("reasons") or []) if str(reason)]
+    if not reasons:
+        # 没有原因码的跳过无法证明是“没开/没任务”，保留以免丢失信息。
+        return True
+    return not all(reason in _NON_INFORMATIVE_SKIP_REASONS for reason in reasons)
+
+
+def notification_flows(report: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """通知视图使用的流程列表；完整 RunReport 本身仍保留全部流程。"""
+
+    return [
+        flow
+        for flow in report.get("flows") or []
+        if isinstance(flow, Mapping) and is_flow_visible(flow)
+    ]
+
+
 def render_account_result(report: Mapping[str, Any]) -> tuple[str, str, int]:
     """返回 (账号结果文案, 标题图标, 需关注数)；标题与正文共用此投影。"""
 
-    flows = list(report.get("flows") or [])
+    flows = notification_flows(report)
     status = str(report.get("status") or "")
     warning_count = int(report.get("warnings_count") or 0)
     bad = [
