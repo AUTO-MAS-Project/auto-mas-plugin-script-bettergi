@@ -87,6 +87,105 @@ _BGI_STEP_WARNING_HINTS = (
     "Sequence contains no elements",
 )
 
+# ── 角色战斗内部日志（AutoFight / AutoCombo）──────────────────────
+# 自动战斗策略的切人、技能冷却、角色识别、索敌循环等日志只是战斗线程内部过程：
+# 它们既不代表任务没有完成，也不代表用户需要处理。体力作战的成败以上游任务的
+# 最终结果/收尾为准，因此这类内容不进入通知的 issue/warning。
+# 只匹配战斗线程自己的消息模板和专属 logger；像“未匹配到任何战斗脚本”
+# （仗没打）、“未找到队伍”（切队配置错误）、奖励识别跳过等任务级证据必须保留。
+_CHARACTER_COMBAT_LOGGER_NAMES = frozenset(
+    {
+        "ConditionEvaluator",
+        "AutoFightTask",
+        "AutoFightJsonTask",
+        "AutoFightSeek",
+        "AutoComboRunTask",
+        "AutoComboBuildTask",
+        "CombatScenes",
+        "CombatScriptExecutor",
+        "CombatScriptBag",
+        "CombatScriptParser",
+        "ESkillCdTracker",
+        "OneKeyFightTask",
+        "FightPickupHelper",
+        "ExperienceDetector",
+        "AvatarSpecialActions",
+        "JsonCombatStrategyParser",
+    }
+)
+_CHARACTER_COMBAT_NOISE_RE = re.compile(
+    r"(?:"
+    r"切换角色(?:卡住|失败|编号错误)"
+    r"|战技cd未更新"
+    r"|的当前技能CD大于其最大技能CD"
+    r"|未检测到技能冷却"
+    r"|未完整匹配到当前队伍"
+    r"|(?:首次队伍)?角色识别失败"
+    r"|无法识别出战角色"
+    r"|获取出战角色.*失败"
+    r"|识别出战角色失败"
+    r"|识别到的队伍角色数量"
+    r"|重新识别到的队伍角色数量"
+    r"|二次尝试识别失败"
+    r"|OCR识别第\d+位角色"
+    r"|使用新方法获取角色编号位置失败"
+    r"|尝试使用旧的写死位置逻辑"
+    r"|图像识别到流浪者"
+    r"|检测到复苏界面"
+    r"|游泳检测："
+    r"|战斗过程检测到游泳"
+    r"|前往七天神像恢复时发生异常"
+    r"|条件表达式求值失败"
+    r"|\[Q检测\]"
+    r"|\[低血检测\]"
+    r"|红温状态评分异常"
+    r"|持续索敌循环异常"
+    r"|SeekAndFightAsync 方法发生异常"
+    r"|无法获取统计信息数组"
+    r"|自动战斗：.*执行失败"
+    r"|JSON 策略："
+    r"|战斗前动作要求中断当前战斗"
+    r"|换队拾取："
+    r"|切换队伍异常，跳过此步骤"
+    r"|恢复原队伍失败"
+    r"|经验值检测"
+    r"|队伍识别未初始化成功"
+    r"|简易策略脚本"
+    r"|释放战斗场景资源时发生异常"
+    r"|战斗脚本(?:文件不存在|格式错误)"
+    r"|解析战斗脚本文件失败"
+    r"|当前任务暂不支持使用json策略"
+    r"|JSON 战斗策略"
+    r"|战斗策略脚本中出现未知的方法"
+    r"|战斗策略中动作名称"
+    r"|round方法"
+    r"|战斗任务失败"
+    r"|无内置战术描述"
+    r"|兜底建树失败"
+    r"|建树异常"
+    r"|行为树"
+    r"|LLM 响应被截断"
+    r")"
+)
+
+
+def _is_character_combat_noise(line: str, logger_name: str = "") -> bool:
+    """是否为角色战斗线程内部日志（不参与通知的异常/需关注统计）。"""
+
+    short_logger = str(logger_name or "").rsplit(".", 1)[-1]
+    if short_logger in _CHARACTER_COMBAT_LOGGER_NAMES:
+        return True
+    return bool(_CHARACTER_COMBAT_NOISE_RE.search(str(line or "")))
+
+
+def _ignored_combat_noise(line: str, logger_name: str, *, fatal: bool = False) -> bool:
+    """任务级失败与致命错误永远优先保留，其余角色战斗内部日志忽略。"""
+
+    if fatal or _BGI_TASK_FAILURE_RE.match(line):
+        return False
+    return _is_character_combat_noise(line, logger_name)
+
+
 # ── BGI 配置组内「项目」的执行行 ──────────────────────────────
 # 队列里的自定义项（配置组 / 脚本 / 路径 / 录制）由 ``--startGroups`` 直连 BGI 配置组执行，
 # 完全不经过 main.js，因此一个 MAS_STEP_* 也不打；只能从 BGI ScriptService 这对日志还原
@@ -488,7 +587,9 @@ def parse_one_dragon_report(
         if pending_err:
             # 该消息属于上一条 [ERR] 头行：记入问题，不参与任务名解析
             pending_err = False
-            if cur is not None:
+            if cur is not None and not _ignored_combat_noise(
+                line, logger_name, fatal=pending_fatal
+            ):
                 _note_step_issue(
                     cur, line, fatal=pending_fatal, logger_name=logger_name
                 )
@@ -498,7 +599,11 @@ def parse_one_dragon_report(
             # 上游明确标成 WRN 的步骤内消息不因不在白名单而丢失；是否降级仍由
             # 任务终态/明确失败信号决定，一条普通警告不直接判负。
             pending_warning = False
-            if cur is not None and not cur.get("fatal"):
+            if (
+                cur is not None
+                and not cur.get("fatal")
+                and not _ignored_combat_noise(line, logger_name)
+            ):
                 _append_step_warning(cur, line)
 
         pm = _BGI_STEP_PROGRESS_RE.match(line)
@@ -548,8 +653,10 @@ def parse_one_dragon_report(
                 cur["task"] = _clean_step_task(line)
             if _note_step_warning_or_skip(step=cur, line=line, logger_name=logger_name):
                 continue
-            if _BGI_TASK_FAILURE_RE.match(line) or any(
-                h in line for h in _BGI_STEP_ISSUE_HINTS
+            failure_line = bool(_BGI_TASK_FAILURE_RE.match(line))
+            if failure_line or (
+                any(h in line for h in _BGI_STEP_ISSUE_HINTS)
+                and not _is_character_combat_noise(line, logger_name)
             ):
                 _note_step_issue(cur, line)
 
@@ -752,9 +859,13 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
         if pending_err:
             pending_err = False
             pending_warning = False
-            if project is not None:
+            if project is not None and not _ignored_combat_noise(
+                line, logger_name, fatal=pending_fatal
+            ):
                 project["issue"].append(line)
-            if cur is not None:
+            if cur is not None and not _ignored_combat_noise(
+                line, logger_name, fatal=pending_fatal
+            ):
                 _note_step_issue(
                     cur, line, fatal=pending_fatal, logger_name=logger_name
                 )
@@ -763,7 +874,11 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
         target = cur if cur is not None else project
         if pending_warning:
             pending_warning = False
-            if target is not None and not target.get("fatal"):
+            if (
+                target is not None
+                and not target.get("fatal")
+                and not _ignored_combat_noise(line, logger_name)
+            ):
                 _append_step_warning(target, line)
         if project is not None and project.get("project_kind") == "pathing":
             _note_pathing_line(project, line)

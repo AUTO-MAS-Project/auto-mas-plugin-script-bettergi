@@ -30,6 +30,7 @@ from bettergi_adapter.tools.drop_statistics import (
 )
 from bettergi_adapter.tools.flow_runtime import format_flow_result
 from bettergi_adapter.tools.push_log import steps_to_push_log
+from bettergi_adapter.tools.run_report import notification_flows
 
 _STEP_TIME_FMT = "%H:%M:%S"
 
@@ -131,7 +132,7 @@ def _flow_report_lines(report: dict, *, include_step_warnings: bool) -> list[str
 
     visible_steps = report.get("_visible_steps")
     lines: list[str] = []
-    for flow in report.get("flows") or []:
+    for flow in notification_flows(report):
         result = format_flow_result(flow)
         icon = _FLOW_ICONS.get(str(flow.get("status")), "•")
         lines.append(f"{icon} {result}")
@@ -224,7 +225,7 @@ def _run_report_text(
     parts = ["\n".join(_flow_report_lines(view, include_step_warnings=compact))]
     if not compact and visible_steps:
         grouped: list[str] = []
-        for flow in report.get("flows") or []:
+        for flow in notification_flows(report):
             flow_steps = [
                 step
                 for step in visible_steps
@@ -258,7 +259,7 @@ def _run_report_html(
     for step in visible_steps:
         steps_by_flow.setdefault(str(step.get("flow_id")), []).append(step)
     blocks: list[str] = []
-    for flow in report.get("flows") or []:
+    for flow in notification_flows(report):
         flow_id = str(flow.get("flow_id") or "")
         icon = _FLOW_ICONS.get(str(flow.get("status")), "•")
         flow_steps = steps_by_flow.get(flow_id, [])

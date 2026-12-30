@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from bettergi_adapter.report import build_statistics_payload
 from bettergi_adapter.tools import drop_statistics as drops
 from bettergi_adapter.tools import flows
@@ -721,6 +723,216 @@ def test_all_skipped_is_not_presented_as_success():
     assert symbol == "–" and count == 0
 
 
+def test_disabled_or_empty_flows_are_omitted_from_notifications():
+    daily_steps = canonicalize_steps(
+        "daily",
+        "daily:1",
+        [{"index": 1, "total": 1, "task": "领取邮件", "ok": True}],
+    )
+    results = [
+        flows.make_flow_result("activity", "skipped", reasons=["no_active_activity"]),
+        flows.make_flow_result(
+            "daily",
+            "completed",
+            attempt_id="daily:1",
+            engine="native_daily_container",
+            launches=1,
+            steps=daily_steps,
+        ),
+        flows.make_flow_result("free", "skipped", reasons=["flow_disabled"]),
+    ]
+    report = build_run_report(
+        results, evidence={"daily": [{"attempt_id": "daily:1", "steps": daily_steps}]}
+    )
+    # 完整报告/历史快照仍保留三个流程，只有通知不展示无效流程。
+    assert [flow["flow_id"] for flow in report["flows"]] == [
+        "activity",
+        "daily",
+        "free",
+    ]
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": report["started_at"],
+            "end_time": report["ended_at"],
+            "user_result": "代理任务全部完成",
+            "one_dragon_steps": daily_steps,
+            "run_report": report,
+        },
+    )
+    for text in (payload.summary.text, payload.text, payload.html):
+        assert "活动流程" not in text
+        assert "自由流程" not in text
+        assert "日常流程：完成" in text
+        assert "本次未执行任何流程" not in text
+    # 测试标题/账号摘要也不因关闭的流程而出现“跳过/关闭”。
+    text, symbol, _ = render_account_result(report)
+    assert "活动流程" not in text and "自由流程" not in text
+    assert symbol in ("√", "⚠")
+
+
+@pytest.mark.parametrize(
+    ("reason", "shown"),
+    [
+        ("flow_disabled", False),
+        ("no_runnable_steps", False),
+        ("no_runnable_items", False),
+        ("calendar_disabled", False),
+        ("no_active_activity", False),
+        ("task_disabled", False),
+        ("not_configured", False),
+        ("activity_executor_unavailable", True),
+        ("calendar_unavailable", True),
+        ("activity_already_completed_today", True),
+        ("activity_conflict", True),
+        ("materialize_failed", True),
+    ],
+)
+def test_only_non_informative_skips_are_hidden(reason, shown):
+    report = build_run_report(
+        [flows.make_flow_result("activity", "skipped", reasons=[reason])]
+    )
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": "本次未执行任何流程",
+            "run_report": report,
+        },
+    )
+    assert ("活动流程：跳过" in payload.summary.text) is shown
+    assert ("活动流程：跳过" in payload.text) is shown
+    assert ("活动流程：跳过" in payload.html) is shown
+
+
+def test_account_result_for_failed_flow_omits_disabled_flows():
+    report = build_run_report(
+        [
+            flows.make_flow_result("activity", "skipped", reasons=["flow_disabled"]),
+            flows.make_flow_result("daily", "failed", reasons=["engine_failed"]),
+            flows.make_flow_result("free", "skipped", reasons=["no_runnable_items"]),
+        ]
+    )
+    text, symbol, _ = render_account_result(report)
+    assert symbol == "✗"
+    assert "日常流程：失败" in text
+    assert "活动流程" not in text and "自由流程" not in text
+
+
+def test_stamina_combat_internal_warnings_do_not_reach_notification():
+    log = "\n".join(
+        [
+            "MAS_STEP_BEGIN: uid-stygian 自动幽境危战-uid-stygian",
+            _header("13:17:34.546"),
+            "[13:17:34.546] [WRN] [inst] BetterGenshinImpact.GameTask.Common.TaskControl",
+            '未完整匹配到当前队伍，使用匹配度最高的队伍："万能战斗策略（萌新推荐）"',
+            "[13:18:59.566] [WRN] [inst] BetterGenshinImpact.GameTask.Common.TaskControl",
+            "切换角色卡住，执行脱困（方向：MoveForward）",
+            "[13:19:00.000] [WRN] [inst] BetterGenshinImpact.GameTask.AutoFight.Script.ConditionEvaluator",
+            '"枫原万叶" 战技cd未更新',
+            "[13:19:01.000] [ERR] [inst] BetterGenshinImpact.GameTask.Common.TaskControl",
+            "自动战斗：钟离开盾 执行失败：未找到按键",
+            "MAS_STEP_DONE: uid-stygian 自动幽境危战-uid-stygian",
+            "MAS_PLAN_DONE",
+        ]
+    )
+    steps = parse_execution_layer_report(log)
+    assert steps is not None and len(steps) == 1
+    assert steps[0]["ok"] is True
+    assert steps[0]["issue_count"] == 0
+    assert steps[0]["issue_text"] == ""
+    assert not steps[0].get("warning_text")
+    daily_steps = canonicalize_steps("daily", "daily:1", steps)
+    report = build_run_report(
+        [
+            flows.make_flow_result(
+                "daily",
+                "completed",
+                attempt_id="daily:1",
+                engine="native_daily_container",
+                launches=1,
+                steps=daily_steps,
+            )
+        ],
+        evidence={"daily": [{"attempt_id": "daily:1", "steps": daily_steps}]},
+    )
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": "自动幽境危战 成功",
+            "one_dragon_steps": daily_steps,
+            "run_report": report,
+        },
+    )
+    for text in (payload.summary.text, payload.text, payload.html):
+        assert "自动幽境危战" in text
+        assert "切换角色卡住" not in text
+        assert "战技cd未更新" not in text
+        assert "未完整匹配到当前队伍" not in text
+        assert "自动战斗：" not in text
+        assert "需关注" not in text
+
+
+def test_stamina_combat_task_result_still_decides_outcome():
+    success = parse_one_dragon_report(
+        _one_native_result_log(
+            "自动幽境危战任务结果：Success，挑战成功。", task="自动幽境危战"
+        ),
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动幽境危战"}],
+    )
+    ok_step = canonicalize_steps("daily", "daily:1", success)[0]
+    assert ok_step["ok"] is True and ok_step["outcome"] == "success"
+
+    # 任务级失败/异常即使伴随角色战斗消息也绝不能被忽略。
+    failed_log = "\n".join(
+        [
+            _header("12:00:00.000", "OneDragonTask"),
+            "一条龙任务执行: 1/1",
+            "[12:00:01.000] [ERR] [inst] BetterGenshinImpact.GameTask.TaskRunner",
+            "自动秘境执行异常：切换角色失败：钟离",
+            _header("12:00:02.000", "OneDragonTask"),
+            '→ "任务结束"',
+        ]
+    )
+    failed = parse_one_dragon_report(
+        failed_log,
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动秘境"}],
+    )
+    failed_step = canonicalize_steps("daily", "daily:1", failed)[0]
+    assert failed_step["ok"] is False
+    assert failed_step["outcome"] == "failed"
+    assert "自动秘境执行异常" in failed_step["issue_text"]
+
+    # 非战斗类任务级警告（奖励识别被跳过）仍然保留。
+    warning_log = "\n".join(
+        [
+            _header("12:00:00.000", "OneDragonTask"),
+            "一条龙任务执行: 1/1",
+            "[12:00:01.000] [WRN] [inst] BetterGenshinImpact.GameTask.Common.TaskControl",
+            "自动秘境：奖励结果页未检测到退出按钮，已跳过本轮奖励识别",
+            "[12:00:02.000] [WRN] [inst] BetterGenshinImpact.GameTask.Common.TaskControl",
+            "当前获取焦点的窗口为: electron，不是原神，暂停",
+            _header("12:00:03.000", "OneDragonTask"),
+            '→ "任务结束"',
+        ]
+    )
+    warned = parse_one_dragon_report(
+        warning_log,
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动秘境"}],
+    )[0]
+    assert "跳过本轮奖励识别" in warned["warning_text"]
+    assert "当前获取焦点的窗口" in warned["warning_text"]
+
+
 def test_v2_html_escapes_user_controlled_task_names():
     task = "<img src=x onerror=alert(1)>"
     steps = canonicalize_steps(
@@ -862,3 +1074,33 @@ def test_cancelled_flow_projects_warning_reason_from_saved_step_evidence():
     for text in (payload.summary.text, payload.text, payload.html):
         assert reason in text
         assert "秘密路线-月落银.json" not in text
+
+
+def test_direct_bgi_project_keeps_fatal_combat_error_and_still_fails():
+    """直连 BGI 项目的 TaskRunner 致命错误不能被角色战斗降噪吞掉。"""
+
+    fatal_message = "切换角色卡住，执行脱困（方向：MoveForward）"
+    log = "\n".join(
+        [
+            '→ 开始执行地图追踪任务: "秘密路线.json"',
+            "[12:00:01.000] [ERR] [inst] BetterGenshinImpact.GameTask.TaskRunner",
+            fatal_message,
+            '→ 脚本执行结束: "秘密路线.json", 耗时: 0分1.000秒',
+        ]
+    )
+    steps = parse_execution_layer_report(log)
+    assert steps is not None and len(steps) == 1
+    step = steps[0]
+    assert step["project_kind"] == "pathing"
+    assert step["ok"] is False
+    assert step["outcome"] == "failed"
+    assert step["issue_count"] == 1
+    assert step["issue_text"] == fatal_message
+
+    # 非致命的同类角色战斗日志仍按降噪规则忽略，不能让普通成功项目变失败。
+    noise_log = log.replace("[ERR]", "[WRN]").replace(".TaskRunner", ".TaskControl")
+    clean = parse_execution_layer_report(noise_log)
+    assert clean is not None and len(clean) == 1
+    assert clean[0]["ok"] is True
+    assert clean[0]["issue_count"] == 0
+    assert not clean[0].get("warning_text")
