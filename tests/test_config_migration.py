@@ -207,3 +207,35 @@ async def test_account_status_and_report_mode_roundtrip(tmp_path):
     assert reloaded.notify.enabled is True
     assert reloaded.notify.push_log_mode == "逐条"
     config_manager.unregister_root(restored)
+
+
+@pytest.mark.parametrize("legacy_key", [False, True])
+@pytest.mark.parametrize("value", ["电脑端-云原神", "电脑端-桌面分身"])
+async def test_discontinued_controller_falls_back_to_foreground(
+    tmp_path, legacy_key, value
+):
+    """两个已下线控制器取值在激活前回落，存量配置仍能正常加载。"""
+    sid = str(uuid4())
+    script = {"Info": {"Name": "旧控制器托管"}}
+    if legacy_key:
+        script["Game"] = {"Controller": value}
+    else:
+        script["game_options"] = {"controller": value}
+    payload = {
+        "order": [{"uid": sid, "type": "BetterGIConfig"}],
+        "data": {sid: script},
+    }
+    scripts = ConfigCollection.build([BetterGIConfig])
+    path = tmp_path / "scripts.yaml"
+    io.write_file(path, payload)
+    config_manager.register_root(scripts, path)
+    await scripts.activate()
+    await config_manager.flush()
+    assert scripts[sid].game_options.controller == "电脑端-前台"
+    config_manager.unregister_root(scripts)
+
+    restored = ConfigCollection.build([BetterGIConfig])
+    config_manager.register_root(restored, path)
+    await restored.activate()
+    assert restored[sid].game_options.controller == "电脑端-前台"
+    config_manager.unregister_root(restored)

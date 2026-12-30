@@ -47,3 +47,23 @@ def _migrate_bgi_account_switch_default(data: dict) -> tuple[dict, bool]:
         run["AccountSwitchMethod"] = "BGI"
         return normalized_data, True
     return normalized_data, False
+
+
+def _migrate_bgi_controller(data: dict) -> dict:
+    """把已下线控制器取值回落到唯一受支持的「电脑端-前台」。
+
+    旧版本曾允许保存「电脑端-云原神」「电脑端-桌面分身」，两项现已确认不再开发。
+    运行时从不读取该字段，直接收窄枚举会让存量配置校验失败，故在激活前静默回落。
+    """
+    normalized_data = deepcopy(data) if isinstance(data, dict) else {}
+    for group_key, field_key in (
+        ("game_options", "controller"),
+        ("Game", "Controller"),
+    ):
+        group = normalized_data.get(group_key)
+        if isinstance(group, dict) and group.get(field_key) in (
+            "电脑端-云原神",
+            "电脑端-桌面分身",
+        ):
+            group[field_key] = "电脑端-前台"
+    return normalized_data

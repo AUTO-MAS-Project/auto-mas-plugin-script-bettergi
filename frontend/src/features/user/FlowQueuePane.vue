@@ -140,7 +140,7 @@ function removeRows(rows: Entry[]) {
       :queue="queue"
       :disabled="paneDisabled"
       :t="t"
-      :add-label="mode === 'stamina' ? t('bettergiFlowAddCombatTask') : undefined"
+      :add-label="mode === 'stamina' ? t('bettergiFlowAddCombatTask') : t('add')"
       :create-blank-label="mode === 'free' ? t('bettergiFlowNewGroup') : undefined"
       :clear-label="t(mode === 'stamina' ? 'bettergiFlowClearCombatTasks' : 'bettergiFlowClearGroups')"
       :clear-confirm-title="t(mode === 'stamina' ? 'bettergiFlowClearCombatConfirm' : 'bettergiFlowClearGroupsConfirm')"

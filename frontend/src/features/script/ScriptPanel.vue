@@ -210,12 +210,6 @@ const replayHint = computed(() =>
               <a-select-option value="电脑端-前台">
                 {{ t('bettergiControllerForeground') }}
               </a-select-option>
-              <a-select-option value="电脑端-云原神" disabled>
-                {{ t('bettergiControllerCloud') }}
-              </a-select-option>
-              <a-select-option value="电脑端-桌面分身" disabled>
-                {{ t('bettergiControllerDesktopClone') }}
-              </a-select-option>
             </a-select>
           </a-form-item>
         </a-col>
