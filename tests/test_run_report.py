@@ -1074,3 +1074,33 @@ def test_cancelled_flow_projects_warning_reason_from_saved_step_evidence():
     for text in (payload.summary.text, payload.text, payload.html):
         assert reason in text
         assert "秘密路线-月落银.json" not in text
+
+
+def test_direct_bgi_project_keeps_fatal_combat_error_and_still_fails():
+    """直连 BGI 项目的 TaskRunner 致命错误不能被角色战斗降噪吞掉。"""
+
+    fatal_message = "切换角色卡住，执行脱困（方向：MoveForward）"
+    log = "\n".join(
+        [
+            '→ 开始执行地图追踪任务: "秘密路线.json"',
+            "[12:00:01.000] [ERR] [inst] BetterGenshinImpact.GameTask.TaskRunner",
+            fatal_message,
+            '→ 脚本执行结束: "秘密路线.json", 耗时: 0分1.000秒',
+        ]
+    )
+    steps = parse_execution_layer_report(log)
+    assert steps is not None and len(steps) == 1
+    step = steps[0]
+    assert step["project_kind"] == "pathing"
+    assert step["ok"] is False
+    assert step["outcome"] == "failed"
+    assert step["issue_count"] == 1
+    assert step["issue_text"] == fatal_message
+
+    # 非致命的同类角色战斗日志仍按降噪规则忽略，不能让普通成功项目变失败。
+    noise_log = log.replace("[ERR]", "[WRN]").replace(".TaskRunner", ".TaskControl")
+    clean = parse_execution_layer_report(noise_log)
+    assert clean is not None and len(clean) == 1
+    assert clean[0]["ok"] is True
+    assert clean[0]["issue_count"] == 0
+    assert not clean[0].get("warning_text")

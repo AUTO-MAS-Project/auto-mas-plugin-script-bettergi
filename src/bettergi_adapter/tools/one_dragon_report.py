@@ -859,7 +859,9 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
         if pending_err:
             pending_err = False
             pending_warning = False
-            if project is not None and not _ignored_combat_noise(line, logger_name):
+            if project is not None and not _ignored_combat_noise(
+                line, logger_name, fatal=pending_fatal
+            ):
                 project["issue"].append(line)
             if cur is not None and not _ignored_combat_noise(
                 line, logger_name, fatal=pending_fatal
