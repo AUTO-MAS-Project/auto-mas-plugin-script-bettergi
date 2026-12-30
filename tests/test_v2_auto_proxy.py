@@ -1029,7 +1029,7 @@ async def test_finish_account_v2_projects_once_and_keeps_legacy_drop_counter(
     worker.drop_statistics_enabled = True
     worker.push_log_mode = "关闭"
     worker.route_report_mode = "跟随通用"
-    worker._replay = SimpleNamespace(attach=lambda records: None)
+    worker._replay = SimpleNamespace(attach=lambda source, record: None)
     worker.user_start_time = datetime.now().astimezone()
     worker.cancelled = False
     worker.run_complete = True
@@ -1259,7 +1259,7 @@ async def test_finish_account_v2_partial_failure_archives_error_and_replay(
         display_name="失败回放",
         archive_mode="copy",
     )
-    worker._replay = FailureReplay(attachment=attachment)
+    worker._replay = FailureReplay(attachment=attachment, source=log)
     worker.user_start_time = datetime.now().astimezone()
     worker.cancelled = False
     worker.run_complete = True
@@ -1288,6 +1288,130 @@ async def test_finish_account_v2_partial_failure_archives_error_and_replay(
     assert [item.role for item in record.attachments] == ["failure_replay"]
     snapshot = record.data["bettergi_run_report_v1"].value
     assert snapshot["status"] == ("partial" if mode == "failed" else "completed")
+
+
+@pytest.mark.parametrize("later", ["failed", "cancelled"])
+async def test_finish_account_v2_keeps_replay_on_trigger_source_after_later_flow(
+    tmp_path, monkeypatch, later
+):
+    from auto_mas_core.host.models_schema import HistoryAttachmentInput
+
+    from bettergi_adapter import AutoProxy as proxy_module
+    from bettergi_adapter.tools.run_report import canonicalize_steps
+
+    cfg = _flow_config(with_free=True)
+    worker, _root, _owner = _worker(tmp_path, cfg)
+    steps = canonicalize_steps(
+        "daily",
+        "daily:1",
+        [
+            {
+                "task": "自动秘境-测试",
+                "ok": False,
+                "outcome": "failed",
+                "issue_text": "测试失败",
+                "index": 1,
+                "total": 1,
+                "start": "12:00:00.000",
+                "end": "12:01:00.000",
+                "log_line": 0,
+            }
+        ],
+    )
+    daily_log = SimpleNamespace(
+        content=["daily log"],
+        status="Success!",
+        phase="daily",
+        set_state=AsyncMock(),
+    )
+    free_log = SimpleNamespace(
+        content=["free log"],
+        status=("执行层失败：测试失败" if later == "failed" else "任务被用户手动中止"),
+        phase="执行层",
+        set_state=AsyncMock(),
+    )
+    worker._v2_attempt_evidence = {
+        "daily": [
+            {
+                "attempt_id": "daily:1",
+                "log_ref": "daily:1:log",
+                "steps": steps,
+                "routes": [],
+                "drop_events": [],
+                "drop_diagnostics": {},
+                "_log_obj": daily_log,
+            }
+        ]
+    }
+    worker._flow_summary = {
+        "status": "failed" if later == "failed" else "cancelled",
+        "results": [
+            flows.make_flow_result("activity", "skipped", reasons=["flow_disabled"]),
+            flows.make_flow_result(
+                "daily",
+                "partial",
+                attempt_id="daily:1",
+                engine="native_daily_container",
+                launches=1,
+                steps=steps,
+                warnings=step_warning_messages(steps),
+            ),
+            flows.make_flow_result(
+                "free",
+                later,
+                attempt_id="free:1",
+                engine="mas_execution_layer",
+                launches=1,
+                reasons=["engine_failed" if later == "failed" else "cancelled"],
+            ),
+        ],
+    }
+    worker.cur_user_item = SimpleNamespace(
+        name="测试账号",
+        result="代理流程未全部完成",
+        iter_history_logs=lambda: [
+            (datetime.now(timezone.utc), daily_log),
+            (datetime.now(timezone.utc), free_log),
+        ],
+    )
+    worker.script_info = SimpleNamespace(name="托管")
+    worker.drop_statistics_enabled = False
+    worker.push_log_mode = "关闭"
+    worker.route_report_mode = "跟随通用"
+    attachment = HistoryAttachmentInput(
+        path=tmp_path / "replay.mkv",
+        kind="video",
+        role="failure_replay",
+        display_name="失败回放",
+        archive_mode="copy",
+    )
+    # 回放由日常失败在停进程前触发；后续自由流程即使也失败或取消，归属不变。
+    worker._replay = FailureReplay(attachment=attachment, source=daily_log)
+    worker.user_start_time = datetime.now().astimezone()
+    worker.cancelled = later == "cancelled"
+    worker.run_complete = False
+    worker.cur_user_log = free_log
+    worker.execution_failure_summary = "日常流程：部分完成"
+    worker.partial_failed_steps = 1
+    worker.warning_steps = 0
+    worker.task_info = SimpleNamespace()
+    worker.cur_user_config = SimpleNamespace()
+    worker._persist_user_run_result = AsyncMock()
+    worker._restore_one_dragon_config = lambda: None
+    worker._push_dispatch_log = AsyncMock()
+    save = AsyncMock()
+    push = AsyncMock(return_value=SimpleNamespace(attempted=1))
+    monkeypatch.setattr(proxy_module, "save_history", save)
+    monkeypatch.setattr(proxy_module.Notify, "push_statistics_report", push)
+
+    await worker._finish_account_v2()
+
+    daily_record, free_record = save.await_args.args[0]
+    assert daily_record.status == "error"
+    assert free_record.status == ("cancelled" if later == "cancelled" else "error")
+    assert [item.role for item in daily_record.attachments] == ["failure_replay"]
+    assert free_record.attachments == []
+    assert worker._replay.attachment is None
 
 
 async def test_free_v2_captures_route_identity_from_snapshot_before_cleanup(tmp_path):
@@ -1539,7 +1663,7 @@ async def test_cancelled_free_flow_keeps_completed_steps_rewards_and_snapshot(
     worker.script_info = SimpleNamespace(name="托管")
     worker.push_log_mode = "关闭"
     worker.route_report_mode = "跟随通用"
-    worker._replay = SimpleNamespace(attach=lambda records: None)
+    worker._replay = SimpleNamespace(attach=lambda source, record: None)
     worker.user_start_time = datetime.now().astimezone()
     worker.cancelled = True
     worker.run_complete = False
@@ -1765,7 +1889,7 @@ async def test_deadline_during_execution_cleanup_keeps_rewards_in_timeout_histor
     worker.script_info.name = "托管"
     worker.push_log_mode = "关闭"
     worker.route_report_mode = "跟随通用"
-    worker._replay = SimpleNamespace(attach=lambda records: None)
+    worker._replay = SimpleNamespace(attach=lambda source, record: None)
     worker.user_start_time = datetime.now().astimezone()
     worker.cancelled = False
     worker.run_complete = False

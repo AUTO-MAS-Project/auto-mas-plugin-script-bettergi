@@ -11,6 +11,7 @@ from auto_mas_core import History, Plugin
 from auto_mas_core.execution_session import is_worker
 from auto_mas_core.host.core_history import HistorySaveError
 from auto_mas_core.host.models_schema import HistoryAttachmentInput, HistoryWrite
+from auto_mas_core.host.models_task import LogRecord
 from auto_mas_core.host.utils import get_logger
 
 logger = get_logger("BetterGI历史")
@@ -51,13 +52,23 @@ class FailureReplay:
     started: bool = False
     requested: bool = False
     attachment: HistoryAttachmentInput | None = None
+    source: LogRecord | None = None
 
     @asynccontextmanager
-    async def before_stop(self, *, failed: bool) -> AsyncIterator[None]:
-        if not failed or not self.started or self.requested or is_worker():
+    async def before_stop(
+        self, *, failed: bool, source: LogRecord | None
+    ) -> AsyncIterator[None]:
+        if (
+            not failed
+            or not self.started
+            or self.requested
+            or source is None
+            or is_worker()
+        ):
             yield
             return
         self.requested = True
+        self.source = source
         try:
             async with asyncio.TaskGroup() as tasks:
                 capture = tasks.create_task(_failure_replay())
@@ -71,17 +82,16 @@ class FailureReplay:
         if not capture.cancelled():
             self.attachment = capture.result()
 
-    def attach(self, records: list[HistoryWrite]) -> None:
-        if self.attachment is None:
+    def attach(self, source: LogRecord, record: HistoryWrite) -> None:
+        """只把回放交给实际触发它的源日志，不能按历史结果倒推归属。"""
+
+        if self.attachment is None or self.source is not source:
             return
-        # 一次账号运行可能留下多条日志记录（执行层/一条龙/多流程）。部分失败时
-        # 失败记录后面还可能有成功的后续流程记录，回放应挂到最后一条失败记录，
-        # 不能因为最后一条是成功记录就把视频丢掉。
-        for record in reversed(records):
-            if record.status == "error":
-                record.attachments.append(self.attachment)
-                self.attachment = None
-                return
+        # 一次账号运行可能留下多条日志记录（执行层/一条龙/多流程），且后续流程
+        # 也可能失败。只有实际触发 OBS 请求的那条日志才拥有这份回放，后续即使
+        # 又产生 error 记录也不能截走附件。
+        record.attachments.append(self.attachment)
+        self.attachment = None
 
 
 async def save_history(records: list[HistoryWrite]) -> None:

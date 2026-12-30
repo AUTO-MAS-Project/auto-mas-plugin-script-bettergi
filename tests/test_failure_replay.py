@@ -60,32 +60,76 @@ def _native_log(*, failed: bool, warning: bool = False) -> str:
     return "\n".join(lines)
 
 
-def test_failure_replay_attach_uses_last_failed_record_even_with_later_success():
+def test_failure_replay_attach_only_to_source_record_not_later_error():
     attachment = _attachment()
-    replay = FailureReplay(attachment=attachment)
-    records = [
-        _record("error", "执行层失败"),
-        _record("error", "流程完成（有警告：1 个步骤失败）"),
-        _record("success", "流程完成"),
-    ]
+    source = SimpleNamespace(phase="daily")
+    later = SimpleNamespace(phase="free")
+    replay = FailureReplay(attachment=attachment, source=source)
+    source_record = _record("success", "流程完成（有警告：1 个步骤失败）")
+    later_record = _record("error", "后续流程失败")
 
-    replay.attach(records)
+    # 后续流程即便也失败，也不能把实际由日常触发并抓取的附件截走。
+    replay.attach(later, later_record)
+    assert later_record.attachments == []
+    assert replay.attachment is attachment
 
-    assert records[0].attachments == []
-    assert records[1].attachments == [attachment]
-    assert records[2].attachments == []
+    # 部分失败的历史可以仍是成功状态，归属只看源日志对象是否为同一实例。
+    replay.attach(source, source_record)
+    assert source_record.attachments == [attachment]
+    assert later_record.attachments == []
     assert replay.attachment is None
 
 
-def test_failure_replay_attach_keeps_unused_video_when_no_failed_record():
+def test_failure_replay_attach_ignores_non_source_error_and_keeps_unused_video():
     attachment = _attachment()
-    replay = FailureReplay(attachment=attachment)
-    records = [_record("success", "流程完成")]
+    source = SimpleNamespace(phase="daily")
+    other = SimpleNamespace(phase="free")
+    replay = FailureReplay(attachment=attachment, source=source)
+    record = _record("error", "后续流程失败")
 
-    replay.attach(records)
+    replay.attach(other, record)
 
-    assert records[0].attachments == []
+    assert record.attachments == []
     assert replay.attachment is attachment
+
+
+async def test_failure_replay_before_stop_binds_source_and_requests_once(monkeypatch):
+    from bettergi_adapter import history as history_module
+
+    attachment = _attachment()
+    calls: list[object] = []
+
+    async def fake_failure_replay():
+        calls.append(True)
+        return attachment
+
+    monkeypatch.setattr(history_module, "_failure_replay", fake_failure_replay)
+    monkeypatch.setattr(history_module, "is_worker", lambda: False)
+    source = SimpleNamespace(phase="daily")
+    later = SimpleNamespace(phase="free")
+    replay = FailureReplay(started=True)
+
+    async with replay.before_stop(failed=False, source=source):
+        pass
+    assert calls == []
+    assert replay.requested is False
+
+    async with replay.before_stop(failed=True, source=None):
+        pass
+    assert calls == []
+    assert replay.requested is False
+
+    async with replay.before_stop(failed=True, source=source):
+        assert replay.requested is True
+        assert replay.source is source
+
+    assert calls == [True]
+    assert replay.attachment is attachment
+    # 同一账号运行最多抓一份；后续停机点不能改写首次请求的源日志。
+    async with replay.before_stop(failed=True, source=later):
+        pass
+    assert calls == [True]
+    assert replay.source is source
 
 
 def _worker(**overrides):
@@ -222,22 +266,27 @@ async def test_replay_before_stop_passes_partial_failure_to_controller():
 
         def __init__(self):
             self.failed = None
+            self.source = None
 
         @asynccontextmanager
-        async def before_stop(self, *, failed):
+        async def before_stop(self, *, failed, source):
             self.failed = failed
+            self.source = source
             yield
 
     worker = _worker(partial_failed_steps=1)
     fake = FakeReplay()
     worker._replay = fake
-    async with worker._replay_before_stop():
+    source = SimpleNamespace(phase="daily")
+    async with worker._replay_before_stop(source=source):
         pass
     assert fake.failed is True
+    assert fake.source is source
 
     clean = _worker()
     clean_fake = FakeReplay()
     clean._replay = clean_fake
-    async with clean._replay_before_stop():
+    async with clean._replay_before_stop(source=source):
         pass
     assert clean_fake.failed is False
+    assert clean_fake.source is source
