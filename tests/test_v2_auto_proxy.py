@@ -16,6 +16,7 @@ import pytest
 from bettergi_adapter.AutoProxy import AutoProxyTask, FailureReplay
 from bettergi_adapter.tools import autofight, boss_claim, flow_runner, flows, one_dragon
 from bettergi_adapter.tools.one_dragon_plan import parse_one_dragon_plan
+from bettergi_adapter.tools.run_report import step_warning_messages
 
 SCRIPT = "00000000-0000-0000-0000-000000000001"
 USER = "11111111-1111-1111-1111-111111111111"
@@ -1076,6 +1077,217 @@ async def test_finish_account_v2_projects_once_and_keeps_legacy_drop_counter(
     assert "日常流程" in payload.text
     assert "【日常流程】" in payload.text
     worker._persist_user_run_result.assert_awaited_once()
+
+
+async def test_daily_partial_requests_replay_before_free_and_attaches_to_daily(
+    tmp_path, monkeypatch
+):
+    from auto_mas_core.host.models_schema import HistoryAttachmentInput
+
+    import bettergi_adapter.history as history_module
+    from bettergi_adapter import AutoProxy as proxy_module
+
+    cfg = _flow_config(with_free=True)
+    worker, _root, _owner = _worker(tmp_path, cfg)
+    events: list[str] = []
+    attachment = HistoryAttachmentInput(
+        path=tmp_path / "replay.mkv",
+        kind="video",
+        role="failure_replay",
+        display_name="失败回放",
+        archive_mode="copy",
+    )
+
+    async def fake_failure_replay():
+        events.append("obs_request")
+        return attachment
+
+    monkeypatch.setattr(history_module, "_failure_replay", fake_failure_replay)
+    monkeypatch.setattr(history_module, "is_worker", lambda: False)
+    worker._replay = FailureReplay()
+    worker.script_config = SimpleNamespace(
+        uid=SCRIPT, run=SimpleNamespace(failure_replay_enabled=True)
+    )
+    worker.cur_user_config = SimpleNamespace(uid=USER)
+    worker.cancelled = False
+    log = SimpleNamespace(
+        content=[
+            "MAS_STEP_BEGIN: uid-domain 自动秘境-测试\n",
+            "MAS_STEP_FAIL: uid-domain 自动秘境-测试 测试失败\n",
+            "MAS_PLAN_DONE_WITH_FAILURES 1\n",
+        ],
+        status="Success!",
+        phase="daily",
+        set_state=AsyncMock(),
+    )
+
+    async def fake_launch(phase: str):
+        events.append("daily_launch")
+        worker._v2_launch_started = True
+        worker._replay.started = True
+        worker.cur_user_log = log
+        return True, True
+
+    worker._launch_v2_native_once = fake_launch
+    original_kill = worker.kill_managed_process
+
+    async def kill():
+        events.append("stop_bgi")
+        return await original_kill()
+
+    worker.kill_managed_process = kill
+
+    async def free(entry):
+        events.append("free_start")
+        # 日常的失败回放必须在自由流程启动前已请求，且只请求一次。
+        assert worker._replay.requested is True
+        assert events.count("obs_request") == 1
+        return flows.make_flow_result(
+            "free", "completed", engine="mas_execution_layer", launches=1
+        )
+
+    worker._run_free_flow_v2 = free
+
+    await worker._run_account_v2()
+
+    daily = next(
+        flow for flow in worker._flow_summary["results"] if flow["flow"] == "daily"
+    )
+    assert daily["status"] == "partial"
+    assert events.index("obs_request") < events.index("free_start")
+    assert events.count("obs_request") == 1
+    assert worker._replay.requested is True
+
+    worker.cur_user_item.iter_history_logs = lambda: [(datetime.now(timezone.utc), log)]
+    worker.cur_user_item.result = "部分失败"
+    worker.script_info.name = "托管"
+    worker.push_log_mode = "关闭"
+    worker.route_report_mode = "跟随通用"
+    worker.user_start_time = datetime.now().astimezone()
+    worker.task_info = SimpleNamespace()
+    worker._persist_user_run_result = AsyncMock()
+    worker._restore_one_dragon_config = lambda: None
+    worker._push_dispatch_log = AsyncMock()
+    save = AsyncMock()
+    push = AsyncMock(return_value=SimpleNamespace(attempted=1))
+    monkeypatch.setattr(proxy_module, "save_history", save)
+    monkeypatch.setattr(proxy_module.Notify, "push_statistics_report", push)
+
+    await worker._finish_account_v2()
+
+    records = save.await_args.args[0]
+    assert len(records) == 1
+    assert records[0].status == "error"
+    assert [item.role for item in records[0].attachments] == ["failure_replay"]
+    assert events.count("obs_request") == 1
+
+
+@pytest.mark.parametrize("mode", ["failed", "warning"])
+async def test_finish_account_v2_partial_failure_archives_error_and_replay(
+    tmp_path, monkeypatch, mode
+):
+    from auto_mas_core.host.models_schema import HistoryAttachmentInput
+
+    from bettergi_adapter import AutoProxy as proxy_module
+    from bettergi_adapter.tools.run_report import canonicalize_steps
+
+    cfg = _flow_config()
+    worker, _root, _owner = _worker(tmp_path, cfg)
+    raw_step = {
+        "task": "自动秘境-测试",
+        "ok": mode == "warning",
+        "index": 1,
+        "total": 1,
+        "start": "12:00:00.000",
+        "end": "12:01:00.000",
+        "log_line": 0,
+    }
+    if mode == "failed":
+        raw_step.update({"outcome": "failed", "issue_text": "测试失败"})
+    else:
+        raw_step["warning_text"] = "汇总通知：大地图原粹树脂识别失败"
+    steps = canonicalize_steps("daily", "daily:1", [raw_step])
+    log = SimpleNamespace(
+        content=["本段文本不再用于解析"],
+        status="Success!",
+        phase="daily",
+        set_state=AsyncMock(),
+    )
+    worker._v2_attempt_evidence = {
+        "daily": [
+            {
+                "attempt_id": "daily:1",
+                "log_ref": "daily:1:log",
+                "steps": steps,
+                "routes": [],
+                "drop_events": [],
+                "drop_diagnostics": {},
+                "_log_obj": log,
+            }
+        ]
+    }
+    warning_texts = step_warning_messages(steps)
+    worker._flow_summary = {
+        "status": "partial" if mode == "failed" else "completed",
+        "results": [
+            flows.make_flow_result("activity", "skipped", reasons=["flow_disabled"]),
+            flows.make_flow_result(
+                "daily",
+                "partial" if mode == "failed" else "completed",
+                attempt_id="daily:1",
+                engine="native_daily_container",
+                launches=1,
+                steps=steps,
+                warnings=warning_texts,
+            ),
+            flows.make_flow_result("free", "skipped", reasons=["flow_disabled"]),
+        ],
+    }
+    worker.cur_user_item = SimpleNamespace(
+        name="测试账号",
+        result="代理流程部分完成",
+        iter_history_logs=lambda: [(datetime.now(timezone.utc), log)],
+    )
+    worker.script_info = SimpleNamespace(name="托管")
+    worker.drop_statistics_enabled = False
+    worker.push_log_mode = "关闭"
+    worker.route_report_mode = "跟随通用"
+    attachment = HistoryAttachmentInput(
+        path=tmp_path / "replay.mkv",
+        kind="video",
+        role="failure_replay",
+        display_name="失败回放",
+        archive_mode="copy",
+    )
+    worker._replay = FailureReplay(attachment=attachment)
+    worker.user_start_time = datetime.now().astimezone()
+    worker.cancelled = False
+    worker.run_complete = True
+    worker.execution_failure_summary = "日常流程：部分完成" if mode == "failed" else ""
+    worker.partial_failed_steps = 1 if mode == "failed" else 0
+    worker.warning_steps = 1 if mode == "warning" else 0
+    worker.task_info = SimpleNamespace()
+    worker.cur_user_config = SimpleNamespace()
+    worker._persist_user_run_result = AsyncMock()
+    worker._restore_one_dragon_config = lambda: None
+    worker._push_dispatch_log = AsyncMock()
+    save = AsyncMock()
+    push = AsyncMock(return_value=SimpleNamespace(attempted=1))
+    monkeypatch.setattr(proxy_module, "save_history", save)
+    monkeypatch.setattr(proxy_module.Notify, "push_statistics_report", push)
+
+    await worker._finish_account_v2()
+
+    record = save.await_args.args[0][0]
+    assert record.status == "error"
+    assert (
+        "1 个步骤失败" in record.message
+        if mode == "failed"
+        else "1 项需关注" in record.message
+    )
+    assert [item.role for item in record.attachments] == ["failure_replay"]
+    snapshot = record.data["bettergi_run_report_v1"].value
+    assert snapshot["status"] == ("partial" if mode == "failed" else "completed")
 
 
 async def test_free_v2_captures_route_identity_from_snapshot_before_cleanup(tmp_path):

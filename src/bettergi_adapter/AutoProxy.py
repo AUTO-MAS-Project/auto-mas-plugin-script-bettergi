@@ -2178,9 +2178,23 @@ class AutoProxyTask(AutoProxyWorker):
                         logger.warning("三流程日常容器首领领奖落账异常", exc_info=True)
             # 成功分支同样先确认进程退出（BGI 结束日志早于进程结束/延迟保存）；
             # 普通任务失败只要停止+恢复确认成功，就仍允许自由流程继续。
+            # 日常已解析出失败/需关注步骤时，即使 BGI 以 Success! 收尾、后面还要继续
+            # 自由流程，也必须立刻在停止本次 BGI 前请求失败回放：否则等账号收尾再
+            # 请求时，OBS 缓冲里可能只剩后续成功的自由流程画面。
+            daily_abnormal = any(
+                not step.get("ok", True)
+                or bool(str(step.get("warning_text") or "").strip())
+                for step in canonical_steps
+            )
+            if not daily_abnormal and daily_log is not None:
+                daily_abnormal = bool(
+                    _MAS_PLAN_DONE_WITH_FAILURES_RE.search("".join(daily_log.content))
+                )
+            if not daily_abnormal:
+                daily_abnormal = bool(warnings)
             try:
                 stop_confirmed = await self._confirm_v2_bgi_stopped(
-                    replay=not success and not cancelled
+                    replay=(not success or daily_abnormal) and not cancelled
                 )
             except asyncio.CancelledError:
                 cancelled = True
@@ -3626,14 +3640,99 @@ class AutoProxyTask(AutoProxyWorker):
         finally:
             await self.run_user_scripts_after()
 
+    def _v1_abnormal_steps_preview(self) -> bool:
+        """旧版在收尾解析步骤前，先判断成功轮里是否已有失败或需关注的步骤。
+
+        ``_replay_before_stop`` 必须在结束 BetterGI 进程之前发起回放；而旧版
+        的步骤异常要到 ``finish_account`` 后半段解析日志后才计数。这里只做与后续
+        同一口径的只读预判（失败与 ``warning_text`` 都算异常），不提前改写正式
+        计数或历史。
+        """
+
+        try:
+            task_names = self._native_one_dragon_task_names()
+            runs = [item for _, item in self.cur_user_item.iter_history_logs()]
+
+            def abnormal(steps: list[dict] | None) -> bool:
+                return any(
+                    not step.get("ok", True)
+                    or bool(str(step.get("warning_text") or "").strip())
+                    for step in steps or ()
+                )
+
+            # 执行层相：与收尾 __phase_steps 一致，单批取成功轮，多批合并全部批次。
+            exec_runs = [
+                item for item in runs if getattr(item, "phase", "") == "执行层"
+            ]
+            if len(exec_runs) <= 1:
+                exec_steps: list[dict] | None = None
+                for item in reversed(exec_runs):
+                    parsed = parse_execution_layer_report(
+                        "".join(getattr(item, "content", []) or [])
+                    )
+                    if getattr(item, "status", "") == "Success!":
+                        exec_steps = parsed
+                        break
+                    if parsed and exec_steps is None:
+                        exec_steps = parsed
+            else:
+                exec_steps = []
+                for item in exec_runs:
+                    exec_steps.extend(
+                        parse_execution_layer_report(
+                            "".join(getattr(item, "content", []) or [])
+                        )
+                        or []
+                    )
+            if abnormal(exec_steps):
+                return True
+
+            # 原生相：取最后一个成功轮；成功轮无步骤也不沿用旧失败轮。
+            for item in reversed(runs):
+                if getattr(item, "phase", "") != "一条龙":
+                    continue
+                if getattr(item, "status", "") != "Success!":
+                    continue
+                content = "".join(getattr(item, "content", []) or [])
+                steps = _merge_one_dragon_reports(
+                    parse_one_dragon_report(content, task_names),
+                    parse_execution_layer_report(content),
+                )
+                return abnormal(steps)
+        except Exception as error:  # noqa: BLE001 - 预判失败不能让正常收尾中断
+            logger.debug(f"失败回放预判旧版步骤异常: {type(error).__name__}")
+        return False
+
+    def _replay_should_capture(self, *, final: bool = True) -> bool:
+        """本次账号运行是否值得保存失败回放（含部分失败与需关注异常）。"""
+
+        if (
+            not final
+            or not self._replay.started
+            or self.cancelled
+            or not self.script_config.run.failure_replay_enabled
+        ):
+            return False
+        if not self.run_complete:
+            return True
+        # BGI 常把单个任务失败吞掉后继续收尾并打印 Success!；插件已按步骤/
+        # 流程判成“部分失败”或带“需关注”警告，通知也会这么展示，回放必须与
+        # 这一结论一致（不能只看 run_complete）。
+        if str(getattr(self, "execution_failure_summary", "") or "").strip():
+            return True
+        if int(getattr(self, "partial_failed_steps", 0) or 0) > 0:
+            return True
+        if int(getattr(self, "warning_steps", 0) or 0) > 0:
+            return True
+        report = getattr(self, "_v2_run_report", None)
+        if isinstance(report, dict) and int(report.get("warnings_count") or 0) > 0:
+            return True
+        if not getattr(self, "_flow_v2", False):
+            return self._v1_abnormal_steps_preview()
+        return False
+
     def _replay_before_stop(self, *, final: bool = True):
-        return self._replay.before_stop(
-            failed=final
-            and self._replay.started
-            and not self.run_complete
-            and not self.cancelled
-            and self.script_config.run.failure_replay_enabled
-        )
+        return self._replay.before_stop(failed=self._replay_should_capture(final=final))
 
     async def finish_account(self):
         collector = getattr(self, "_error_screenshots", None)
@@ -3711,8 +3810,11 @@ class AutoProxyTask(AutoProxyWorker):
                 if not was_cancelled:
                     await log_item.set_state(status="未捕获到日志")
 
-            # 警告只影响展示文案，历史状态与重试选轮仍使用原始运行结果。
+            # 警告只影响展示文案，历史状态与重试选轮仍使用原始运行结果；
+            # 但已确认的失败步骤属于部分失败，历史按失败归档并承接失败回放。
             history_status = log_item.status
+            failed = 0
+            warnings = 0
             if log_item.status == "Success!":
                 content = "".join(log_item.content)
                 steps = _merge_one_dragon_reports(
@@ -3742,7 +3844,9 @@ class AutoProxyTask(AutoProxyWorker):
                     username=self.cur_user_item.name,
                     script_name=self.script_info.name,
                     status=(
-                        "success"
+                        "error"
+                        if failed or warnings
+                        else "success"
                         if log_item.status == "Success!"
                         else "cancelled"
                         if was_cancelled
@@ -4028,6 +4132,18 @@ class AutoProxyTask(AutoProxyWorker):
                 matched is not None
                 and flow_report.get("status") in {"completed", "partial"}
             )
+            attempt_failed = bool(
+                matched is not None
+                and (
+                    flow_report.get("status") in {"failed", "partial", "blocked"}
+                    or any(
+                        not step.get("ok", True)
+                        or bool(str(step.get("warning_text") or "").strip())
+                        for step in attempt.get("steps") or ()
+                    )
+                    or bool(flow_report.get("warnings"))
+                )
+            )
             attempt_cancelled = bool(
                 matched is not None and flow_report.get("status") == "cancelled"
             )
@@ -4039,6 +4155,8 @@ class AutoProxyTask(AutoProxyWorker):
                     status=(
                         "cancelled"
                         if was_cancelled or attempt_cancelled
+                        else "error"
+                        if attempt_failed
                         else "success"
                         if log_item.status == "Success!" or attempt_finished
                         else "error"
