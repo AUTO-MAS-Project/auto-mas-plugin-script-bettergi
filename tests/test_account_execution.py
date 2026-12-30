@@ -180,7 +180,7 @@ async def test_bound_client_starts_without_login(method, monkeypatch):
     worker._ensure_user_game_running.assert_awaited_once_with("bound-game.exe")
 
 
-@pytest.mark.parametrize("scenario", ["fatal", "unchanged", "growing"])
+@pytest.mark.parametrize("scenario", ["fatal", "unchanged", "growing", "partial"])
 async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, scenario):
     mod = importlib.import_module("bettergi_adapter.AutoProxy")
     tick = 0
@@ -205,6 +205,7 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
         "asyncio",
         SimpleNamespace(
             Event=asyncio.Event,
+            CancelledError=asyncio.CancelledError,
             TimeoutError=asyncio.TimeoutError,
             sleep=AsyncMock(),
             wait_for=wait_for,
@@ -220,6 +221,10 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
             callback = self.callback
             if scenario == "fatal":
                 lines.extend(["MAS_PLAN_FAIL: test\n", '配置组 "group" 执行结束'])
+            elif scenario == "partial":
+                lines.extend(
+                    ["MAS_PLAN_DONE_WITH_FAILURES 2\n", '配置组 "group" 执行结束']
+                )
             await callback(lines, log_time)
 
         async def stop(self):
@@ -227,7 +232,14 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
 
     monkeypatch.setattr(mod, "LogMonitor", Monitor)
     monkeypatch.setattr(mod, "point", lambda *args: None)
-    log = SimpleNamespace(set_state=AsyncMock(), content=[])
+    events: list[str] = []
+
+    async def capture():
+        events.append("capture")
+        return None
+
+    monkeypatch.setattr("bettergi_adapter.history._failure_replay", capture)
+    log = SimpleNamespace(set_state=AsyncMock(), content=lines)
     worker = object.__new__(AutoProxyTask)
     worker._replay = mod.FailureReplay()
     worker.exec_group_names = ["group"]
@@ -236,13 +248,18 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
     )
     worker.script_exe_path = "BetterGI.exe"
     worker.script_target_process_info = None
-    worker.script_config = SimpleNamespace(run=SimpleNamespace(use_admin=False))
+    worker.script_config = SimpleNamespace(
+        run=SimpleNamespace(use_admin=False, failure_replay_enabled=True)
+    )
     worker.log_time_range = worker.log_time_format = None
-    worker.kill_managed_process = AsyncMock(return_value=True)
+    worker.kill_managed_process = AsyncMock(
+        side_effect=lambda: events.append("stop") or True
+    )
     worker.bettergi_process_manager = SimpleNamespace(open_process=AsyncMock())
     worker._push_dispatch_log = AsyncMock()
     worker._bgi_alive = AsyncMock(return_value=True)
-    assert await worker._run_execution_layer() is (scenario == "growing")
+    worker.cancelled = worker.run_complete = False
+    assert await worker._run_execution_layer() is (scenario in ("growing", "partial"))
     status = log.set_state.await_args.kwargs["status"]
     if scenario == "unchanged":
         assert tick == 300
@@ -250,8 +267,62 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
     elif scenario == "growing":
         assert tick == 360
         assert status == "Success!"
+    elif scenario == "partial":
+        assert status.startswith("部分失败：2")
     else:
         assert "致命" in status
+    if scenario == "growing":
+        # 首次 stop 是启动前清理旧实例；正常完成只需收尾再停一次。
+        assert events == ["stop", "stop"]
+    else:
+        # 失败、超时与部分失败都必须在首次停进程前绑定本轮执行层日志请求回放。
+        assert events == ["stop", "capture", "stop"]
+
+
+async def test_cancelled_execution_stops_without_requesting_replay(monkeypatch):
+    mod = importlib.import_module("bettergi_adapter.AutoProxy")
+    capture = AsyncMock()
+    monkeypatch.setattr("bettergi_adapter.history._failure_replay", capture)
+
+    class CancelledMonitor:
+        def __init__(self, _time_range, _time_format, _callback):
+            pass
+
+        async def start_monitor_file(self, _path, _start):
+            raise asyncio.CancelledError
+
+        async def stop(self):
+            pass
+
+    monkeypatch.setattr(mod, "LogMonitor", CancelledMonitor)
+    monkeypatch.setattr(mod, "point", lambda *args: None)
+    log = SimpleNamespace(set_state=AsyncMock(), content=[], phase="执行层")
+    worker = object.__new__(AutoProxyTask)
+    worker._replay = mod.FailureReplay()
+    worker.exec_group_names = ["group"]
+    worker.cur_user_item = SimpleNamespace(
+        name="test", add_log_record=AsyncMock(return_value=log)
+    )
+    worker.script_exe_path = "BetterGI.exe"
+    worker.script_target_process_info = None
+    worker.script_config = SimpleNamespace(
+        run=SimpleNamespace(use_admin=False, failure_replay_enabled=True)
+    )
+    worker.log_time_range = worker.log_time_format = None
+    worker.kill_managed_process = AsyncMock(return_value=True)
+    worker.bettergi_process_manager = SimpleNamespace(open_process=AsyncMock())
+    worker._push_dispatch_log = AsyncMock()
+    worker.cancelled = worker.run_complete = False
+
+    with pytest.raises(asyncio.CancelledError):
+        await worker._run_execution_layer()
+
+    capture.assert_not_awaited()
+    # 一次启动前确认旧进程，一次取消后的收尾停机；取消不新增回放请求。
+    assert worker.kill_managed_process.await_count == 2
+    assert worker._replay.requested is False
+    assert worker._replay.source is None
+    assert worker._replay.active_source is None
 
 
 @pytest.mark.parametrize("submit_plan", [False, True])
