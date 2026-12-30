@@ -160,6 +160,11 @@ def test_replay_gate_includes_partial_failures_but_never_cancelled_or_disabled()
     )
     assert _worker(run_complete=False)._replay_should_capture() is True
     assert _worker()._replay_should_capture() is False
+    # 执行层停进程前的显式判定优先于收尾汇总，正常完成不能因账号尚未收尾而误录。
+    assert _worker(run_complete=True)._replay_should_capture(abnormal=True) is True
+    assert (
+        _worker(partial_failed_steps=2)._replay_should_capture(abnormal=False) is False
+    )
     assert (
         _worker(partial_failed_steps=2, cancelled=True)._replay_should_capture()
         is False

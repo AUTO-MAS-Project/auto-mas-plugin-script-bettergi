@@ -53,6 +53,7 @@ class FailureReplay:
     requested: bool = False
     attachment: HistoryAttachmentInput | None = None
     source: LogRecord | None = None
+    active_source: LogRecord | None = None
 
     @asynccontextmanager
     async def before_stop(
