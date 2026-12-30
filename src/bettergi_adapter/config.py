@@ -66,6 +66,7 @@ from pydantic import Field, model_validator
 from .constants import (
     _BGI_LEGACY_SERVERS_TO_RESOURCE,
     _migrate_bgi_account_switch_default,
+    _migrate_bgi_controller,
 )
 
 
@@ -734,12 +735,12 @@ class BetterGIConfig(ScriptEntry):
         )
 
         controller: Annotated[
-            Literal["电脑端-前台", "电脑端-云原神", "电脑端-桌面分身"],
+            Literal["电脑端-前台"],
             ui(visibility=UiVisibility.DISABLE),
             legacy(group="Game", name="Controller"),
         ] = Field(
             default_factory=lambda: "电脑端-前台",
-            description="控制器（游戏控制方式：电脑端-前台 / 电脑端-云原神 / 电脑端-桌面分身） ⚠️ 预留字段：当前运行时不读取（BetterGI 自行管理游戏控制），云原神 / 桌面分身 尚未开发。为将来支持而保留占位并持久化，恒为默认「电脑端-前台」，勿被判定死代码误删。",
+            description="控制器（游戏控制方式）：唯一支持「电脑端-前台」。⚠️ 预留字段：当前运行时不读取（BetterGI 自行管理游戏控制），仅为兼容旧配置而持久化，恒为「电脑端-前台」，勿被判定死代码误删。",
         )
 
         if_auto_update: Annotated[bool, legacy(group="Game", name="IfAutoUpdate")] = (
@@ -832,6 +833,7 @@ class BetterGIConfig(ScriptEntry):
     def normalize_payload(cls, data):
         """迁移原账号集合名称，保留 UID、顺序及字段。"""
         data, _ = _migrate_bgi_account_switch_default(data)
+        data = _migrate_bgi_controller(data)
         if "UserData" in data:
             data["users"] = data.pop("UserData")
         if "UserData" in data.get("SubConfigsInfo", {}):
