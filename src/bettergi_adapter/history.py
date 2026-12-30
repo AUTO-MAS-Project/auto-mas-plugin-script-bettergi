@@ -72,9 +72,16 @@ class FailureReplay:
             self.attachment = capture.result()
 
     def attach(self, records: list[HistoryWrite]) -> None:
-        if self.attachment is not None and records and records[-1].status == "error":
-            records[-1].attachments.append(self.attachment)
-            self.attachment = None
+        if self.attachment is None:
+            return
+        # 一次账号运行可能留下多条日志记录（执行层/一条龙/多流程）。部分失败时
+        # 失败记录后面还可能有成功的后续流程记录，回放应挂到最后一条失败记录，
+        # 不能因为最后一条是成功记录就把视频丢掉。
+        for record in reversed(records):
+            if record.status == "error":
+                record.attachments.append(self.attachment)
+                self.attachment = None
+                return
 
 
 async def save_history(records: list[HistoryWrite]) -> None:
