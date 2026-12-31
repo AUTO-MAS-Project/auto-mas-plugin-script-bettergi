@@ -21,8 +21,50 @@ test('四个流程提示已移除且实际顺序位于日常流程正文首行',
   }
   const dailyStart = flows.indexOf('id="bgi-flow-daily"')
   const preview = flows.indexOf('class="bgi-daily-preview"')
-  const firstSection = flows.indexOf('<!-- 2.1 体力作战', dailyStart)
+  const firstSection = flows.indexOf('<!-- 3.1 体力作战', dailyStart)
   assert.ok(dailyStart >= 0 && preview > dailyStart && preview < firstSection)
+})
+
+test('四流程按固定顺序渲染，两段自由流程复用同一个卡片组件且各自传独立配置键', () => {
+  const flows = source('FlowSettings.vue')
+  const before = flows.indexOf('<!-- ② 自由流程（日常前）')
+  const daily = flows.indexOf('<!-- ③ 日常流程 -->')
+  const after = flows.indexOf('<!-- ④ 自由流程（日常后）')
+  const activity = flows.indexOf('<!-- ① 活动流程 -->')
+  assert.ok(activity >= 0 && activity < before && before < daily && daily < after)
+  assert.match(flows.slice(before, daily), /<FreeFlowCard[\s\S]*?flow-key="freeBefore"[\s\S]*?:index="2"/)
+  assert.match(flows.slice(daily, after), /<span class="bgi-flow-index">3<\/span>/)
+  assert.match(flows.slice(after), /<FreeFlowCard[\s\S]*?flow-key="free"[\s\S]*?:index="4"/)
+  // 原自由流程卡片已抽出复用；组件内左右分栏仍是左侧队列 + 右侧 ProjectEditor。
+  const card = source('FreeFlowCard.vue')
+  assert.match(card, /<FlowQueuePane[\s\S]*?mode="free"[\s\S]*?:flow-key="flowKey"/)
+  assert.match(card, /<GroupProjects[\s\S]*?:row="selectedFreeRow"/)
+  assert.match(card, /draft\[props\.flowKey\]\.enabled = value/)
+  // 适配器按流程键读写 freeBefore / free 各自的 items，不再写死旧 free。
+  const adapter = source('useFlowLegacyQueue.ts')
+  assert.match(adapter, /options\.freeKey \?\? 'free'/)
+  assert.match(adapter, /draft\[freeKey\]\.items/)
+  assert.ok(!adapter.includes('draft.free.items'))
+  assert.ok(!adapter.includes('flows.value?.free.items'))
+  // 队列面板把流程键传给适配器，并用各自流程名生成移除确认文案。
+  const pane = source('FlowQueuePane.vue')
+  assert.match(pane, /freeKey: props\.flowKey \?\? 'free'/)
+  assert.match(pane, /bettergiFlowFreeBefore/)
+})
+
+test('六语种都有日常前/日常后自由流程名称，旧自由流程改名为日常后', () => {
+  for (const locale of FLOW_LOCALES) {
+    const table = flowLocale(locale)
+    const before = table[`${flowEditorPrefix}bettergiFlowFreeBefore`]
+    const after = table[`${flowEditorPrefix}bettergiFlowFree`]
+    assert.ok(before && after, locale)
+    assert.notEqual(before, after, locale)
+    assert.ok(table[`${flowEditorPrefix}bettergiFlowFreeBeforeEnabled`], locale)
+    assert.ok(table[`${flowEditorPrefix}bettergiFlowFreeEnabled`], locale)
+  }
+  const zh = flowLocale('zh-CN')
+  assert.equal(zh[`${flowEditorPrefix}bettergiFlowFreeBefore`], '自由流程（日常前）')
+  assert.equal(zh[`${flowEditorPrefix}bettergiFlowFree`], '自由流程（日常后）')
 })
 
 test('队伍放大不移动 Vue 节点，保持同一表格实例', () => {

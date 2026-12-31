@@ -1825,7 +1825,7 @@ class AutoProxyTask(AutoProxyWorker):
         self._v2_cancel_lines = list(summary.get("lines") or [])
 
     async def _run_account_v2(self) -> None:
-        """三流程 v2 账号运行：活动 → 日常 → 自由，由 flow_runtime 状态机驱动。"""
+        """v2 账号运行：活动 → 自由（日常前）→ 日常 → 自由（日常后），由状态机驱动。"""
 
         if self.flow_config is None:
             raise RuntimeError("三流程配置尚未准备")
@@ -1840,6 +1840,7 @@ class AutoProxyTask(AutoProxyWorker):
                 self.flow_config,
                 ledger=ledger,
                 runners={
+                    "free_before": self._run_free_before_flow_v2,
                     "daily": self._run_daily_flow_v2,
                     "free": self._run_free_flow_v2,
                 },
@@ -2258,11 +2259,24 @@ class AutoProxyTask(AutoProxyWorker):
             resource_possible=bool(launches),
         )
 
-    async def _run_free_flow_v2(self, entry: dict[str, Any]) -> dict[str, Any]:
-        """自由流程：只排日常之后，独立一次 ``--startGroups``，仅非内置自定义段。"""
+    async def _run_free_before_flow_v2(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """自由流程（日常前）：与日常后的自由流程共用同一条执行链，只是位置更靠前。"""
 
+        return await self._run_free_impl(entry, flow=flow_model.FLOW_FREE_BEFORE)
+
+    async def _run_free_flow_v2(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """自由流程（日常后）：独立一次 ``--startGroups``，仅非内置自定义段。"""
+
+        return await self._run_free_impl(entry, flow=flow_model.FLOW_FREE)
+
+    async def _run_free_impl(
+        self, entry: dict[str, Any], *, flow: str
+    ) -> dict[str, Any]:
+        """两段自由流程共用的执行链：按 ``flow`` 取各自队列、尝试与报告归属。"""
+
+        label = flow_model.FLOW_LABELS.get(flow, flow)
         engine = "mas_execution_layer"
-        attempt_id = self._begin_v2_attempt("free")
+        attempt_id = self._begin_v2_attempt(flow)
         # 在首个 await 前清掉可能由上一账号/上一轮留下的快照引用；否则在启动
         # 状态写入处被取消时，外层收口会误读上一轮日志为本次证据。
         self._last_execution_report = None
@@ -2272,20 +2286,20 @@ class AutoProxyTask(AutoProxyWorker):
             previous_stopped = bool(await self.kill_managed_process())
         except Exception as exc:  # noqa: BLE001 - 停止未确认必须阻断后续物化
             logger.opt(exception=True).warning(
-                f"自由流程启动前确认旧 BetterGI 退出异常: {exc}"
+                f"{label}启动前确认旧 BetterGI 退出异常: {exc}"
             )
             previous_stopped = False
         if not previous_stopped:
             return flow_model.make_flow_result(
-                "free",
+                flow,
                 "blocked",
                 attempt_id=attempt_id,
                 engine=engine,
                 reasons=["bgi_stop_unconfirmed"],
-                warnings=["旧 BetterGI 进程未确认退出，未物化自由流程"],
+                warnings=[f"旧 BetterGI 进程未确认退出，未物化{label}"],
             )
         try:
-            queue = flow_runner.free_queue(self.flow_config or {})
+            queue = flow_runner.free_queue(self.flow_config or {}, flow=flow)
             segments = one_dragon_bridge.build_execution_segments(
                 root_path=self.script_root_path,
                 script_id=self.script_info.script_id,
@@ -2299,7 +2313,7 @@ class AutoProxyTask(AutoProxyWorker):
             )
             if not segments:
                 return flow_model.make_flow_result(
-                    "free",
+                    flow,
                     "skipped",
                     attempt_id=attempt_id,
                     engine=engine,
@@ -2313,9 +2327,9 @@ class AutoProxyTask(AutoProxyWorker):
                 run.created_groups, root=self.script_root_path
             ).freeze()
         except Exception as exc:
-            logger.opt(exception=True).warning(f"三流程自由流程物化失败: {exc}")
+            logger.opt(exception=True).warning(f"{label}物化失败: {exc}")
             return flow_model.make_flow_result(
-                "free",
+                flow,
                 "failed",
                 attempt_id=attempt_id,
                 engine=engine,
@@ -2342,15 +2356,13 @@ class AutoProxyTask(AutoProxyWorker):
                 cancelled = True
             except Exception as exc:
                 error_text = f"{type(exc).__name__}: {exc}"
-                logger.opt(exception=True).warning(
-                    f"三流程自由流程执行异常: {error_text}"
-                )
+                logger.opt(exception=True).warning(f"{label}执行异常: {error_text}")
             # 正常返回、执行异常与中途取消共用这一次收口：取消前已写入日志的
             # 奖励和已完成步骤必须先进入证据，随后才恢复回执并继续传播取消。
             stored = getattr(self, "_last_execution_report", None) or {}
             if stored.get("steps") is not None and stored.get("log") is not None:
                 canonical_steps, _ = self._capture_v2_attempt(
-                    "free",
+                    flow,
                     attempt_id,
                     stored["log"],
                     list(stored.get("steps") or []),
@@ -2367,7 +2379,7 @@ class AutoProxyTask(AutoProxyWorker):
                     stop_confirmed = False
                 except Exception as exc:  # noqa: BLE001
                     logger.opt(exception=True).warning(
-                        f"自由流程确认 BetterGI 退出异常: {exc}"
+                        f"{label}确认 BetterGI 退出异常: {exc}"
                     )
                     stop_confirmed = False
             try:
@@ -2405,7 +2417,7 @@ class AutoProxyTask(AutoProxyWorker):
             warnings.append(error_text)
         warnings.extend(step_warning_messages(canonical_steps))
         return flow_model.make_flow_result(
-            "free",
+            flow,
             status,
             attempt_id=attempt_id,
             engine=engine,

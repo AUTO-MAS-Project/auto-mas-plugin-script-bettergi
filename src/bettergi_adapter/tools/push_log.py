@@ -89,8 +89,9 @@ def steps_to_push_log(steps: list[dict]) -> list[tuple[str, str, float]]:
         task = str(step.get("task") or "未知任务")
         flow_prefix = {
             "activity": "活动",
+            "free_before": "自由（日常前）",
             "daily": "日常",
-            "free": "自由",
+            "free": "自由（日常后）",
         }.get(str(step.get("flow_id") or ""))
         if flow_prefix:
             task = f"【{flow_prefix}】{task}"

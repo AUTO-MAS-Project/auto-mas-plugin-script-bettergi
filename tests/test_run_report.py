@@ -482,6 +482,9 @@ def test_drop_events_keep_line_evidence_and_derive_all_views_once():
     compact = drops.format_drop_report(summary, compact=True)
     assert "来源：日常流程：摩拉 x2000，大英雄的经验 x10" in compact
     assert "按步骤" not in compact
+    # 新增的日常前自由流程与改名后的日常后有各自的掉落来源文案。
+    assert drops.FLOW_DROP_LABELS["free_before"] == "自由流程（日常前）"
+    assert drops.FLOW_DROP_LABELS["free"] == "自由流程（日常后）"
 
 
 def test_drops_distinguish_incomplete_unknown_and_unattributed():
@@ -577,7 +580,28 @@ def test_route_catalog_snapshot_survives_v2_group_cleanup(tmp_path):
     assert attempts[0]["outcome"] == "failed"
     assert attempts[0]["flow_id"] == "free"
     detail = "\n".join(routes.route_report_lines(attempts, "详细", include_flow=True))
-    assert "【自由】月落银" in detail
+    assert "【自由（日常后）】月落银" in detail
+    # 新增的日常前自由流程有独立的大地图路线来源标签，不与日常后混淆。
+    before_steps = canonicalize_steps(
+        "free_before",
+        "free_before:1",
+        [
+            {
+                "index": 1,
+                "total": 1,
+                "task": "月落银.json",
+                "project_kind": "pathing",
+                "ok": True,
+                "start": "11:00:00.000",
+                "end": "11:00:10.000",
+            }
+        ],
+    )
+    before_attempts = routes.enrich_route_steps(before_steps, catalog=catalog)
+    before_detail = "\n".join(
+        routes.route_report_lines(before_attempts, "详细", include_flow=True)
+    )
+    assert "【自由（日常前）】月落银" in before_detail
     # 只过滤展示，不改写 canonical 步骤的失败结果。
     visible, lines = routes.select_route_reporting(steps, "无")
     assert visible is None and lines == []
@@ -616,11 +640,24 @@ def test_run_report_is_shared_by_text_summary_html_and_account_title():
         "free:1",
         [{"index": 1, "total": 1, "task": "我的脚本", "ok": True}],
     )
+    free_before_steps = canonicalize_steps(
+        "free_before",
+        "free_before:1",
+        [{"index": 1, "total": 1, "task": "上岗前脚本", "ok": True}],
+    )
     results = [
         flows.make_flow_result(
             "activity",
             "skipped",
             reasons=["activity_executor_unavailable"],
+        ),
+        flows.make_flow_result(
+            "free_before",
+            "completed",
+            attempt_id="free_before:1",
+            engine="mas_execution_layer",
+            launches=1,
+            steps=free_before_steps,
         ),
         flows.make_flow_result(
             "daily",
@@ -646,6 +683,13 @@ def test_run_report_is_shared_by_text_summary_html_and_account_title():
         steps=daily_steps,
     )
     evidence = {
+        "free_before": [
+            {
+                "attempt_id": "free_before:1",
+                "log_ref": "free_before:1:log",
+                "steps": free_before_steps,
+            }
+        ],
         "daily": [
             {
                 "attempt_id": "daily:1",
@@ -666,7 +710,18 @@ def test_run_report_is_shared_by_text_summary_html_and_account_title():
         drop_statistics_enabled=True,
     )
     assert report["status"] == "completed"
-    assert [f["flow_id"] for f in report["flows"]] == ["activity", "daily", "free"]
+    assert [f["flow_id"] for f in report["flows"]] == [
+        "activity",
+        "free_before",
+        "daily",
+        "free",
+    ]
+    assert [f["label"] for f in report["flows"]] == [
+        "活动流程",
+        "自由流程（日常前）",
+        "日常流程",
+        "自由流程（日常后）",
+    ]
     assert report["warning_steps_count"] == 1
     assert report["drop_summary"]["quality"] == "partial"
     account_text, symbol, count = render_account_result(report)
@@ -678,22 +733,44 @@ def test_run_report_is_shared_by_text_summary_html_and_account_title():
         "end_time": report["ended_at"],
         "user_result": account_text,
         "warning_count": count,
-        "one_dragon_steps": daily_steps + free_steps,
+        "one_dragon_steps": free_before_steps + daily_steps + free_steps,
         "drop_statistics": report["drop_summary"]["total"],
         "route_report_text": "【大地图路线】\n月落银：1/1",
         "run_report": report,
     }
     payload = build_statistics_payload(title="测试", message=message)
     assert "活动流程：跳过" in payload.summary.text
+    assert "自由流程（日常前）：完成（BGI 启动 1 次）" in payload.summary.text
+    assert "自由流程（日常后）：完成（BGI 启动 1 次）" in payload.summary.text
+    assert (
+        payload.summary.text.index("自由流程（日常前）")
+        < payload.summary.text.index("日常流程：完成")
+        < payload.summary.text.index("自由流程（日常后）")
+    )
     assert "跳过本轮奖励识别" in payload.summary.text
     assert "摩拉: 100" in payload.summary.text
     assert "不是全部收益" in payload.summary.text
     assert "【大地图路线】" in payload.summary.text
-    assert "【日常流程】" in payload.text and "【自由流程】" in payload.text
+    assert (
+        "【日常流程】" in payload.text
+        and "【自由流程（日常前）】" in payload.text
+        and "【自由流程（日常后）】" in payload.text
+    )
+    assert (
+        payload.text.index("【自由流程（日常前）】")
+        < payload.text.index("【日常流程】")
+        < payload.text.index("【自由流程（日常后）】")
+    )
+    assert "上岗前脚本" in payload.text
+    assert (
+        steps_to_push_log(free_before_steps)[0][1]
+        == "✅ 成功: 【自由（日常前）】上岗前脚本"
+    )
     assert "⚠ 1/2 自动秘境" in payload.text
     assert payload.text.count("月落银：1/1") == 1
     html = payload.html
     assert "活动流程：跳过" in html
+    assert "自由流程（日常前）" in html and "自由流程（日常后）" in html
     assert "自动秘境" in html
     assert "我的脚本" in html
     assert "月落银：1/1" in html
@@ -714,6 +791,7 @@ def test_all_skipped_is_not_presented_as_success():
     report = build_run_report(
         [
             flows.make_flow_result("activity", "skipped", reasons=["flow_disabled"]),
+            flows.make_flow_result("free_before", "skipped", reasons=["flow_disabled"]),
             flows.make_flow_result("daily", "skipped", reasons=["flow_disabled"]),
             flows.make_flow_result("free", "skipped", reasons=["flow_disabled"]),
         ]
@@ -731,6 +809,7 @@ def test_disabled_or_empty_flows_are_omitted_from_notifications():
     )
     results = [
         flows.make_flow_result("activity", "skipped", reasons=["no_active_activity"]),
+        flows.make_flow_result("free_before", "skipped", reasons=["flow_disabled"]),
         flows.make_flow_result(
             "daily",
             "completed",
@@ -744,9 +823,10 @@ def test_disabled_or_empty_flows_are_omitted_from_notifications():
     report = build_run_report(
         results, evidence={"daily": [{"attempt_id": "daily:1", "steps": daily_steps}]}
     )
-    # 完整报告/历史快照仍保留三个流程，只有通知不展示无效流程。
+    # 完整报告/历史快照仍保留全部流程，只有通知不展示无效流程。
     assert [flow["flow_id"] for flow in report["flows"]] == [
         "activity",
+        "free_before",
         "daily",
         "free",
     ]
@@ -764,6 +844,7 @@ def test_disabled_or_empty_flows_are_omitted_from_notifications():
     for text in (payload.summary.text, payload.text, payload.html):
         assert "活动流程" not in text
         assert "自由流程" not in text
+        assert "日常前" not in text and "日常后" not in text
         assert "日常流程：完成" in text
         assert "本次未执行任何流程" not in text
     # 测试标题/账号摘要也不因关闭的流程而出现“跳过/关闭”。

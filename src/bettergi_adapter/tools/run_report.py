@@ -12,9 +12,8 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from .drop_statistics import summarize_drops
 from .flow_runtime import aggregate_account_status, format_flow_result
-from .flows import FLOW_ORDER, make_flow_result
+from .flows import FLOW_LABELS, FLOW_ORDER, make_flow_result
 
-FLOW_LABELS = {"activity": "活动流程", "daily": "日常流程", "free": "自由流程"}
 REPORT_VERSION = 1
 
 

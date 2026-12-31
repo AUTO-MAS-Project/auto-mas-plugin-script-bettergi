@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   COMBAT_TYPES,
+  FLOW_KEYS,
+  FREE_FLOW_KEYS,
   dailySequence,
   dailySummary,
   isFreeEligibleName,
@@ -18,6 +20,7 @@ const base = () => ({
     resin: { enabled: true, beforeStaminaEnabled: false },
     rewards: { mail: true, serenitea: true, daily: true },
   },
+  freeBefore: { enabled: false, items: [] },
   free: { enabled: false, items: [] },
 })
 
@@ -56,4 +59,23 @@ test('日常预估固定外层/奖励顺序，合成前缀只在有可用体力�
   assert.deepEqual(dailySequence(cfg).map(x => x.kind), ['resin-after', 'reward-mail', 'reward-daily'])
   cfg.daily.enabled = false
   assert.deepEqual(dailySequence(cfg), [])
+})
+
+test('流程固定顺序为活动→自由（日常前）→日常→自由（日常后），两段自由字段独立', () => {
+  assert.deepEqual([...FLOW_KEYS], ['activity', 'freeBefore', 'daily', 'free'])
+  assert.deepEqual([...FREE_FLOW_KEYS], ['freeBefore', 'free'])
+  const cfg = base()
+  cfg.freeBefore = {
+    enabled: true,
+    items: [{ uid: 1, kind: 'scriptgroup', name: '日常前组', enabled: true }],
+  }
+  cfg.free = {
+    enabled: false,
+    items: [{ uid: 1, kind: 'js', name: '日常后脚本', enabled: true }],
+  }
+  // 两段自由流程各自持有 enabled/items；一段的开关或条目不会改到另一段。
+  assert.equal(cfg.freeBefore.enabled, true)
+  assert.equal(cfg.free.enabled, false)
+  assert.deepEqual(cfg.freeBefore.items.map(x => x.name), ['日常前组'])
+  assert.deepEqual(cfg.free.items.map(x => x.name), ['日常后脚本'])
 })

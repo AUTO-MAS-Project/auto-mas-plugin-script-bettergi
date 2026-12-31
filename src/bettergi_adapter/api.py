@@ -150,11 +150,13 @@ class BetterGISharedFieldsIn(BaseModel):
 
 
 class BetterGIFlowsIn(BaseModel):
-    """三流程配置保存请求。flows 为 version=2 的规范化结构。"""
+    """流程配置保存请求。flows 为 version=2 的规范化结构。"""
 
     scriptId: str = Field(..., description="所属托管ID")
     userId: str = Field(..., description="所属账号ID")
-    flows: Dict[str, Any] = Field(..., description="活动/日常/自由三流程配置")
+    flows: Dict[str, Any] = Field(
+        ..., description="活动/自由（日常前）/日常/自由（日常后）流程配置"
+    )
 
 
 class BetterGICopyTaskConfigIn(BaseModel):

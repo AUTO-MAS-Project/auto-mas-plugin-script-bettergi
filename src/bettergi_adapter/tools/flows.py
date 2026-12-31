@@ -1,10 +1,10 @@
-"""三流程（活动 / 日常 / 自由）的纯领域模型。
+"""流程（活动 / 自由前 / 日常 / 自由后）的纯领域模型。
 
 本模块不读写 BetterGI 文件、不启动进程，只负责：
 
 * 解析、校验、迁移 ``flows`` JSON；
 * 从运行期活动快照判断活动流程是否应该执行；
-* 生成日常流程的固定步骤顺序和自由流程的启用项。
+* 生成日常流程的固定步骤顺序和两段自由流程的启用项。
 
 运行器与界面都消费同一套纯函数，避免“界面看起来是一种顺序、执行时是另一种”。
 战斗实例的深入参数仍在既有的 ``plan.steps[].settings`` / owner 副本中，本模块
@@ -23,9 +23,32 @@ from typing import Any, Mapping
 FLOW_SCHEMA_VERSION = 2
 
 FLOW_ACTIVITY = "activity"
+FLOW_FREE_BEFORE = "free_before"
 FLOW_DAILY = "daily"
 FLOW_FREE = "free"
-FLOW_ORDER = (FLOW_ACTIVITY, FLOW_DAILY, FLOW_FREE)
+FLOW_ORDER = (FLOW_ACTIVITY, FLOW_FREE_BEFORE, FLOW_DAILY, FLOW_FREE)
+
+FLOW_LABELS = {
+    FLOW_ACTIVITY: "活动流程",
+    FLOW_FREE_BEFORE: "自由流程（日常前）",
+    FLOW_DAILY: "日常流程",
+    FLOW_FREE: "自由流程（日常后）",
+}
+"""流程的界面/报告标签；旧 ``free`` 流程在日常之后，改名为自由流程（日常后）。"""
+
+FREE_FLOW_CONFIG_KEYS = {
+    FLOW_FREE_BEFORE: "freeBefore",
+    FLOW_FREE: "free",
+}
+"""自由流程 ID → flows JSON 字段名。日常后沿用旧 ``free`` 字段以兼容存量配置。"""
+
+
+def free_config_key(flow: str) -> str:
+    try:
+        return FREE_FLOW_CONFIG_KEYS[flow]
+    except KeyError:
+        raise ValueError(f"不是自由流程：{flow}") from None
+
 
 COMBAT_TYPES = ("自动秘境", "自动地脉花", "自动幽境危战", "自动首领讨伐")
 """体力作战允许的四种默认战斗配置组类型（与 BetterGI 内置名一致）。"""
@@ -177,11 +200,12 @@ def new_activity_tasks() -> dict[str, dict[str, Any]]:
 
 
 def default_flow_config() -> dict[str, Any]:
-    """新用户的 v2 默认：活动开但三任务未配置、日常开、自由关。"""
+    """新用户的 v2 默认：活动开但三任务未配置、日常开、两段自由流程都关。"""
 
     return {
         "version": FLOW_SCHEMA_VERSION,
         "activity": {"enabled": True, "tasks": new_activity_tasks()},
+        "freeBefore": {"enabled": False, "items": []},
         "daily": {
             "enabled": True,
             "staminaOrder": [
@@ -431,6 +455,8 @@ def migrate_legacy_task_fields(
     flows = {
         "version": FLOW_SCHEMA_VERSION,
         "activity": {"enabled": True, "tasks": new_activity_tasks()},
+        # 旧自由队列迁移到日常之后（原 free 字段）；新增的日常前流程默认关闭且为空。
+        "freeBefore": {"enabled": False, "items": []},
         "daily": {
             "enabled": True,
             "staminaOrder": stamina,
@@ -484,8 +510,12 @@ def validate_flows(raw: Any) -> dict[str, Any]:
     activity = data.get("activity")
     daily = data.get("daily")
     free = data.get("free")
-    if not all(isinstance(x, dict) for x in (activity, daily, free)):
-        raise ValueError("flows 缺少 activity/daily/free")
+    # freeBefore 是后加的字段：旧配置缺失时按默认（关闭 + 空列表）补齐，不报错。
+    free_before = data.get("freeBefore")
+    if free_before is None:
+        free_before = {"enabled": False, "items": []}
+    if not all(isinstance(x, dict) for x in (activity, daily, free, free_before)):
+        raise ValueError("flows 缺少 activity/daily/free，或 freeBefore 不是对象")
     tasks = activity.get("tasks")
     if not isinstance(tasks, dict):
         raise ValueError("activity.tasks 必须是对象")
@@ -541,11 +571,19 @@ def validate_flows(raw: Any) -> dict[str, Any]:
     if not isinstance(items, list):
         raise ValueError("free.items 必须是列表")
     clean_items = [validate_free_item(item) for item in items]
+    before_items = free_before.get("items")
+    if not isinstance(before_items, list):
+        raise ValueError("freeBefore.items 必须是列表")
+    clean_before_items = [validate_free_item(item) for item in before_items]
     return {
         "version": FLOW_SCHEMA_VERSION,
         "activity": {
             "enabled": _bool(activity.get("enabled"), True),
             "tasks": clean_tasks,
+        },
+        "freeBefore": {
+            "enabled": _bool(free_before.get("enabled"), False),
+            "items": clean_before_items,
         },
         "daily": {
             "enabled": _bool(daily.get("enabled"), True),
@@ -625,8 +663,10 @@ def plan_daily(flows: Mapping[str, Any]) -> list[dict[str, Any]]:
     return steps
 
 
-def plan_free(flows: Mapping[str, Any]) -> list[dict[str, Any]]:
-    free = flows.get("free") or {}
+def plan_free(flows: Mapping[str, Any], flow: str = FLOW_FREE) -> list[dict[str, Any]]:
+    """返回某个自由流程的启用项；``flow`` 为 ``free``（日常后）或 ``free_before``（日常前）。"""
+
+    free = flows.get(free_config_key(flow)) or {}
     if not _bool_enabled(free.get("enabled"), False):
         return []
     out: list[dict[str, Any]] = []
@@ -875,11 +915,11 @@ def build_run_plan(
     now: datetime | None = None,
     capabilities: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """把有效配置/日历/能力折成一次账号运行的三流程计划（不触碰进程）。
+    """把有效配置/日历/能力折成一次账号运行的计划（不触碰进程）。
 
     每个流程都有明确的 action 和 reason。活动门控命中但原生严格执行器未就绪
-    时安全降级为 skip；这不会阻止日常/自由流程。此处输出的计划由 FlowRunner
-    执行，报告/界面也可以用同一份结果解释“为什么没跑”。
+    时安全降级为 skip；这不会阻止自由前/日常/自由后流程。此处输出的计划由
+    FlowRunner 执行，报告/界面也可以用同一份结果解释“为什么没跑”。
     """
 
     cfg = validate_flows(flows_cfg)
@@ -910,22 +950,30 @@ def build_run_plan(
             else "no_runnable_steps",
         }
     )
-    free_items = plan_free(cfg)
-    free = (
-        {"action": "run", "engine": "mas_execution_layer", "items": free_items}
-        if free_items
-        else {
+
+    def _free_plan(flow: str) -> dict[str, Any]:
+        items = plan_free(cfg, flow)
+        if items:
+            return {"action": "run", "engine": "mas_execution_layer", "items": items}
+        config_key = free_config_key(flow)
+        enabled = bool((cfg.get(config_key) or {}).get("enabled"))
+        return {
             "action": "skip",
-            "reason": "flow_disabled"
-            if not cfg["free"]["enabled"]
-            else "no_runnable_items",
+            "reason": "no_runnable_items" if enabled else "flow_disabled",
         }
-    )
+
+    free_before = _free_plan(FLOW_FREE_BEFORE)
+    free = _free_plan(FLOW_FREE)
     return {
         "version": 1,
-        "flows": {"activity": activity, "daily": daily, "free": free},
+        "flows": {
+            "activity": activity,
+            "free_before": free_before,
+            "daily": daily,
+            "free": free,
+        },
         "normalBgiLaunches": sum(
-            1 for f in (activity, daily, free) if f["action"] == "run"
+            1 for f in (activity, free_before, daily, free) if f["action"] == "run"
         ),
     }
 
@@ -1025,7 +1073,7 @@ async def execute_flow_plan(
     *,
     is_cancelled: Any = None,
 ) -> list[dict[str, Any]]:
-    """按活动→日常→自由顺序执行 FlowRunPlan 的异步状态机。
+    """按活动→自由（日常前）→日常→自由（日常后）顺序执行 FlowRunPlan 的异步状态机。
 
     ``runners[flow](entry) -> FlowResult`` 由引擎适配器提供。状态机只负责：
     跳过项不调用执行器；每项正常最多一次启动；取消/阻断后剩余流程记 blocked，

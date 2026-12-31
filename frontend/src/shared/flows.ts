@@ -24,9 +24,13 @@ export type FreeItem = {
   step?: string
   planUid?: string
 }
+/** 两段自由流程的配置字段：freeBefore=日常前，free=日常后（沿用旧字段名）。 */
+export type FreeFlowConfigKey = 'freeBefore' | 'free'
+export type FreeFlowConfig = { enabled: boolean; items: FreeItem[] }
 export type FlowsConfig = {
   version: 2
   activity: { enabled: boolean; tasks: Record<ActivityKind, ActivityTask> }
+  freeBefore: FreeFlowConfig
   daily: {
     enabled: boolean
     staminaOrder: StaminaItem[]
@@ -34,11 +38,13 @@ export type FlowsConfig = {
     resin: { enabled: boolean; beforeStaminaEnabled: boolean }
     rewards: Record<RewardKey, boolean>
   }
-  free: { enabled: boolean; items: FreeItem[] }
+  free: FreeFlowConfig
 }
 
-export const FLOW_KEYS = ['activity', 'daily', 'free'] as const
+/** 执行/展示固定顺序：活动 → 自由（日常前）→ 日常 → 自由（日常后）。 */
+export const FLOW_KEYS = ['activity', 'freeBefore', 'daily', 'free'] as const
 export type FlowKey = (typeof FLOW_KEYS)[number]
+export const FREE_FLOW_KEYS: readonly FreeFlowConfigKey[] = ['freeBefore', 'free']
 
 /** 新用户固定展示顺序（与后端 DEFAULT_STAMINA_ORDER 一致）。 */
 export const DEFAULT_STAMINA_ORDER: CombatType[] = [

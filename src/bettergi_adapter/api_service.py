@@ -1106,7 +1106,10 @@ def _flow_owner_fields(script_config: RuntimeBetterGIConfig, user: BetterGIUserC
 
 
 def read_flows(script_id: str, user_id: str) -> dict[str, Any]:
-    """读取规范化三流程配置；旧队列只在内存迁移并返回 ``needs_migration``。"""
+    """读取规范化流程配置；旧队列只在内存迁移并返回 ``needs_migration``。
+
+    旧版 v2 配置没有 ``freeBefore`` 时，``validate_flows`` 按默认关闭且空列表补齐。
+    """
 
     script_config = _bettergi_script_config(script_id)
     user = _bettergi_user_config(script_config, user_id)
@@ -1212,7 +1215,7 @@ def _ensure_flow_plan_steps(plan_json: str, flows: dict[str, Any]) -> str:
 
 
 async def save_flows(script_id: str, user_id: str, incoming: Any) -> dict[str, Any]:
-    """校验并保存三流程配置（shared 写共享段，independent 写账号段）。
+    """校验并保存流程配置（shared 写共享段，independent 写账号段）。
 
     保存时如果旧队列尚未迁移，先把旧配置转换为 v2 并补全 Plan 默认实例；不会
     修改 BetterGI 安装目录或启动任何进程。自由流程/类型/内部资产在此再次校验，
@@ -1225,7 +1228,7 @@ async def save_flows(script_id: str, user_id: str, incoming: Any) -> dict[str, A
     script_config = _bettergi_script_config(script_id)
     user = _bettergi_user_config(script_config, user_id)
     if config_source.config_base(user) == config_source.BASE_NATIVE:
-        raise ValueError("原生直通模式不使用三流程配置")
+        raise ValueError("原生直通模式不使用流程配置")
     fields, migration = _flow_owner_fields(script_config, user)
     validated = flow_model.validate_flows(incoming)
     base_plan = migration["plan"] if migration is not None else str(fields.plan or "")

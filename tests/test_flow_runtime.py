@@ -1,4 +1,4 @@
-"""三流程运行期辅助：账号私有账本、日切、结果摘要补全。"""
+"""流程运行期辅助：账号私有账本、日切、结果摘要补全。"""
 
 from __future__ import annotations
 
@@ -116,23 +116,26 @@ def test_format_order_reasons_and_missing_results():
     skipped = flows.make_flow_result(
         "activity", "skipped", reasons=["activity_executor_unavailable"]
     )
+    free_before = flows.make_flow_result("free_before", "completed", launches=1)
     daily = flows.make_flow_result(
         "daily", "partial", launches=1, reasons=["runner_exception"]
     )
     free = flows.make_flow_result("free", "cancelled", launches=1)
-    lines = format_flow_results([free, daily, skipped])
+    lines = format_flow_results([free, daily, skipped, free_before])
     assert lines[0].startswith("活动流程：跳过")
     assert "严格活动执行器未就绪" in lines[0] and "BGI 启动" not in lines[0]
+    assert lines[1].startswith("自由流程（日常前）：完成（BGI 启动 1 次）")
     assert (
-        lines[1].startswith("日常流程：部分完成（BGI 启动 1 次）")
-        and "执行器异常" in lines[1]
+        lines[2].startswith("日常流程：部分完成（BGI 启动 1 次）")
+        and "执行器异常" in lines[2]
     )
-    assert lines[2].startswith("自由流程：已取消（BGI 启动 1 次）")
+    assert lines[3].startswith("自由流程（日常后）：已取消（BGI 启动 1 次）")
     full = missing_flow_results([daily])
-    assert [x["flow"] for x in full] == ["activity", "daily", "free"]
-    assert [x["status"] for x in full] == ["blocked", "partial", "blocked"]
+    assert [x["flow"] for x in full] == ["activity", "free_before", "daily", "free"]
+    assert [x["status"] for x in full] == ["blocked", "blocked", "partial", "blocked"]
     assert full[0]["reasons"] == ["runner_result_invalid"]
-    assert full[1]["status"] == "partial"
+    assert full[1]["reasons"] == ["runner_result_invalid"]
+    assert full[2]["status"] == "partial"
 
 
 def test_ledger_gates_only_activity_and_records_only_explicit_completion(tmp_path):
@@ -199,6 +202,10 @@ async def test_account_flow_coordinator_ledger_idempotency_and_failure_isolation
     now = datetime(2026, 12, 27, 12, 0, tzinfo=CST)
     cfg = flows.default_flow_config()
     cfg["activity"]["tasks"]["stygian_outbreak"]["enabled"] = True
+    cfg["freeBefore"]["enabled"] = True
+    cfg["freeBefore"]["items"] = [
+        {"kind": "pathing", "name": "日常前路线", "enabled": True}
+    ]
     cfg["free"]["enabled"] = True
     cfg["free"]["items"] = [{"kind": "scriptgroup", "name": "我的组", "enabled": True}]
     snap = {
@@ -236,19 +243,31 @@ async def test_account_flow_coordinator_ledger_idempotency_and_failure_isolation
             "free", "completed", engine=entry["engine"], launches=1
         )
 
-    runners = {"activity": activity, "daily": daily, "free": free}
+    async def free_before(entry):
+        calls.append("free_before")
+        assert [x["name"] for x in entry["items"]] == ["日常前路线"]
+        return flows.make_flow_result(
+            "free_before", "completed", engine=entry["engine"], launches=1
+        )
+
+    runners = {
+        "activity": activity,
+        "free_before": free_before,
+        "daily": daily,
+        "free": free,
+    }
     first = await run_account_flows(
         cfg, ledger=ledger, runners=runners, now=now, snapshot=snap, capabilities=caps
     )
-    assert calls == ["activity", "daily", "free"]
-    assert [r["status"] for r in first["results"]] == ["completed"] * 3
+    assert calls == ["activity", "free_before", "daily", "free"]
+    assert [r["status"] for r in first["results"]] == ["completed"] * 4
     assert first["status"] == "completed"
-    assert first["normalBgiLaunches"] == 3
+    assert first["normalBgiLaunches"] == 4
     assert first["activityRecorded"] is True
     assert len(ledger.snapshot()["activity_completions"]) == 1
     assert first["lines"][0].startswith("活动流程：完成（BGI 启动 1 次）")
 
-    # 同一天第二次调度：活动不调用引擎，由账本跳过；日常/自由继续
+    # 同一天第二次调度：活动不调用引擎，由账本跳过；两段自由与日常继续
     calls.clear()
     second = await run_account_flows(
         cfg,
@@ -258,7 +277,7 @@ async def test_account_flow_coordinator_ledger_idempotency_and_failure_isolation
         snapshot=snap,
         capabilities=caps,
     )
-    assert calls == ["daily", "free"]
+    assert calls == ["free_before", "daily", "free"]
     assert second["plan"]["flows"]["activity"]["action"] == "skip"
     assert (
         second["plan"]["flows"]["activity"]["reason"]
@@ -268,8 +287,9 @@ async def test_account_flow_coordinator_ledger_idempotency_and_failure_isolation
         "skipped",
         "completed",
         "completed",
+        "completed",
     ]
-    assert second["normalBgiLaunches"] == 2
+    assert second["normalBgiLaunches"] == 3
     assert second["activityRecorded"] is False
     assert len(ledger.snapshot()["activity_completions"]) == 1
 
@@ -284,24 +304,30 @@ async def test_account_flow_coordinator_ledger_idempotency_and_failure_isolation
     third = await run_account_flows(
         cfg,
         ledger=ledger2,
-        runners={"activity": activity, "daily": daily_boom, "free": free},
+        runners={
+            "activity": activity,
+            "free_before": free_before,
+            "daily": daily_boom,
+            "free": free,
+        },
         now=now,
         snapshot=snap,
         capabilities=caps,
     )
-    assert calls == ["activity", "daily", "free"]
+    assert calls == ["activity", "free_before", "daily", "free"]
     assert [r["status"] for r in third["results"]] == [
+        "completed",
         "completed",
         "failed",
         "completed",
     ]
-    assert third["results"][1]["resource_possible"] is True
+    assert third["results"][2]["resource_possible"] is True
     assert third["status"] == "partial"
-    # 异常 runner 的结果不虚报已确认启动次数；只统计确有结果报告的两次
-    assert third["normalBgiLaunches"] == 2
+    # 异常 runner 的结果不虚报已确认启动次数；只统计其余三个确有结果报告的流程
+    assert third["normalBgiLaunches"] == 3
     # 活动已完成仍记一次；整个账号部分失败不等于抹掉已完成事实
     assert third["activityRecorded"] is True
-    assert third["lines"][1].startswith("日常流程：失败")
+    assert third["lines"][2].startswith("日常流程：失败")
 
     # 原生能力缺席：即使日历命中也不调用 activity；不会写完成账本
     ledger3 = FlowLedger(tmp_path / "third-account.json")
@@ -309,11 +335,12 @@ async def test_account_flow_coordinator_ledger_idempotency_and_failure_isolation
     fourth = await run_account_flows(
         cfg, ledger=ledger3, runners=runners, now=now, snapshot=snap, capabilities=None
     )
-    assert calls == ["daily", "free"]
+    assert calls == ["free_before", "daily", "free"]
     assert (
         fourth["plan"]["flows"]["activity"]["reason"] == "activity_executor_unavailable"
     )
     assert fourth["results"][0]["status"] == "skipped"
+    assert fourth["results"][1]["status"] == "completed"
     assert ledger3.snapshot()["activity_completions"] == {}
 
 
@@ -335,6 +362,7 @@ async def test_account_flow_coordinator_cancel_before_start_and_skip_only(tmp_pa
     assert result["status"] == "cancelled"
     assert [r["status"] for r in result["results"]] == [
         "cancelled",
+        "blocked",
         "blocked",
         "blocked",
     ]
