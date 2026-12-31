@@ -5,6 +5,8 @@
   "plugins.bettergi_adapter.config.game_options.if_auto_update.label": "ゲームの更新を管理",
   "plugins.bettergi_adapter.config.game_options.if_auto_update.tip": "起動前にメインデータと音声パックを差分自動更新します。差分がない場合は停止して公式ランチャーへ委ねます（B サーバー非対応）。",
   "plugins.bettergi_adapter.config.game_options.label": "ゲームクライアント",
+  "plugins.bettergi_adapter.config.game_options.wait_time.label": "ウィンドウ準備待ち時間",
+  "plugins.bettergi_adapter.config.game_options.wait_time.tip": "MAS が原神を起動・再利用した後、原神のメインウィンドウが準備完了してから BetterGI を起動するまでの最大待機時間（秒）。既定値は 120、0 で既定値を使用。時間内に準備完了しない場合、そのラウンドは中止され BetterGI は起動しません。",
   "plugins.bettergi_adapter.config.info.remained_day.label": "残り日数",
   "plugins.bettergi_adapter.config.info.remained_day.unit": "日",
   "plugins.bettergi_adapter.config.info.remained_day.valueLabels.-1": "無制限",

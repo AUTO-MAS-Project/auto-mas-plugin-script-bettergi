@@ -5,6 +5,8 @@
   "plugins.bettergi_adapter.config.game_options.if_auto_update.label": "Spielaktualisierungen verwalten",
   "plugins.bettergi_adapter.config.game_options.if_auto_update.tip": "Wendet vor dem Start automatisch inkrementelle Spiel- und Sprachupdates an; stoppt für den offiziellen Launcher, wenn kein Delta-Paket existiert (Bilibili-Server nicht unterstützt).",
   "plugins.bettergi_adapter.config.game_options.label": "Spiel-Client",
+  "plugins.bettergi_adapter.config.game_options.wait_time.label": "Zeitlimit für Fensterbereitschaft",
+  "plugins.bettergi_adapter.config.game_options.wait_time.tip": "Maximale Wartezeit in Sekunden, bis das Genshin-Hauptfenster nach dem Start oder der Wiederverwendung durch MAS bereit ist, bevor BetterGI gestartet wird. Standard: 120; 0 verwendet den Standardwert. Ist das Fenster nicht rechtzeitig bereit, wird der Lauf abgebrochen und BetterGI nicht gestartet.",
   "plugins.bettergi_adapter.config.info.remained_day.label": "Verbleibende Tage",
   "plugins.bettergi_adapter.config.info.remained_day.unit": "Tage",
   "plugins.bettergi_adapter.config.info.remained_day.valueLabels.-1": "Unbegrenzt",

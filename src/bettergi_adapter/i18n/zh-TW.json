@@ -5,6 +5,8 @@
   "plugins.bettergi_adapter.config.game_options.if_auto_update.label": "接管遊戲更新",
   "plugins.bettergi_adapter.config.game_options.if_auto_update.tip": "啟動遊戲前由 MAS 自動增量更新主資源與語音包；無增量包時停止並交回官方啟動器（不支援 B 服）。",
   "plugins.bettergi_adapter.config.game_options.label": "遊戲客戶端",
+  "plugins.bettergi_adapter.config.game_options.wait_time.label": "等待視窗就緒時間",
+  "plugins.bettergi_adapter.config.game_options.wait_time.tip": "由 MAS 啟動或沿用原神後，等待原神主視窗就緒再啟動 BetterGI 的最長時間（秒）；預設 120，填 0 使用預設值。視窗未就緒會中止本輪，不會啟動 BetterGI。",
   "plugins.bettergi_adapter.config.info.remained_day.label": "剩餘天數",
   "plugins.bettergi_adapter.config.info.remained_day.unit": "天",
   "plugins.bettergi_adapter.config.info.remained_day.valueLabels.-1": "無限",

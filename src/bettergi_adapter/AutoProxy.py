@@ -55,6 +55,7 @@ from auto_mas_core.host.utils import (
     get_logger,
     process,
 )
+from auto_mas_core.host.utils_common_process_manager import wait_process_window_ready
 from auto_mas_core.host.utils_common_process_runner import (
     kill_windows_process_tree_by_image,
 )
@@ -206,6 +207,12 @@ _BGI_EXIT_VERIFY_ATTEMPTS = 6
 _BGI_EXIT_VERIFY_INTERVAL = 0.5
 # 进程退出后给日志监控留出一次轮询机会，避免完成行已写入但尚未读到时误判失败。
 _BGI_RESULT_LOG_GRACE_SECONDS = 2.0
+
+# MAS 预启动/复用原神后，启动 BetterGI 前必须等它的主窗口真正就绪：BGI 0.69 的
+# Win32RuntimeProvider.AcquireAsync 只看当前 Session 的可见主窗口，窗口尚未出现时
+# 会按「同时启动原神」的联动设置再启动一份原神 → 原神单实例保护弹 (3,0,0)。
+# 秒数可由托管级 game_options.wait_time 覆盖；0/缺失回落到该默认值。
+_GAME_WINDOW_READY_TIMEOUT_SECONDS = 120
 
 
 async def _wait_bgi_exit(
@@ -412,6 +419,7 @@ class AutoProxyTask(AutoProxyWorker):
         self.cur_user_item = user
         self.cur_user_uid = uuid.UUID(user.info.user_id)
         self.cur_user_config = config
+        self._account_switch_failure_reason: str | None = None
         self.push_log_mode = config.notify.push_log_mode
         self.push_log = []
         self.error_screenshot_mode = "关闭"
@@ -2466,7 +2474,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         # 切换账号（单独执行 --startGroups，先于一条龙）
         if not await self._switch_account():
-            message = "切换账号失败，已中止任务"
+            message = self._account_switch_failure_reason or "切换账号失败，已中止任务"
             self._mark_v2_terminal_state(
                 "pre_flow_failed",
                 "account_switch_failed",
@@ -3254,6 +3262,17 @@ class AutoProxyTask(AutoProxyWorker):
         未配置账号时仅启动已绑定的客户端；失败/超时返回 False，
         由调用方决定是否继续执行一条龙。
         """
+        self._account_switch_failure_reason = None
+        # 子会话 worker（或主窗口里残留的其它 Session）看不到另一个 Session 的原神：
+        # BGI 的 FindGenshinImpactHandle 也只看当前 Session。跨 Session 再启动一份只会
+        # 触发原神用户级单实例保护弹 (3,0,0)，且那个窗口永远无法被本轮 BGI 附着。
+        # 因此在启动/OCR/BGI 之前先拒绝，交给用户决定退出哪一边。
+        foreign_message = await self._check_no_foreign_session_game()
+        if foreign_message is not None:
+            self._account_switch_failure_reason = foreign_message
+            logger.warning(f"账号 {self.cur_user_item.name} {foreign_message}")
+            await self._push_dispatch_log(foreign_message)
+            return False
         # 账号级游戏客户端路径（临时覆盖）：不写 BetterGI 全局配置——installPath
         # 是全局单值，写入会污染其他「跟随全局」的账号（2026-09-23 实机）。
         # 生效方式：MAS 方式自行按账号路径拉起游戏；BGI 脚本方式由 MAS 预拉起
@@ -3447,6 +3466,7 @@ class AutoProxyTask(AutoProxyWorker):
         try:
             await self._ensure_user_game_running(user_game_path)
         except Exception as error:
+            self._account_switch_failure_reason = f"游戏启动失败: {error}"
             logger.opt(exception=True).warning(
                 f"账号 {self.cur_user_item.name} 游戏启动失败: {error}"
             )
@@ -3493,6 +3513,57 @@ class AutoProxyTask(AutoProxyWorker):
             )
         return success
 
+    async def _check_no_foreign_session_game(self) -> str | None:
+        """其他 Windows Session 已有原神时返回可操作的冲突提示，否则 None。
+
+        AUTO-MAS 的进程接口按 Session 隔离，BGI 的窗口查找同样过滤
+        ``p.SessionId == currentSessionId``：别的 Session（主桌面/另一个分身）里
+        的原神当前任务既看不到、也不能附着。跨 Session 再拉一份会撞上原神的
+        单实例保护（``Multiple games are detected ... (3,0,0)``），所以必须在这里
+        先拦下，而不是启动后再超时。
+        """
+        foreign = await asyncio.to_thread(
+            game_info.find_foreign_session_game_pids, _BGI_LOCAL_GAME_PROCESS_NAMES
+        )
+        if not foreign:
+            return None
+        processes = "、".join(
+            f"{name}(PID {pid})" for pid, name in sorted(foreign.items())
+        )
+        return (
+            f"检测到其他桌面会话中已有原神进程：{processes}。"
+            "当前执行会话无法复用其他会话的原神窗口；请先退出该原神，"
+            "或改用与该原神相同的执行会话后重试"
+        )
+
+    async def _wait_game_window_ready(self, game_exe: Path) -> None:
+        """等本轮由 MAS 启动/复用的原神主窗口就绪后才允许继续启动 BGI。
+
+        BGI 的 ``AcquireRuntimeAsync`` 只检查当前 Session 的可见主窗口；若窗口
+        尚未出现（刚 ``Process.Start`` 的启动期），它会按「同时启动原神」再启动
+        一份原神，触发原神单实例保护弹 (3,0,0)。等待条件由宿主
+        ``wait_process_window_ready`` 统一提供：主窗口可见且客户区有面积。
+        """
+        wait_seconds = int(
+            getattr(self.script_config.game_options, "wait_time", 0) or 0
+        )
+        if wait_seconds <= 0:
+            wait_seconds = _GAME_WINDOW_READY_TIMEOUT_SECONDS
+        await self._push_dispatch_log(
+            f"等待原神主窗口就绪（最多 {wait_seconds} 秒）..."
+        )
+        try:
+            await wait_process_window_ready(
+                ProcessInfo(name=game_exe.name, exe=str(game_exe)),
+                wait_seconds,
+            )
+        except RuntimeError as error:
+            raise RuntimeError(
+                f"原神已启动，但主窗口未在 {wait_seconds} 秒内就绪（{game_exe.name}）。"
+                "请检查游戏是否被弹窗/更新阻塞，或调大「等待窗口就绪时间」后重试"
+            ) from error
+        await self._push_dispatch_log("原神主窗口已就绪")
+
     async def _ensure_user_game_running(self, user_game_path: str = "") -> Path:
         """确保该账号的游戏客户端在运行（账号级路径临时生效，不写 BGI 配置）。
 
@@ -3517,6 +3588,9 @@ class AutoProxyTask(AutoProxyWorker):
                     f"检测到原神已在运行且与该账号客户端一致，跳过启动: {running}"
                 )
                 await self._push_dispatch_log("检测到原神已在运行，跳过游戏启动")
+                # 「已在运行」也可能是用户刚双击/上一轮刚拉起、主窗口还没出现：
+                # 此时直接启 BGI，BGI 同样会认为没有原神并联动再启动一份。
+                await self._wait_game_window_ready(game_exe)
                 return game_exe
             await self._push_dispatch_log(
                 f"检测到运行中的客户端 ({running}) 与该账号的游戏客户端不一致，正在关闭..."
@@ -3534,6 +3608,7 @@ class AutoProxyTask(AutoProxyWorker):
             game_exe, breakaway=True, owned=False
         )
         await self._push_dispatch_log("原神已拉起，等待窗口就绪...")
+        await self._wait_game_window_ready(game_exe)
         return game_exe
 
     def is_log_stalled(
