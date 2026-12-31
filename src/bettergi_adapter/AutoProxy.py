@@ -1801,22 +1801,13 @@ class AutoProxyTask(AutoProxyWorker):
             return False, errors
         return True, []
 
-    async def _confirm_v2_bgi_stopped(
-        self, *, replay: bool, source: LogRecord | None
-    ) -> bool:
+    async def _confirm_v2_bgi_stopped(self, *, replay: bool) -> bool:
         """确认 BetterGI 进程已完全退出；取消信号继续向上传播。"""
 
-        try:
-            if replay:
-                async with self._replay_before_stop(source=source):
-                    return bool(await self.kill_managed_process())
-            return bool(await self.kill_managed_process())
-        finally:
-            if (
-                source is not None
-                and getattr(self._replay, "active_source", None) is source
-            ):
-                self._replay.active_source = None
+        if replay:
+            async with self._replay_before_stop():
+                return bool(await self.kill_managed_process())
+        return bool(await self.kill_managed_process())
 
     def _record_v2_cancel_summary(self, summary: Any) -> None:
         """硬取消穿透状态机时同步留痕已完成流程（随后仍会上抛取消）。"""
@@ -1935,7 +1926,6 @@ class AutoProxyTask(AutoProxyWorker):
                 elevated=self._launch_elevated(),
             )
             self._replay.started = True
-            self._replay.active_source = self.cur_user_log
             await asyncio.sleep(1)
             point(self, "run")
             await self.log_monitor.start_monitor_file(
@@ -2204,8 +2194,7 @@ class AutoProxyTask(AutoProxyWorker):
                 daily_abnormal = bool(warnings)
             try:
                 stop_confirmed = await self._confirm_v2_bgi_stopped(
-                    replay=(not success or daily_abnormal) and not cancelled,
-                    source=daily_log,
+                    replay=(not success or daily_abnormal) and not cancelled
                 )
             except asyncio.CancelledError:
                 cancelled = True
@@ -2656,7 +2645,6 @@ class AutoProxyTask(AutoProxyWorker):
                 elevated=self._launch_elevated(),
             )
             self._replay.started = True
-            self._replay.active_source = self.cur_user_log
 
             # 启动日志监控（文件日志）
             # 传入可调用对象让监控器按日期滚动日志跨零点自动切换新文件，
@@ -2692,17 +2680,8 @@ class AutoProxyTask(AutoProxyWorker):
             await self.script_info.set_log(
                 f"{self.cur_user_log.status}\n正在中止相关程序"
             )
-            async with self._replay_before_stop(
-                final=i + 1 == run_limit, source=self.cur_user_log
-            ):
-                try:
-                    await self.kill_managed_process()
-                finally:
-                    if (
-                        getattr(self._replay, "active_source", None)
-                        is self.cur_user_log
-                    ):
-                        self._replay.active_source = None
+            async with self._replay_before_stop(final=i + 1 == run_limit):
+                await self.kill_managed_process()
             try:
                 await Notify.send_notice(
                     LocalNotice(
@@ -3100,7 +3079,6 @@ class AutoProxyTask(AutoProxyWorker):
 
         monitor = LogMonitor(self.log_time_range, self.log_time_format, on_log)
 
-        cancelled = False
         try:
             point(self, "start_script")
             self._exec_launch_started = True
@@ -3112,7 +3090,6 @@ class AutoProxyTask(AutoProxyWorker):
                 elevated=self._launch_elevated(),
             )
             self._replay.started = True
-            self._replay.active_source = exec_log
             result["started"] = True
             await asyncio.sleep(1)
             point(self, "run")
@@ -3152,9 +3129,6 @@ class AutoProxyTask(AutoProxyWorker):
                         f"（{_BGI_PLAN_COMBAT_IDLE_TIMEOUT_SECONDS}s 无日志输出）"
                     )
                     break
-        except asyncio.CancelledError:
-            cancelled = True
-            raise
         except Exception as e:
             logger.opt(exception=True).warning(f"执行层执行异常: {e}")
             result["success"] = False
@@ -3173,36 +3147,8 @@ class AutoProxyTask(AutoProxyWorker):
                 # 超时、提前退出、必填配置缺失等不一定伴随新的 [ERR] 行，
                 # 结束进程前补一张当前画面；本轮已有截图则不重复抓取。
                 await self._capture_error_screenshot(f"执行层失败：{failure_reason}")
-            # 实际运行过的执行层若失败、部分失败或需关注，必须在首次停进程前
-            # 绑定本轮 exec_log 请求回放；不能等账号收尾时借用上一流程的日志。
-            execution_abnormal = not result["success"] or bool(
-                step_failed or partial_failed
-            )
-            if not execution_abnormal:
-                try:
-                    if getattr(self, "_flow_v2", False):
-                        replay_steps = self._snapshot_v2_execution_report(exec_log)
-                    else:
-                        replay_steps = (
-                            parse_execution_layer_report("".join(exec_log.content))
-                            or []
-                        )
-                    execution_abnormal = any(
-                        not step.get("ok", True)
-                        or bool(str(step.get("warning_text") or "").strip())
-                        for step in replay_steps
-                    )
-                except Exception as exc:  # noqa: BLE001 - 预判失败不能阻断停机
-                    logger.warning(f"执行层失败回放预判异常: {exc}")
-            try:
-                async with self._replay_before_stop(
-                    source=exec_log,
-                    abnormal=not cancelled and execution_abnormal,
-                ):
-                    self._exec_stop_confirmed = bool(await self.kill_managed_process())
-            finally:
-                if getattr(self._replay, "active_source", None) is exec_log:
-                    self._replay.active_source = None
+            # 执行层结束后还可能运行一条龙，账号终态由后续调度与收尾确认。
+            self._exec_stop_confirmed = bool(await self.kill_managed_process())
             if getattr(self, "_flow_v2", False):
                 with suppress(Exception):
                     self._snapshot_v2_execution_report(exec_log)
@@ -3757,9 +3703,7 @@ class AutoProxyTask(AutoProxyWorker):
             logger.debug(f"失败回放预判旧版步骤异常: {type(error).__name__}")
         return False
 
-    def _replay_should_capture(
-        self, *, final: bool = True, abnormal: bool | None = None
-    ) -> bool:
+    def _replay_should_capture(self, *, final: bool = True) -> bool:
         """本次账号运行是否值得保存失败回放（含部分失败与需关注异常）。"""
 
         if (
@@ -3769,8 +3713,6 @@ class AutoProxyTask(AutoProxyWorker):
             or not self.script_config.run.failure_replay_enabled
         ):
             return False
-        if abnormal is not None:
-            return bool(abnormal)
         if not self.run_complete:
             return True
         # BGI 常把单个任务失败吞掉后继续收尾并打印 Success!；插件已按步骤/
@@ -3789,17 +3731,8 @@ class AutoProxyTask(AutoProxyWorker):
             return self._v1_abnormal_steps_preview()
         return False
 
-    def _replay_before_stop(
-        self,
-        *,
-        source: LogRecord | None,
-        final: bool = True,
-        abnormal: bool | None = None,
-    ):
-        return self._replay.before_stop(
-            failed=self._replay_should_capture(final=final, abnormal=abnormal),
-            source=source,
-        )
+    def _replay_before_stop(self, *, final: bool = True):
+        return self._replay.before_stop(failed=self._replay_should_capture(final=final))
 
     async def finish_account(self):
         collector = getattr(self, "_error_screenshots", None)
@@ -3820,19 +3753,8 @@ class AutoProxyTask(AutoProxyWorker):
         if self.log_monitor is not None:
             with suppress(Exception):
                 await self.log_monitor.stop()
-        # 只有仍与实际运行过的 BGI 实例绑定的日志才是回放候选。日常正常结束后
-        # active_source 已清空；后续流程若在物化阶段失败、根本没启动 BGI，不能
-        # 回头把账号级失败挂到上一段成功的日志上。
-        replay_source = getattr(self._replay, "active_source", None)
-        try:
-            async with self._replay_before_stop(source=replay_source):
-                stop_confirmed = await self.kill_managed_process()
-        finally:
-            if (
-                replay_source is not None
-                and getattr(self._replay, "active_source", None) is replay_source
-            ):
-                self._replay.active_source = None
+        async with self._replay_before_stop():
+            stop_confirmed = await self.kill_managed_process()
         if getattr(self, "_flow_v2", False):
             if stop_confirmed:
                 with suppress(Exception):
@@ -3935,9 +3857,6 @@ class AutoProxyTask(AutoProxyWorker):
                     data=data,
                 )
             )
-            # 只把回放交给实际触发它的日志；后续流程成功、失败或取消都不改变归属。
-            if not was_cancelled:
-                self._replay.attach(log_item, history_records[-1])
 
         # 一条龙分步执行报告：按执行顺序列出每步做了什么、成败与经过（供统计通知/邮件模板）。
         # 一次任务最多两相（执行层 → 原生一条龙），两相**都要进表**：只取一相会让后跑的
@@ -4060,6 +3979,8 @@ class AutoProxyTask(AutoProxyWorker):
         self._restore_one_dragon_config()
 
         if history_records:
+            if not self.cancelled:
+                self._replay.attach(history_records)
             await save_history(history_records)
 
         if history_records:
@@ -4245,9 +4166,6 @@ class AutoProxyTask(AutoProxyWorker):
                     data=data,
                 )
             )
-            # 日常已触发并保存的回放不因后续自由流程异常或取消而改挂、丢失。
-            if not was_cancelled and not attempt_cancelled:
-                self._replay.attach(log_item, history_records[-1])
         if history_records:
             # 只挂在最后一条，避免把同一份账号快照重复存多份；累计仍由旧 counter 求和。
             history_records[-1].data["bettergi_run_report_v1"] = (
@@ -4257,6 +4175,8 @@ class AutoProxyTask(AutoProxyWorker):
         await self._persist_user_run_result()
         self._restore_one_dragon_config()
         if history_records:
+            if not self.cancelled:
+                self._replay.attach(history_records)
             await save_history(history_records)
 
         if not history_records:
@@ -4376,16 +4296,8 @@ class AutoProxyTask(AutoProxyWorker):
             )
         await self._capture_error_screenshot(f"运行异常：{e}")
         with suppress(Exception):
-            replay_source = getattr(self._replay, "active_source", None)
-            try:
-                async with self._replay_before_stop(source=replay_source):
-                    await self.kill_managed_process()
-            finally:
-                if (
-                    replay_source is not None
-                    and getattr(self._replay, "active_source", None) is replay_source
-                ):
-                    self._replay.active_source = None
+            async with self._replay_before_stop():
+                await self.kill_managed_process()
         with suppress(Exception):
             await self._persist_user_run_result()
 
