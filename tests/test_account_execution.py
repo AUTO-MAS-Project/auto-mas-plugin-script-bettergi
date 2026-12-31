@@ -73,6 +73,7 @@ async def test_scrub_credentials_on_process_refusal(tmp_path, monkeypatch):
     worker.script_exe_path = tmp_path / "BetterGI.exe"
     worker._push_dispatch_log = AsyncMock()
     worker.kill_managed_process = AsyncMock(return_value=False)
+    worker._check_no_foreign_session_game = AsyncMock(return_value=None)
     assert not await worker._switch_account()
     path = tmp_path / "User" / "ScriptGroup" / f"{account_switch.GROUP_NAME}.json"
     if path.exists():
@@ -175,6 +176,7 @@ async def test_bound_client_starts_without_login(method, monkeypatch):
         run=SimpleNamespace(account_switch_method=method)
     )
     worker.cur_user_config = SimpleNamespace(info=SimpleNamespace(id=""))
+    worker._check_no_foreign_session_game = AsyncMock(return_value=None)
     worker._ensure_user_game_running = AsyncMock()
     assert await worker._switch_account()
     worker._ensure_user_game_running.assert_awaited_once_with("bound-game.exe")

@@ -750,6 +750,17 @@ class BetterGIConfig(ScriptEntry):
             )
         )
 
+        wait_time: Annotated[
+            int,
+            Field(ge=0, le=9999),
+            none_as(0),
+            legacy(group="Game", name="WaitTime"),
+        ] = Field(
+            default_factory=lambda: 120,
+            description="由 MAS 启动或复用原神后，等待原神主窗口就绪再启动 BetterGI 的最长时间（秒）；"
+            "填 0 使用默认值 120。窗口未在限定时间内就绪会中止本轮，不会启动 BetterGI",
+        )
+
     game_options: GameFields = Field(default_factory=GameFields)
 
     class InfoFields(ScriptEntry.Info):

@@ -43,6 +43,7 @@ import psutil
 from auto_mas_core.host.task_proxy_helpers import find_pids_by_name
 from auto_mas_core.host.utils import get_logger
 from auto_mas_core.host.utils import io as _utils_io
+from auto_mas_core.host.utils_common_process_operations import iter_process_info
 
 from .one_dragon import is_unc_path
 
@@ -190,6 +191,30 @@ def find_running_game_exe(process_names: tuple[str, ...]) -> Path | None:
             if exe:
                 return Path(exe)
     return None
+
+
+def find_foreign_session_game_pids(
+    process_names: tuple[str, ...],
+) -> dict[int, str]:
+    """返回不在当前 Windows Session 的同名原神进程（PID → 进程名）。
+
+    ``find_pids_by_name`` 经宿主 ``iter_scoped_process_info`` 按 Session 过滤，
+    只能看到当前任务所在的桌面；``iter_process_info`` 不做该过滤，两者相减
+    即得到其他 Session（主桌面/另一个分身）里的原神进程。
+
+    这些进程既无法被本轮 BGI 的 ``FindGenshinImpactHandle``（同样按 Session
+    过滤）附着，也会与再启动的一份撞上原神单实例保护，因此调用方应直接拒绝
+    启动，而不是尝试结束它们（跨 Session 清理不是插件权限）。
+    """
+    scoped_pids: set[int] = set()
+    for name in process_names:
+        scoped_pids.update(find_pids_by_name(name))
+    foreign: dict[int, str] = {}
+    for proc, info in iter_process_info(["name"]):
+        name = str(info.get("name") or "")
+        if name in process_names and proc.pid not in scoped_pids:
+            foreign[proc.pid] = name
+    return foreign
 
 
 def same_path(left: Path, right: Path) -> bool:

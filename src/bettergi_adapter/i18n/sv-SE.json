@@ -5,6 +5,8 @@
   "plugins.bettergi_adapter.config.game_options.if_auto_update.label": "Hantera speluppdateringar",
   "plugins.bettergi_adapter.config.game_options.if_auto_update.tip": "Automatiskt tillämpar inkrementella spel- och röstuppdateringar före lanseringen; stannar för den officiella starter om inget deltapaket finns (Bilibili-servern inte stöds).",
   "plugins.bettergi_adapter.config.game_options.label": "Spelklient",
+  "plugins.bettergi_adapter.config.game_options.wait_time.label": "Tidsgräns för fönsterklar",
+  "plugins.bettergi_adapter.config.game_options.wait_time.tip": "Maximala sekunder att vänta på att Genshins huvudfönster blir klart efter att MAS startat eller återanvänt spelet, innan BetterGI startas. Standard: 120; 0 använder standardvärdet. Om fönstret inte är klart i tid avbryts körningen och BetterGI startas inte.",
   "plugins.bettergi_adapter.config.info.remained_day.label": "Återstående dagar",
   "plugins.bettergi_adapter.config.info.remained_day.unit": "dagar",
   "plugins.bettergi_adapter.config.info.remained_day.valueLabels.-1": "Obegränsat",
