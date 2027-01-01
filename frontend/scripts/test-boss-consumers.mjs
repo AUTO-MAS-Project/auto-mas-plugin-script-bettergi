@@ -100,7 +100,8 @@ test('team boss condition displays the same labels and saves changed native valu
     const tags = qa('.bgi-team-scene-tag').map(item => item.textContent.trim())
     assert.ok(tags.includes('Cryo Regisvine – Mondstadt'))
     assert.ok(tags.includes('自制首领-自制地区'))
-    q('.bgi-team-actions button').click()
+    // 通用队伍现在也有自己的编辑/复制按钮；此处要打开的是首支自定义队伍。
+    q('.bgi-team-row:not(.bgi-team-row--default) .bgi-team-actions button').click()
     await clickText('.ant-tabs-tab-btn', 'Auto Boss')
     const selectWith = (value, label, current) => qa('select').find(select =>
       select.value === current && [...select.options].some(option => option.value === value && option.textContent === label))
