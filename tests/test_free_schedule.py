@@ -85,9 +85,10 @@ def test_standalone_free_items_have_no_group_run_weekday_setting():
 )
 def test_game_weekday_reuses_utc8_0400_day_boundary(now, weekday):
     assert flow_runtime.game_weekday(now) == weekday
-    assert flow_runtime.game_weekday(now) == datetime.fromisoformat(
-        flow_runtime.game_day(now)
-    ).isoweekday()
+    assert (
+        flow_runtime.game_weekday(now)
+        == datetime.fromisoformat(flow_runtime.game_day(now)).isoweekday()
+    )
 
 
 def test_free_queue_filters_whole_groups_but_not_standalone_items():
