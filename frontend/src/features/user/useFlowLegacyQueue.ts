@@ -4,6 +4,8 @@ import type { Catalogs } from './useCatalogs'
 import type { Identity } from './useDragonQueue'
 import {
   COMBAT_TYPES,
+  allocateFreeBeforeInstanceKey,
+  freeInstanceName,
   isFreeEligibleName,
   type FreeFlowConfigKey,
   type FlowsConfig,
@@ -66,6 +68,17 @@ export function useFlowLegacyQueue(options: {
 
   function freeItems(): FreeItem[] {
     return flows.value?.[freeKey]?.items ?? []
+  }
+
+  /** 日常前新条目分配稳定独立实例键；旧 free（日常后）保持既有基名/uid 规则。 */
+  function newFreeItemStep(draft: FlowsConfig, name: string, uid: number): string | undefined {
+    if (freeKey !== 'freeBefore') return undefined
+    return allocateFreeBeforeInstanceKey(
+      draft.freeBefore.items,
+      draft.free.items,
+      name,
+      uid,
+    )
   }
 
   function staminaSource(row: Entry): StaminaItem | undefined {
@@ -138,7 +151,7 @@ export function useFlowLegacyQueue(options: {
       return item ? options.instanceName(item) : row.name
     }
     const item = freeSource(row)
-    return item?.step || item?.name || row.name
+    return item ? freeInstanceName(item, freeItems()) : row.name
   }
 
   function newFlowUid(): string {
@@ -197,6 +210,7 @@ export function useFlowLegacyQueue(options: {
           kind: item.kind as FreeItem['kind'],
           name: item.key,
           enabled: true,
+          step: newFreeItemStep(draft, item.key, uid),
         })
       })
       const added = rows.value.find(row => row.uid === uid)
@@ -233,7 +247,7 @@ export function useFlowLegacyQueue(options: {
           uid,
           suffix: suffix ?? source.suffix,
           planUid: undefined,
-          step: undefined,
+          step: newFreeItemStep(draft, source.name, uid),
           enabled: source.enabled !== false,
         })
         selected = uid
@@ -266,7 +280,13 @@ export function useFlowLegacyQueue(options: {
       await options.update(draft => {
         const items = draft[freeKey].items
         uid = Math.max(0, ...items.map(entry => Number(entry.uid || 0))) + 1
-        items.push({ uid, kind: 'scriptgroup', name, enabled: true })
+        items.push({
+          uid,
+          kind: 'scriptgroup',
+          name,
+          enabled: true,
+          step: newFreeItemStep(draft, name, uid),
+        })
       })
       const added = rows.value.find(row => row.uid === uid)
       if (added) selectedUid.value = added.uid

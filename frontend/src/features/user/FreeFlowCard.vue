@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { UserActions } from './userActions'
 import type { Catalogs } from './useCatalogs'
 import type { Entry } from '../../shared/queue'
-import type { FlowsConfig, FreeFlowConfigKey, FreeItem } from '../../shared/flows'
+import { freeInstanceName, type FlowsConfig, type FreeFlowConfigKey, type FreeItem } from '../../shared/flows'
 import FlowQueuePane from './FlowQueuePane.vue'
 import GroupProjects from './GroupProjects.vue'
 
@@ -51,19 +51,8 @@ const selectedFreeRow = computed<Entry | null>(() => {
   return freeToEntry(selectedFree.value, index)
 })
 
-/** 与旧队列 stepName 同口径：同名自由项的最小 uid 用基名，其余用「基名-uid」。 */
 function freeInstance(item: FreeItem | null): string {
-  if (!item) return ''
-  if (item.step) return item.step
-  const all = flow.value.items
-  const rowId = (entry: FreeItem) => {
-    const index = all.indexOf(entry)
-    return Number.isFinite(Number(entry.uid)) ? Math.abs(Number(entry.uid)) : 900000 + index
-  }
-  const own = rowId(item)
-  const same = all.filter(entry => entry.kind === item.kind && entry.name === item.name)
-  const first = Math.min(...same.map(rowId))
-  return own === first ? item.name : `${item.name}-${own}`
+  return item ? freeInstanceName(item, flow.value.items) : ''
 }
 
 function freeRowUid(item: FreeItem, index: number) {

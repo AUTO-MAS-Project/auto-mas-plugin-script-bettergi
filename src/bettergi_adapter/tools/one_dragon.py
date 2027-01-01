@@ -719,7 +719,10 @@ def list_user_script_group_names(
     return [
         n
         for n in names
-        if not (_instance_base_name(n) and _instance_base_name(n) in base_set)
+        if not (
+            (_instance_base_name(n) and _instance_base_name(n) in base_set)
+            or _is_free_before_instance_name(n)
+        )
     ]
 
 
@@ -734,6 +737,17 @@ def _instance_base_name(name: str) -> str:
     if not sep or not tail.isdigit():
         return ""
     return head
+
+
+def _is_free_before_instance_name(name: str) -> bool:
+    """是否为自由流程（日常前）保留的高位数字实例键（不是可编辑的独立配置组）。"""
+
+    from .flows import FREE_BEFORE_INSTANCE_UID_BASE
+
+    if not _instance_base_name(name):
+        return False
+    tail = name.rpartition("-")[2]
+    return tail.isdigit() and int(tail) >= FREE_BEFORE_INSTANCE_UID_BASE
 
 
 def read_user_script_group(

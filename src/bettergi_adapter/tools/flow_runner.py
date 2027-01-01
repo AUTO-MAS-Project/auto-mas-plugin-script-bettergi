@@ -208,7 +208,11 @@ def daily_stamina_queue(steps: Sequence[Mapping[str, Any]]) -> list[dict[str, An
 def free_queue(
     flow_config: Mapping[str, Any], flow: str = flows.FLOW_FREE
 ) -> list[dict[str, Any]]:
-    """从 v2 的 ``free``（日常后）或 ``freeBefore``（日常前）生成执行层队列行（仅启用、仅非内置）。"""
+    """从 v2 的 ``free``（日常后）或 ``freeBefore``（日常前）生成执行层队列行（仅启用、仅非内置）。
+
+    ``step`` 使用 ``flows.plan_free`` 规范化的实例名：日常前恒为独立键，旧 free
+    保持既有实例键；物化时据此定位各自的 owner 副本。
+    """
 
     rows: list[dict[str, Any]] = []
     for item in flows.plan_free(flow_config, flow=flow):

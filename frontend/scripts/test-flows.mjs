@@ -3,9 +3,12 @@ import test from 'node:test'
 import {
   COMBAT_TYPES,
   FLOW_KEYS,
+  FREE_BEFORE_INSTANCE_UID_BASE,
   FREE_FLOW_KEYS,
+  allocateFreeBeforeInstanceKey,
   dailySequence,
   dailySummary,
+  freeInstanceName,
   isFreeEligibleName,
   moveStamina,
 } from '../src/shared/flows.ts'
@@ -78,4 +81,32 @@ test('流程固定顺序为活动→自由（日常前）→日常→自由（�
   assert.equal(cfg.free.enabled, false)
   assert.deepEqual(cfg.freeBefore.items.map(x => x.name), ['日常前组'])
   assert.deepEqual(cfg.free.items.map(x => x.name), ['日常后脚本'])
+})
+
+test('同源组在日常前拿到独立实例键，旧 free 的基名/uid 实例键保持不变', () => {
+  const afterItems = [
+    { uid: 1, kind: 'scriptgroup', name: '同一来源组', enabled: true },
+    { uid: 2, kind: 'scriptgroup', name: '同一来源组', enabled: true },
+    { uid: 3, kind: 'js', name: '旧脚本', step: '旧脚本显式键', enabled: true },
+  ]
+  assert.equal(freeInstanceName(afterItems[0], afterItems), '同一来源组')
+  assert.equal(freeInstanceName(afterItems[1], afterItems), '同一来源组-2')
+  assert.equal(freeInstanceName(afterItems[2], afterItems), '旧脚本显式键')
+
+  const beforeItems = []
+  const key1 = allocateFreeBeforeInstanceKey(beforeItems, afterItems, '同一来源组', 1)
+  assert.equal(key1, `同一来源组-${FREE_BEFORE_INSTANCE_UID_BASE + 1}`)
+  assert.notEqual(key1, freeInstanceName(afterItems[0], afterItems))
+  beforeItems.push({ uid: 1, kind: 'scriptgroup', name: '同一来源组', step: key1, enabled: true })
+  const key2 = allocateFreeBeforeInstanceKey(beforeItems, afterItems, '同一来源组', 2)
+  assert.equal(key2, `同一来源组-${FREE_BEFORE_INSTANCE_UID_BASE + 2}`)
+  assert.notEqual(key1, key2)
+  assert.equal(freeInstanceName(beforeItems[0], beforeItems), key1)
+
+  // 旧流程若已显式占用同值键，新分配的键自动避让，不与旧副本合并。
+  const collidingAfter = [
+    { uid: 1, kind: 'scriptgroup', name: '同名', step: `同名-${FREE_BEFORE_INSTANCE_UID_BASE + 5}`, enabled: true },
+  ]
+  const avoided = allocateFreeBeforeInstanceKey([], collidingAfter, '同名', 5)
+  assert.equal(avoided, `同名-${FREE_BEFORE_INSTANCE_UID_BASE + 6}`)
 })

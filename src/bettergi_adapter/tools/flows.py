@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import uuid
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 FLOW_SCHEMA_VERSION = 2
 
@@ -41,6 +42,15 @@ FREE_FLOW_CONFIG_KEYS = {
     FLOW_FREE: "free",
 }
 """自由流程 ID → flows JSON 字段名。日常后沿用旧 ``free`` 字段以兼容存量配置。"""
+
+FREE_BEFORE_INSTANCE_UID_BASE = 900_000_000
+"""自由流程（日常前）实例键的数字后缀起点。
+
+实例键形如 ``{原组名}-{数字}``，沿用 ``one_dragon._instance_base_name`` 的
+``组名-数字`` 约定：首次编辑可回退读取原组合内容，保存后落独立 owner 副本。
+使用高位区间可避开旧 ``free`` 同组多实例的 ``组名-{小uid}`` 实例键，保证两段
+自由流程引用同一来源组时仍分别读写各自副本。
+"""
 
 
 def free_config_key(flow: str) -> str:
@@ -499,6 +509,84 @@ def validate_free_item(item: Any) -> dict[str, Any]:
     return out
 
 
+def _free_row_uid(item: Mapping[str, Any], index: int) -> int:
+    """与前端 ``freeInstance`` 的 rowUid 同口径（数字 uid 取绝对值，否则用位置回退）。"""
+
+    raw = item.get("uid")
+    if isinstance(raw, bool):
+        raw = int(raw)
+    elif raw is None:
+        raw = 0
+    elif isinstance(raw, str):
+        try:
+            raw = float(raw) if raw.strip() else 0.0
+        except ValueError:
+            return 900_000 + index
+    if isinstance(raw, (int, float)) and math.isfinite(raw):
+        return abs(int(raw))
+    return 900_000 + index
+
+
+def _free_before_instance_names(
+    rows: Sequence[Mapping[str, Any]],
+    reserved: Sequence[str] = (),
+) -> list[str]:
+    """为日常前的自由项分配/保留稳定实例键；已有且不冲突的规范实例键原样保留。"""
+
+    used = {str(name) for name in reserved if str(name)}
+    used.update(str(row.get("name") or "") for row in rows)
+    names: list[str] = []
+    for index, row in enumerate(rows):
+        name = str(row.get("name") or "")
+        current = str(row.get("step") or "").strip()
+        prefix = f"{name}-"
+        tail = current[len(prefix) :] if current.startswith(prefix) else ""
+        is_canonical_key = tail.isdigit() and int(tail) >= FREE_BEFORE_INSTANCE_UID_BASE
+        if is_canonical_key and current not in used:
+            names.append(current)
+            used.add(current)
+            continue
+        suffix = FREE_BEFORE_INSTANCE_UID_BASE + _free_row_uid(row, index)
+        candidate = f"{name}-{suffix}"
+        while candidate in used:
+            suffix += 1
+            candidate = f"{name}-{suffix}"
+        names.append(candidate)
+        used.add(candidate)
+    return names
+
+
+def free_instance_names(flow: str, items: Sequence[Mapping[str, Any]]) -> list[str]:
+    """返回某段自由流程每个条目在 owner 副本/执行层使用的实例名（与前端同口径）。
+
+    * 旧 ``free``（日常后）：保持既有实例键语义——显式 ``step`` 优先；否则同组
+      最小 uid 用基名，其余用 ``基名-uid``。
+    * 新 ``free_before``（日常前）：一律使用独立实例键（持久化在 ``step``）；
+      缺省时按高位数字后缀确定性补齐，不与旧 ``free`` 的基名/实例键冲突。
+    """
+
+    free_config_key(flow)
+    rows = [item for item in items if isinstance(item, Mapping)]
+    if flow == FLOW_FREE_BEFORE:
+        return _free_before_instance_names(rows)
+    ids = [_free_row_uid(row, index) for index, row in enumerate(rows)]
+    names: list[str] = []
+    for index, row in enumerate(rows):
+        explicit = str(row.get("step") or "").strip()
+        if explicit:
+            names.append(explicit)
+            continue
+        name = str(row.get("name") or "")
+        first = min(
+            ids[other]
+            for other, candidate in enumerate(rows)
+            if candidate.get("kind") == row.get("kind")
+            and candidate.get("name") == row.get("name")
+        )
+        names.append(name if ids[index] == first else f"{name}-{ids[index]}")
+    return names
+
+
 def validate_flows(raw: Any) -> dict[str, Any]:
     """严格校验已保存的 v2；非法配置拒绝运行/保存，不猜测修复成某个任务。"""
 
@@ -575,6 +663,19 @@ def validate_flows(raw: Any) -> dict[str, Any]:
     if not isinstance(before_items, list):
         raise ValueError("freeBefore.items 必须是列表")
     clean_before_items = [validate_free_item(item) for item in before_items]
+    # 新流程为每个条目分配稳定独立实例键；旧 free 的键/回退规则保持不变，仅把
+    # 其已占用的名称列为保留项，避免两段流程引用同一来源组时撞到同一 owner 副本。
+    reserved = {
+        str(item.get("name") or "")
+        for item in clean_items
+        if str(item.get("name") or "")
+    }
+    reserved.update(free_instance_names(FLOW_FREE, clean_items))
+    for item, instance in zip(
+        clean_before_items,
+        _free_before_instance_names(clean_before_items, sorted(reserved)),
+    ):
+        item["step"] = instance
     return {
         "version": FLOW_SCHEMA_VERSION,
         "activity": {
@@ -664,16 +765,24 @@ def plan_daily(flows: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def plan_free(flows: Mapping[str, Any], flow: str = FLOW_FREE) -> list[dict[str, Any]]:
-    """返回某个自由流程的启用项；``flow`` 为 ``free``（日常后）或 ``free_before``（日常前）。"""
+    """返回某个自由流程的启用项；``flow`` 为 ``free``（日常后）或 ``free_before``（日常前）。
+
+    返回副本带规范化后的 ``step`` 实例名，执行层 ``free_queue`` 与右栏编辑读取同一
+    解析结果，避免同名来源组在两段流程里共用一份 owner 副本。
+    """
 
     free = flows.get(free_config_key(flow)) or {}
     if not _bool_enabled(free.get("enabled"), False):
         return []
+    raw_items = [item for item in (free.get("items") or []) if isinstance(item, dict)]
+    instances = free_instance_names(flow, raw_items)
     out: list[dict[str, Any]] = []
-    for item in free.get("items") or []:
-        if not isinstance(item, dict) or not _bool_enabled(item.get("enabled"), True):
+    for item, instance in zip(raw_items, instances):
+        if not _bool_enabled(item.get("enabled"), True):
             continue
-        out.append(validate_free_item(item))
+        cleaned = validate_free_item(item)
+        cleaned["step"] = instance
+        out.append(cleaned)
     return out
 
 

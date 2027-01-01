@@ -44,7 +44,11 @@ test('四流程按固定顺序渲染，两段自由流程复用同一个卡片�
   const adapter = source('useFlowLegacyQueue.ts')
   assert.match(adapter, /options\.freeKey \?\? 'free'/)
   assert.match(adapter, /draft\[freeKey\]\.items/)
-  assert.ok(!adapter.includes('draft.free.items'))
+  // 日常前新增/复制/新建配置组都写入稳定独立实例键（写入 item.step，供后端读写与执行共用）。
+  assert.match(adapter, /allocateFreeBeforeInstanceKey/)
+  assert.ok([...adapter.matchAll(/step:\s*newFreeItemStep\(/g)].length >= 3)
+  // 只允许读取旧 free 的实例键做避让；写入必须走当前流程键。
+  assert.ok(!/draft\.free\.items\s*(?:=|\.push|\.splice)/.test(adapter))
   assert.ok(!adapter.includes('flows.value?.free.items'))
   // 队列面板把流程键传给适配器，并用各自流程名生成移除确认文案。
   const pane = source('FlowQueuePane.vue')
