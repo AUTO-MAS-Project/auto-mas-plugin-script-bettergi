@@ -17,6 +17,8 @@ defineProps<{
   clearConfirmTitle?: string
   showCreateBlank?: boolean
   addChoices?: { value: string; label: string }[]
+  inlineMode?: boolean
+  expandedUid?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -27,6 +29,7 @@ const emit = defineEmits<{
   remove: [row: Entry]
   removeMany: [rows: Entry[]]
   addChoice: [value: string]
+  toggleRow: [row: Entry]
 }>()
 </script>
 
@@ -41,6 +44,8 @@ const emit = defineEmits<{
     :clear-confirm-title="clearConfirmTitle"
     :show-create-blank="showCreateBlank"
     :add-choices="addChoices"
+    :inline-mode="inlineMode"
+    :expanded-uid="expandedUid"
     @add="emit('add')"
     @duplicate="emit('duplicate', $event)"
     @rename="emit('rename', $event)"
@@ -48,5 +53,10 @@ const emit = defineEmits<{
     @remove="emit('remove', $event)"
     @remove-many="emit('removeMany', $event)"
     @add-choice="emit('addChoice', $event)"
-  />
+    @toggle-row="emit('toggleRow', $event)"
+  >
+    <template #row-detail="slotProps">
+      <slot name="row-detail" v-bind="slotProps" />
+    </template>
+  </DragonQueueList>
 </template>

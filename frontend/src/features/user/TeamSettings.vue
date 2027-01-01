@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import draggable from 'vuedraggable'
 import {
   CopyOutlined,
@@ -9,6 +9,7 @@ import {
   FullscreenOutlined,
   HolderOutlined,
   LockOutlined,
+  MoreOutlined,
   PlusOutlined,
 } from '@ant-design/icons-vue'
 import { SectionCard, SwitchTile } from '@auto-mas/ui'
@@ -20,6 +21,7 @@ import {
   defaultTeamFieldPatch,
   defaultTeamName,
   defaultTeamStrategy,
+  nextTeamCopyName,
 } from '../../shared/teamDefaults'
 import {
   DEFAULT_ADVANCED_STRATEGY_NAME,
@@ -43,10 +45,33 @@ import { domainNameLabel, domainRewardLabel } from '../../shared/domainLabels'
 import SettingsPicker from './SettingsPicker.vue'
 import StrategyPickerModal from './StrategyPickerModal.vue'
 import TeamAdvancedStrategyModal from './TeamAdvancedStrategyModal.vue'
+import { useTeamNarrowModePreference } from './useNarrowMode'
 
 const pluginPopupContainer = usePopupContainer()
 /** 队伍配置表格放大：同一份 DOM 原位固定为浮层，不复制表格状态/编辑器实例。 */
 const teamZoomOpen = ref(false)
+/** 队伍卡片独立偏好：不与流程列表共用开关或本地记录。 */
+const teamNarrowMode = useTeamNarrowModePreference()
+function setTeamNarrowMode(value: unknown) {
+  teamNarrowMode.value = Boolean(value)
+}
+/** 卡片拖拽结束后瞬时不把收尾点击当成“打开编辑”。 */
+const cardDragging = ref(false)
+let suppressCardClickAfterDrag = false
+let cardDragClickTimer: ReturnType<typeof setTimeout> | undefined
+
+function beginCardDrag() {
+  if (cardDragClickTimer) {
+    clearTimeout(cardDragClickTimer)
+    cardDragClickTimer = undefined
+  }
+  suppressCardClickAfterDrag = false
+  cardDragging.value = true
+}
+
+onBeforeUnmount(() => {
+  if (cardDragClickTimer) clearTimeout(cardDragClickTimer)
+})
 
 type Scene = 'domain' | 'leyline' | 'boss'
 type Condition = Record<string, string>
@@ -70,7 +95,7 @@ const props = defineProps<{
   /** 自动首领讨伐的候选首领（后端扫描 BGI 路径资产得出，新增首领无需改前端） */
   bosses: Boss[]
   disabled: boolean
-  t: (key: string) => string
+  t: (key: string, params?: Record<string, string | number>) => string
   /** 打开 BetterGI 目录（「打开策略目录」用；缺省时不渲染该按钮） */
   openTarget?: (key: OpenTarget) => void
 }>()
@@ -366,7 +391,16 @@ function edit(at?: number) {
   inlineError.value = ''
   inlineEdit.value = null
   activeScene.value = 'domain'
-  const row = at === undefined ? empty() : (JSON.parse(JSON.stringify(rows.value[at])) as Team)
+  const row =
+    at === undefined
+      ? empty()
+      : at === DEFAULT_ROW
+        ? {
+            ...empty(),
+            name: generalTeamName.value,
+            strategy: generalStrategyValue.value,
+          }
+        : (JSON.parse(JSON.stringify(rows.value[at])) as Team)
   row.advancedStrategy = advancedName(row.advancedStrategy)
   row.scenes = { ...empty().scenes, ...row.scenes }
   draft.value = row
@@ -378,17 +412,82 @@ function closeModal() {
   draft.value = undefined
 }
 
+/** 卡片正文单击/键盘进入弹窗；独立开关、拖拽柄和更多菜单不属于这个入口。 */
+function openTeamCard(at: number) {
+  if (disabled.value || modalOpen.value || cardDragging.value || suppressCardClickAfterDrag) return
+  edit(at)
+}
+
+function onCardContextMenu(at: number) {
+  if (disabled.value || modalOpen.value || at === DEFAULT_ROW) return
+  void requestDelete(at)
+}
+
+/** 表格删除按钮、卡片右键与卡片更多菜单统一走确认，取消不写配置。 */
+async function requestDelete(at: number) {
+  if (disabled.value) return
+  const target = rows.value[at]
+  if (!target) return
+  const result = await editor.panel.confirm({
+    title: t('bettergiTeamDeleteTitle'),
+    message: t('bettergiTeamDeleteConfirm', { name: target.name }),
+    confirmText: t('bettergiTeamDelete'),
+    cancelText: t('cancel'),
+    danger: true,
+  })
+  if (!result.confirmed || disabled.value) return
+  const current = rows.value.indexOf(target)
+  if (current >= 0) persist(rows.value.filter((_, idx) => idx !== current))
+}
+
+/** 通用兜底队伍复制为可编辑的自定义队伍；默认行本身始终不落入 teams。 */
+function duplicateTeam(at: number) {
+  if (disabled.value) return
+  if (at === DEFAULT_ROW) {
+    const fallback = t('bettergiTeamGeneralName')
+    const name = nextTeamCopyName(
+      generalTeamName.value.trim() || fallback,
+      rows.value.map(row => row.name),
+      fallback
+    )
+    const copy: Team = {
+      ...empty(),
+      name,
+      strategy: generalStrategyValue.value,
+    }
+    persist([...rows.value, copy])
+    return
+  }
+  const source = rows.value[at]
+  if (!source) return
+  persist([...rows.value.slice(0, at + 1), source, ...rows.value.slice(at + 1)])
+}
+
+function handleCardAction(key: string | number, at: number) {
+  if (disabled.value) return
+  if (key === 'duplicate') duplicateTeam(at)
+  else if (key === 'delete' && at !== DEFAULT_ROW) void requestDelete(at)
+}
+
 /** 拖拽排序：只算新顺序，`@end` 时整表落库（与队列列表同口径）。 */
 function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
+  cardDragging.value = false
+  suppressCardClickAfterDrag = true
+  cardDragClickTimer = setTimeout(() => {
+    suppressCardClickAfterDrag = false
+    cardDragClickTimer = undefined
+  }, 0)
   const { oldIndex, newIndex } = event
   if (oldIndex == null || newIndex == null || oldIndex === newIndex) return
   if (disabled.value) return
   persist(move(rows.value, oldIndex, newIndex))
 }
 
+type SceneTag = { key: string; text: string; tone: TeamSceneTone }
+
 /** 行内场景摘要：按场景类别着色的标签。 */
-function sceneTags(team: Team): { key: string; text: string; tone: TeamSceneTone }[] {
-  const tags: { key: string; text: string; tone: TeamSceneTone }[] = []
+function sceneTags(team: Team): SceneTag[] {
+  const tags: SceneTag[] = []
   const push = (kind: Scene, condition: Condition) => {
     const text =
       kind === 'domain'
@@ -409,8 +508,23 @@ function sceneTags(team: Team): { key: string; text: string; tone: TeamSceneTone
   return tags
 }
 
+/** 卡片场景摘要最多两行三列六个标签；更多条件只在字段名下方显示剩余数量。 */
+function cardSceneSummary(team: Team): { tags: SceneTag[]; more: number; hidden: string } {
+  const tags = sceneTags(team)
+  if (tags.length <= 6) return { tags, more: 0, hidden: '' }
+  return {
+    tags: tags.slice(0, 6),
+    more: tags.length - 6,
+    hidden: tags.slice(6).map(tag => tag.text).join('、'),
+  }
+}
+
 function submit() {
   if (!draft.value) return
+  if (index.value === DEFAULT_ROW) {
+    submitGeneral()
+    return
+  }
   const name = draft.value.name.trim()
   if (!name) {
     validation.value = t('bettergiTeamNameRequired')
@@ -440,6 +554,26 @@ function submit() {
   void runOperation(async () => {
     await saveTaskFields(editor, { teams: JSON.stringify(next) })
     // 只有落库成功才关弹窗：失败时保留草稿让用户接着改
+    closeModal()
+  })
+}
+
+/** 通用队伍弹窗只回写它真正拥有的顶部字段；高级策略固定默认、备注/场景不适用。 */
+function submitGeneral() {
+  const draftTeam = draft.value
+  if (!draftTeam) return
+  const patch: Record<string, string> = {}
+  const name = draftTeam.name.trim()
+  if (name !== generalTeamName.value) patch.party_name = name
+  if (draftTeam.strategy !== generalStrategyValue.value) {
+    patch.auto_boss_strategy_name = draftTeam.strategy
+  }
+  if (!Object.keys(patch).length) {
+    closeModal()
+    return
+  }
+  void runOperation(async () => {
+    await saveTaskFields(editor, patch)
     closeModal()
   })
 }
@@ -507,10 +641,20 @@ const bossesInRegion = (region?: string): Option[] =>
             <template #icon><FolderOpenOutlined /></template>
             {{ t('bettergiTeamOpenStrategyDir') }}
           </a-button>
-          <a-button class="bgi-team-zoom-button" @click="teamZoomOpen = true">
-            <template #icon><FullscreenOutlined /></template>
-            {{ t('bettergiGroupSettingsZoom') }}
-          </a-button>
+          <div class="bgi-team-toolbar-right">
+            <div class="bgi-team-narrow-setting">
+              <span class="bgi-team-narrow-label">{{ t('bettergiTeamNarrowMode') }}</span>
+              <a-switch
+                :checked="teamNarrowMode"
+                :aria-label="t('bettergiTeamNarrowMode')"
+                @change="setTeamNarrowMode"
+              />
+            </div>
+            <a-button class="bgi-team-zoom-button" @click="teamZoomOpen = true">
+              <template #icon><FullscreenOutlined /></template>
+              {{ t('bettergiGroupSettingsZoom') }}
+            </a-button>
+          </div>
         </div>
 
         <!-- 放大：同一份表格 DOM 原位固定为宽屏浮层，不移动节点、不复制状态。 -->
@@ -522,7 +666,7 @@ const bossesInRegion = (region?: string): Option[] =>
               {{ t('bettergiExitZoom') }}
             </a-button>
           </div>
-        <div class="bgi-team-table" role="table">
+        <div v-if="!teamNarrowMode" class="bgi-team-table" role="table">
           <div class="bgi-team-table-header" role="row">
             <span role="columnheader" />
             <span role="columnheader">{{ t('bettergiTeamEnabledColumn') }}</span>
@@ -605,9 +749,31 @@ const bossesInRegion = (region?: string): Option[] =>
               </a-tag>
             </span>
             <span class="bgi-team-actions" role="cell">
-              <a-tooltip :title="t('bettergiTeamDefaultProtectedTip')">
-                <LockOutlined class="bgi-team-default-lock" />
-              </a-tooltip>
+              <a-space size="small">
+                <a-tooltip :title="t('bettergiTeamEdit')">
+                  <a-button
+                    size="small"
+                    :disabled="disabled"
+                    :aria-label="t('bettergiTeamEditGeneralTitle')"
+                    @click="edit(DEFAULT_ROW)"
+                  >
+                    <template #icon><EditOutlined /></template>
+                  </a-button>
+                </a-tooltip>
+                <a-tooltip :title="t('bettergiTeamDuplicate')">
+                  <a-button
+                    size="small"
+                    :disabled="disabled"
+                    :aria-label="t('bettergiTeamDuplicate')"
+                    @click="duplicateTeam(DEFAULT_ROW)"
+                  >
+                    <template #icon><CopyOutlined /></template>
+                  </a-button>
+                </a-tooltip>
+                <a-tooltip :title="t('bettergiTeamDefaultProtectedTip')">
+                  <LockOutlined class="bgi-team-default-lock" />
+                </a-tooltip>
+              </a-space>
             </span>
           </div>
           <draggable
@@ -735,9 +901,7 @@ const bossesInRegion = (region?: string): Option[] =>
                       <a-button
                         size="small"
                         :disabled="disabled"
-                        @click="
-                          persist([...rows.slice(0, at + 1), element, ...rows.slice(at + 1)])
-                        "
+                        @click="duplicateTeam(at)"
                       >
                         <template #icon><CopyOutlined /></template>
                       </a-button>
@@ -747,7 +911,7 @@ const bossesInRegion = (region?: string): Option[] =>
                         size="small"
                         danger
                         :disabled="disabled"
-                        @click="persist(rows.filter((_, idx) => idx !== at))"
+                        @click="requestDelete(at)"
                       >
                         <template #icon><DeleteOutlined /></template>
                       </a-button>
@@ -758,13 +922,229 @@ const bossesInRegion = (region?: string): Option[] =>
             </template>
           </draggable>
         </div>
+        <div v-else class="bgi-team-cards">
+          <p class="bgi-team-card-hint">{{ t('bettergiTeamCardHint') }}</p>
+          <div class="bgi-team-card-list" role="list" :aria-label="t('bettergiTeamConfig')">
+            <article
+              class="bgi-team-card bgi-team-card--default"
+              :class="{ 'is-locked': disabled, 'is-editing': modalOpen && index === DEFAULT_ROW }"
+              role="listitem"
+              :tabindex="disabled ? -1 : 0"
+              :aria-label="t('bettergiTeamEditGeneralTitle')"
+              @click="openTeamCard(DEFAULT_ROW)"
+              @keydown.enter.space.self.prevent="openTeamCard(DEFAULT_ROW)"
+              @contextmenu.prevent
+            >
+              <header class="bgi-team-card-head">
+                <span class="bgi-team-card-grip bgi-team-card-grip--fixed" aria-hidden="true">
+                  <LockOutlined />
+                </span>
+                <span class="bgi-team-card-name">
+                  {{ generalTeamName || t('bettergiTeamGeneralName') }}
+                </span>
+                <span class="bgi-team-card-controls">
+                  <span class="bgi-team-card-control" @click.stop @contextmenu.stop.prevent>
+                    <a-switch
+                      size="small"
+                      :checked="true"
+                      disabled
+                      :aria-label="t('bettergiTeamDefaultEnabledTip')"
+                    />
+                  </span>
+                  <span class="bgi-team-card-control" @click.stop @contextmenu.stop.prevent>
+                    <a-dropdown :trigger="['click']">
+                      <a-button
+                        type="text"
+                        size="small"
+                        class="bgi-team-card-more"
+                        :disabled="disabled"
+                        :aria-label="t('bettergiTeamMoreActions')"
+                      >
+                        <template #icon><MoreOutlined /></template>
+                      </a-button>
+                      <template #overlay>
+                        <a-menu
+                          @click="
+                            (info: { key?: string | number }) =>
+                              handleCardAction(info.key ?? '', DEFAULT_ROW)
+                          "
+                        >
+                          <a-menu-item key="duplicate">
+                            {{ t('bettergiTeamDuplicate') }}
+                          </a-menu-item>
+                        </a-menu>
+                      </template>
+                    </a-dropdown>
+                  </span>
+                </span>
+              </header>
+              <div class="bgi-team-card-body">
+                <div class="bgi-team-card-field">
+                  <span class="bgi-team-card-label">{{ t('bettergiTeamStrategyColumn') }}</span>
+                  <span class="bgi-team-card-value">{{ strategyLabel(generalStrategyValue) }}</span>
+                </div>
+                <div class="bgi-team-card-field">
+                  <span class="bgi-team-card-label">
+                    {{ t('bettergiTeamAdvancedStrategyColumn') }}
+                  </span>
+                  <span class="bgi-team-card-value">
+                    {{ t('bettergiTeamDefaultAdvancedStrategy') }}
+                  </span>
+                </div>
+                <div class="bgi-team-card-field">
+                  <span class="bgi-team-card-label">{{ t('bettergiTeamSceneColumn') }}</span>
+                  <div class="bgi-team-card-tags">
+                    <a-tag
+                      size="small"
+                      class="bgi-team-scene-tag bgi-team-scene-tag--neutral bgi-team-default-scene"
+                      :title="t('bettergiTeamGeneralHint')"
+                    >
+                      {{ t('bettergiTeamDefaultScene') }}
+                    </a-tag>
+                  </div>
+                </div>
+              </div>
+            </article>
+            <draggable
+              :model-value="rows"
+              item-key="name"
+              handle=".bgi-team-drag"
+              :animation="200"
+              :disabled="disabled || modalOpen"
+              class="bgi-team-card-draggable"
+              @start="beginCardDrag"
+              @end="onDragEnd"
+            >
+              <template #item="{ element, index: at }: { element: Team; index: number }">
+                <article
+                  class="bgi-team-card"
+                  :class="{
+                    'is-inactive': element.enabled === false,
+                    'is-locked': disabled,
+                    'is-editing': modalOpen && index === at,
+                  }"
+                  role="listitem"
+                  :tabindex="disabled ? -1 : 0"
+                  :aria-label="`${t('bettergiTeamEdit')} ${element.name}`"
+                  @click="openTeamCard(at)"
+                  @keydown.enter.space.self.prevent="openTeamCard(at)"
+                  @contextmenu.prevent="onCardContextMenu(at)"
+                >
+                  <header class="bgi-team-card-head">
+                    <span
+                      class="bgi-team-drag bgi-team-card-drag-area"
+                      :title="t('bettergiTeamDragTip')"
+                      @contextmenu.stop.prevent
+                    >
+                      <span class="bgi-team-card-grip" aria-hidden="true">
+                        <HolderOutlined />
+                      </span>
+                      <span class="bgi-team-card-name">{{ element.name }}</span>
+                    </span>
+                    <span class="bgi-team-card-controls">
+                      <span class="bgi-team-card-control" @click.stop @contextmenu.stop.prevent>
+                        <a-switch
+                          size="small"
+                          :checked="element.enabled !== false"
+                          :disabled="disabled"
+                          :aria-label="t('bettergiTeamEnabledColumn')"
+                          @change="(value: unknown) => toggle(at, Boolean(value))"
+                        />
+                      </span>
+                      <span class="bgi-team-card-control" @click.stop @contextmenu.stop.prevent>
+                        <a-dropdown :trigger="['click']">
+                          <a-button
+                            type="text"
+                            size="small"
+                            class="bgi-team-card-more"
+                            :disabled="disabled"
+                            :aria-label="t('bettergiTeamMoreActions')"
+                          >
+                            <template #icon><MoreOutlined /></template>
+                          </a-button>
+                          <template #overlay>
+                            <a-menu
+                              @click="
+                                (info: { key?: string | number }) =>
+                                  handleCardAction(info.key ?? '', at)
+                              "
+                            >
+                              <a-menu-item key="duplicate">
+                                {{ t('bettergiTeamDuplicate') }}
+                              </a-menu-item>
+                              <a-menu-item key="delete" danger>
+                                {{ t('bettergiTeamDelete') }}
+                              </a-menu-item>
+                            </a-menu>
+                          </template>
+                        </a-dropdown>
+                      </span>
+                    </span>
+                  </header>
+                  <div class="bgi-team-card-body">
+                    <div class="bgi-team-card-field">
+                      <span class="bgi-team-card-label">
+                        {{ t('bettergiTeamStrategyColumn') }}
+                      </span>
+                      <span class="bgi-team-card-value">{{ strategyLabel(element.strategy) }}</span>
+                    </div>
+                    <div class="bgi-team-card-field">
+                      <span class="bgi-team-card-label">
+                        {{ t('bettergiTeamAdvancedStrategyColumn') }}
+                      </span>
+                      <span class="bgi-team-card-value">
+                        {{ advancedStrategyLabel(advancedName(element.advancedStrategy), t) }}
+                      </span>
+                    </div>
+                    <div v-if="element.note" class="bgi-team-card-field">
+                      <span class="bgi-team-card-label">{{ t('bettergiTeamNoteColumn') }}</span>
+                      <span class="bgi-team-card-value bgi-team-card-note" :title="element.note">
+                        {{ element.note }}
+                      </span>
+                    </div>
+                    <div class="bgi-team-card-field">
+                      <span class="bgi-team-card-label">
+                        {{ t('bettergiTeamSceneColumn') }}
+                        <small
+                          v-if="cardSceneSummary(element).more"
+                          class="bgi-team-card-overflow"
+                          :title="cardSceneSummary(element).hidden"
+                        >
+                          +{{ cardSceneSummary(element).more }}
+                        </small>
+                      </span>
+                      <div v-if="sceneTags(element).length" class="bgi-team-card-tags">
+                        <a-tag
+                          v-for="tag in cardSceneSummary(element).tags"
+                          :key="tag.key"
+                          size="small"
+                          :title="tag.text"
+                          :class="['bgi-team-scene-tag', `bgi-team-scene-tag--${tag.tone}`]"
+                        >
+                          {{ tag.text }}
+                        </a-tag>
+                      </div>
+                      <span v-else class="bgi-team-muted">—</span>
+                    </div>
+                  </div>
+                </article>
+              </template>
+            </draggable>
+          </div>
+        </div>
         </div>
         <a-alert v-if="inlineError" type="error" show-icon :message="inlineError" />
 
         <a-modal
           :get-container="pluginPopupContainer"
           v-model:open="modalOpen"
-          :title="index === undefined ? t('bettergiTeamAdd') : t('bettergiTeamEditTitle')"
+          :title="
+            index === undefined
+              ? t('bettergiTeamAdd')
+              : index === DEFAULT_ROW
+                ? t('bettergiTeamEditGeneralTitle')
+                : t('bettergiTeamEditTitle')
+          "
           :width="920"
           :ok-text="t('save')"
           :cancel-text="t('cancel')"
@@ -776,12 +1156,12 @@ const bossesInRegion = (region?: string): Option[] =>
                  「文字在左、控件在右」的横向排布（与左右两列不一致） -->
             <a-form layout="vertical" class="bgi-team-form">
               <a-row :gutter="[16, 0]">
-                <a-col :xs="24" :md="6">
+                <a-col :xs="24" :md="index === DEFAULT_ROW ? 8 : 6">
                   <a-form-item :label="t('bettergiTeamNameColumn')">
                     <a-input v-model:value="form.name" size="large" :disabled="disabled" />
                   </a-form-item>
                 </a-col>
-                <a-col :xs="24" :md="6">
+                <a-col :xs="24" :md="index === DEFAULT_ROW ? 8 : 6">
                   <SettingsPicker
                     :editor="editor"
                     :field="teamStrategyField"
@@ -791,7 +1171,7 @@ const bossesInRegion = (region?: string): Option[] =>
                     @clear="clearDraftStrategy"
                   />
                 </a-col>
-                <a-col :xs="24" :md="6">
+                <a-col :xs="24" :md="index === DEFAULT_ROW ? 8 : 6">
                   <a-form-item :label="t('bettergiTeamAdvancedStrategyColumn')">
                     <a-select
                       v-model:value="form.advancedStrategy"
@@ -799,11 +1179,11 @@ const bossesInRegion = (region?: string): Option[] =>
                       :options="advancedStrategyOptions"
                       :show-search="true"
                       option-filter-prop="label"
-                      :disabled="disabled"
+                      :disabled="disabled || index === DEFAULT_ROW"
                     />
                   </a-form-item>
                 </a-col>
-                <a-col :xs="24" :md="6">
+                <a-col v-if="index !== DEFAULT_ROW" :xs="24" :md="6">
                   <a-form-item :label="t('bettergiTeamNoteColumn')">
                     <a-input v-model:value="form.note" size="large" :disabled="disabled" />
                   </a-form-item>
@@ -811,9 +1191,15 @@ const bossesInRegion = (region?: string): Option[] =>
               </a-row>
             </a-form>
 
-            <a-alert type="info" show-icon :message="t('bettergiTeamSceneDialogTip')" />
+            <a-alert
+              type="info"
+              show-icon
+              :message="
+                t(index === DEFAULT_ROW ? 'bettergiTeamGeneralHint' : 'bettergiTeamSceneDialogTip')
+              "
+            />
 
-            <a-tabs v-model:activeKey="activeScene" size="small">
+            <a-tabs v-if="index !== DEFAULT_ROW" v-model:activeKey="activeScene" size="small">
               <a-tab-pane v-for="scene in scenes" :key="scene.kind" :tab="t(scene.label)">
                 <div class="bgi-stack">
                   <div
@@ -976,6 +1362,13 @@ const bossesInRegion = (region?: string): Option[] =>
   overflow: auto;
 }
 
+.bgi-team-zoom-host.is-zoomed .bgi-team-cards {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
 .bgi-team-table-header {
   display: grid;
   grid-template-columns: var(--bgi-team-columns);
@@ -1029,12 +1422,34 @@ const bossesInRegion = (region?: string): Option[] =>
 .bgi-team-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-/* 放大固定在工具栏最右；即使缺少“打开策略目录”也靠右对齐。 */
-.bgi-team-zoom-button {
+.bgi-team-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-left: auto;
+}
+
+.bgi-team-narrow-setting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  white-space: nowrap;
+}
+
+.bgi-team-narrow-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 放大固定在工具栏最右；新的队伍窄屏开关紧邻其左侧。 */
+.bgi-team-zoom-button {
+  margin-left: 0;
 }
 
 /* 拖拽热区：只这一小块能拖，行内按钮与勾选不误触 */
@@ -1230,6 +1645,256 @@ const bossesInRegion = (region?: string): Option[] =>
   color: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.25));
 }
 
+.bgi-team-cards,
+.bgi-team-card-list,
+.bgi-team-card-draggable {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bgi-team-card-hint {
+  margin: 0 2px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.bgi-team-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+  background: var(--ant-color-bg-container);
+  color: var(--ant-color-text);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.bgi-team-card:hover:not(.is-locked) {
+  border-color: var(--ant-color-primary-border, var(--ant-color-primary, #4096ff));
+  background: var(--ant-color-fill-alter, rgba(128, 128, 128, 0.04));
+}
+
+.bgi-team-card:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #4096ff);
+  outline-offset: 1px;
+}
+
+.bgi-team-card.is-editing {
+  border-color: var(--ant-color-primary, #4096ff);
+  box-shadow: 0 0 0 1px var(--ant-color-primary-border, rgba(64, 150, 255, 0.2));
+}
+
+.bgi-team-card.is-inactive {
+  border-style: dashed;
+  background: var(--ant-color-fill-quaternary, rgba(128, 128, 128, 0.04));
+}
+
+.bgi-team-card.is-inactive .bgi-team-card-name,
+.bgi-team-card.is-inactive .bgi-team-card-value {
+  color: var(--ant-color-text-secondary);
+}
+
+.bgi-team-card.is-locked {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.bgi-team-card--default {
+  border-color: var(--ant-color-primary-border, rgba(64, 150, 255, 0.45));
+  background: var(--ant-color-primary-bg, rgba(64, 150, 255, 0.06));
+}
+
+.bgi-team-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bgi-team-card-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: -3px 0 -3px -6px;
+  border-radius: 6px;
+  color: var(--ant-color-text-tertiary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.bgi-team-card-grip:hover {
+  background: var(--ant-color-fill-secondary, rgba(128, 128, 128, 0.08));
+  color: var(--ant-color-text-secondary);
+}
+
+.bgi-team-card-grip:active {
+  cursor: grabbing;
+}
+
+.bgi-team-card-grip--fixed {
+  color: var(--ant-color-text-secondary);
+  cursor: default;
+  pointer-events: none;
+}
+
+.bgi-team-card-drag-area {
+  box-sizing: border-box;
+  flex: 0 0 66.666%;
+  max-width: 66.666%;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: -3px 0 -3px -6px;
+  padding: 3px 4px 3px 6px;
+  border-radius: 6px;
+  cursor: grab;
+  transition: background-color 0.15s ease;
+}
+
+.bgi-team-card-drag-area:hover {
+  background: var(--ant-color-fill-secondary, rgba(128, 128, 128, 0.08));
+}
+
+.bgi-team-card-drag-area:active {
+  cursor: grabbing;
+}
+
+.bgi-team-card-drag-area .bgi-team-card-grip {
+  margin: 0;
+  cursor: inherit;
+}
+
+.bgi-team-card-drag-area:hover .bgi-team-card-grip {
+  background: transparent;
+  color: var(--ant-color-text-secondary);
+}
+
+.bgi-team-card-name {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+  color: var(--ant-color-text);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.bgi-team-card-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.bgi-team-card-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+}
+
+.bgi-team-card-more {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  color: var(--ant-color-text-tertiary);
+}
+
+.bgi-team-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.bgi-team-card-field {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.bgi-team-card-label {
+  color: var(--ant-color-text-secondary);
+  white-space: nowrap;
+}
+
+.bgi-team-card-overflow {
+  display: block;
+  margin-top: 2px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.bgi-team-card-value {
+  min-width: 0;
+  color: var(--ant-color-text);
+  overflow-wrap: anywhere;
+}
+
+.bgi-team-card-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 两行三列最多六个标签；每个标签等宽，省略内容悬停可看全文。 */
+.bgi-team-card-tags {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+
+.bgi-team-card-tags .bgi-team-scene-tag {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin-inline-end: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.bgi-team-card--default .bgi-team-card-tags {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bgi-team-card-tags .bgi-team-default-scene {
+  text-align: left;
+}
+
 /* 匹配场景标签：按场景类型着色，带同色系边框。 */
 .bgi-team-scene-tag--blue {
   border-color: #1677ff !important;
@@ -1296,5 +1961,12 @@ const bossesInRegion = (region?: string): Option[] =>
 
 .bgi-condition-remove {
   flex: 0 0 auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgi-team-card,
+  .bgi-team-card-drag-area {
+    transition: none;
+  }
 }
 </style>

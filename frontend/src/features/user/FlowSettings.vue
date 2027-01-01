@@ -3,7 +3,9 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { UserActions } from './userActions'
 import type { Catalogs } from './useCatalogs'
 import type { Boss, Domain, Option } from '../../shared/api'
+import type { Entry } from '../../shared/queue'
 import { isAbortError } from '../../shared/operations'
+import { useNarrowModePreference } from './useNarrowMode'
 import FlowGroupSettings from './FlowGroupSettings.vue'
 import FreeFlowCard from './FreeFlowCard.vue'
 import FlowQueuePane from './FlowQueuePane.vue'
@@ -42,6 +44,11 @@ const selectedReward = ref<RewardKey | null>(null)
 const selectedStaminaUid = ref<string | null>(null)
 const planRaw = ref('')
 const t = (key: string, params?: Record<string, string | number>) => props.editor.t(key, params)
+/** 浏览器本地记住的手动模式；不写入任务配置，也不随视口宽度自动切换。 */
+const narrowMode = useNarrowModePreference()
+function setNarrowMode(value: unknown) {
+  narrowMode.value = Boolean(value)
+}
 const accountKey = computed(
   () => `${props.editor.panel.target.scriptId ?? ''}:${props.editor.panel.target.userId ?? ''}`
 )
@@ -113,6 +120,11 @@ function activityInstance(kind: ActivityKind) {
 
 function staminaInstance(item: StaminaItem) {
   return stepNameFor(item.uid, item.type)
+}
+
+function staminaItemsForRow(row: Entry): StaminaItem[] {
+  const item = flows.value?.daily.staminaOrder.find(entry => entry.uid === row.planUid)
+  return item ? [item] : []
 }
 
 function toggleActivityPanel(kind: ActivityKind) {
@@ -249,12 +261,14 @@ watch(
       </div>
       <span v-if="saving" class="bgi-flow-saving">{{ t('bettergiFlowSaving') }}</span>
     </div>
-    <a-alert
-      type="info"
-      show-icon
-      :message="t('bettergiFlowSettingsNotice')"
-      :description="t('bettergiFlowSettingsNoticeDesc')"
-    />
+    <div class="bgi-flow-narrow-setting">
+      <span class="bgi-flow-narrow-label">{{ t('bettergiFlowNarrowMode') }}</span>
+      <a-switch
+        :checked="narrowMode"
+        :aria-label="t('bettergiFlowNarrowMode')"
+        @change="setNarrowMode"
+      />
+    </div>
     <a-alert v-if="error" type="error" show-icon :message="error" />
 
     <div v-if="loading && !flows" class="bgi-flow-loading">{{ t('bettergiFlowLoading') }}</div>
@@ -340,6 +354,7 @@ watch(
         :t="t"
         :update="update"
         :disabled="disabled"
+        :narrow="narrowMode"
       />
 
       <!-- ③ 日常流程 -->
@@ -376,11 +391,12 @@ watch(
           <!-- 3.1 体力作战：先复用旧队列的左右分栏（左列表/右参数）。 -->
           <section class="bgi-daily-block">
             <header><span class="bgi-daily-step">3.1</span>{{ t('bettergiFlowStamina') }}</header>
-            <div class="bgi-legacy-split">
+            <div class="bgi-legacy-split" :class="{ 'is-narrow': narrowMode }">
               <div class="bgi-legacy-list-pane">
                 <FlowQueuePane
                   v-model="selectedStaminaUid"
                   mode="stamina"
+                  :inline-mode="narrowMode"
                   :flows="flows"
                   :editor="editor"
                   :catalogs="catalogs"
@@ -388,9 +404,29 @@ watch(
                   :update="update"
                   :instance-name="staminaInstance"
                   :disabled="disabled || !flows.daily.enabled"
-                />
+                >
+                  <template #row-detail="{ row }: { row: Entry }">
+                    <div v-if="staminaItemsForRow(row).length" class="bgi-inline-detail-pane">
+                      <template
+                        v-for="item in staminaItemsForRow(row)"
+                        :key="`stamina-inline:${row.uid}:${staminaInstance(item)}:${accountKey}`"
+                      >
+                        <FlowGroupSettings
+                          :editor="editor"
+                          :group="STAMINA_GROUP[item.type]"
+                          :instance="staminaInstance(item)"
+                          :strategies="strategies"
+                          :domains="domains"
+                          :bosses="bosses"
+                          :disabled="disabled"
+                          :t="t"
+                        />
+                      </template>
+                    </div>
+                  </template>
+                </FlowQueuePane>
               </div>
-              <div class="bgi-legacy-detail-pane">
+              <div v-if="!narrowMode" class="bgi-legacy-detail-pane">
                 <template v-if="selectedStamina">
                   <FlowGroupSettings
                     :key="`stamina:${selectedStamina.uid}:${staminaInstance(selectedStamina)}:${accountKey}`"
@@ -545,6 +581,7 @@ watch(
         :t="t"
         :update="update"
         :disabled="disabled"
+        :narrow="narrowMode"
       />
     </template>
   </section>
@@ -556,6 +593,8 @@ watch(
 .bgi-flow-settings-head h4 { margin: 0 0 4px; font-size: 16px; font-weight: 650; }
 .bgi-flow-settings-head p { margin: 0; opacity: .76; line-height: 1.6; }
 .bgi-flow-saving { flex: none; font-size: 12px; opacity: .7; }
+.bgi-flow-narrow-setting { display: flex; align-items: center; gap: 10px; align-self: flex-start; min-height: 32px; padding: 2px 2px; }
+.bgi-flow-narrow-label { font-size: 14px; font-weight: 600; }
 .bgi-flow-loading, .bgi-flow-empty { padding: 16px; text-align: center; opacity: .7; }
 .bgi-flow-card { border: 1px solid var(--bgi-border, rgba(128,128,128,.24)); border-radius: 12px; overflow: hidden; background: var(--bgi-surface, transparent); }
 .bgi-flow-card.is-open { border-color: rgba(64, 150, 255, .55); }
@@ -612,7 +651,10 @@ watch(
 @keyframes bgi-flow-drop { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
 .bgi-legacy-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
 .bgi-legacy-list-pane { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.bgi-legacy-detail-pane { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 14px 16px; background: var(--ant-color-bg-container); min-height: 240px; }
+.bgi-legacy-detail-pane, .bgi-inline-detail-pane { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 14px 16px; background: var(--ant-color-bg-container); }
+.bgi-legacy-detail-pane { min-height: 240px; }
+.bgi-inline-detail-pane { padding: 12px 14px; }
+.bgi-legacy-split.is-narrow { grid-template-columns: minmax(0, 1fr); }
 .bgi-legacy-detail-empty { min-height: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; opacity: .68; text-align: center; line-height: 1.6; }
 .bgi-legacy-tip { margin: 4px 0 0; }
 .bgi-stamina-row.is-picked { border-color: #4096ff; background: rgba(64,150,255,.1); }

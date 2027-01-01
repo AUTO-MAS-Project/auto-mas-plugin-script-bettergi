@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import {
   ClearOutlined,
@@ -29,6 +29,9 @@ const props = defineProps<{
   showCreateBlank?: boolean
   /** 提供时“添加”按钮改为下拉菜单，点击某项直接触发 addChoice。 */
   addChoices?: { value: string; label: string }[]
+  /** 窄屏模式：列表不再限高，仅由父级受控展开一项内联详情。 */
+  inlineMode?: boolean
+  expandedUid?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -40,6 +43,7 @@ const emit = defineEmits<{
   /** 批量移除：由页面统一做二次确认后调用 `queue.removeMany`。 */
   removeMany: [rows: Entry[]]
   addChoice: [value: string]
+  toggleRow: [row: Entry]
 }>()
 
 const rows = computed({
@@ -49,6 +53,32 @@ const rows = computed({
 
 const movable = computed(() => !props.disabled && props.queue.editable.value)
 const creatingBlank = ref(false)
+/** 拖拽期间及结束瞬间不把主区域点击当成展开/收起。 */
+const dragging = ref(false)
+let suppressClickAfterDrag = false
+let dragClickTimer: ReturnType<typeof setTimeout> | undefined
+
+function beginDrag() {
+  if (dragClickTimer) {
+    clearTimeout(dragClickTimer)
+    dragClickTimer = undefined
+  }
+  suppressClickAfterDrag = false
+  dragging.value = true
+}
+
+function endDrag() {
+  dragging.value = false
+  suppressClickAfterDrag = true
+  dragClickTimer = setTimeout(() => {
+    suppressClickAfterDrag = false
+    dragClickTimer = undefined
+  }, 0)
+}
+
+onBeforeUnmount(() => {
+  if (dragClickTimer) clearTimeout(dragClickTimer)
+})
 
 /** 多选集合按行实例 uid 记录：同名多实例互不干扰。 */
 const markedUids = ref<Set<number>>(new Set())
@@ -106,6 +136,9 @@ function pick(row: Entry, index: number, event: MouseEvent) {
   markedUids.value = new Set()
   anchorUid.value = row.uid
   props.queue.selectedUid.value = row.uid
+  // 窄屏只把普通单击作为开合；双击的第二下和拖拽收尾均不重复切换。
+  if (!props.inlineMode || dragging.value || suppressClickAfterDrag || event.detail > 1) return
+  emit('toggleRow', row)
 }
 
 function remove(row: Entry) {
@@ -217,87 +250,108 @@ function chooseAdd(info: { key: string | number }) {
       chosen-class="group-row-chosen"
       drag-class="group-row-drag"
       class="bettergi-groups-list"
+      :class="{ 'bettergi-groups-list--inline': inlineMode }"
+      @start="beginDrag"
+      @end="endDrag"
     >
       <template #item="{ element, index }: { element: Entry; index: number }">
-        <div
-          class="group-row"
-          :class="{
-            'group-row-selected': queue.selectedUid.value === element.uid,
-            'group-row-multi': markedUids.has(element.uid),
-            'group-row-disabled': !movable,
-          }"
-          @click="pick(element, index, $event)"
-          @dblclick="rename(element)"
-          @contextmenu.prevent="remove(element)"
-        >
-          <div class="group-row-drag-area">
-            <HolderOutlined class="group-row-drag-handle" aria-hidden="true" />
-            <span class="group-row-name">
-              <a-tag size="small" class="group-row-kind-tag" :class="kindTagClass(element.kind)">
-                {{ queue.prefixLabel(element) }}
-              </a-tag>
-              <span class="group-row-label">{{ queue.label(element) }}</span>
-            </span>
-          </div>
-
-          <span v-if="movable" class="group-row-actions" @click.stop @dblclick.stop>
-            <a-tooltip :title="t('bettergiDuplicateAsNew')">
-              <a-button
-                size="small"
-                type="text"
-                class="group-row-action-btn"
-                :aria-label="t('bettergiDuplicateAsNew')"
-                @click.stop="emit('duplicate', element)"
-              >
-                <template #icon><SaveOutlined /></template>
-              </a-button>
-            </a-tooltip>
-            <a-tooltip :title="t('bettergiRenameAsNew')">
-              <a-button
-                size="small"
-                type="text"
-                class="group-row-action-btn"
-                :aria-label="t('bettergiRenameAsNew')"
-                @click.stop="emit('rename', element)"
-              >
-                <template #icon><EditOutlined /></template>
-              </a-button>
-            </a-tooltip>
-            <a-tooltip :title="t('bettergiCopySameAs')">
-              <a-button
-                size="small"
-                type="text"
-                class="group-row-action-btn"
-                :aria-label="t('bettergiCopySameAs')"
-                @click.stop="emit('copy', element)"
-              >
-                <template #icon><CopyOutlined /></template>
-              </a-button>
-            </a-tooltip>
-            <a-tooltip :title="removeLabel || t('bettergiRemoveFromDragonTitle')">
-              <a-button
-                size="small"
-                type="text"
-                danger
-                class="group-row-action-btn group-row-action-btn--danger"
-                :aria-label="removeLabel || t('bettergiRemoveFromDragonTitle')"
-                @click.stop="remove(element)"
-              >
-                <template #icon><DeleteOutlined /></template>
-              </a-button>
-            </a-tooltip>
-          </span>
-
+        <div class="group-row-item">
           <div
-            class="config-group-item-capsule group-row-capsule"
-            :class="{ active: queue.enabled(element), disabled: !movable }"
-            role="switch"
-            :aria-checked="queue.enabled(element)"
-            @click.stop="queue.toggle(element)"
-            @dblclick.stop
+            class="group-row"
+            :class="{
+              'group-row-selected': queue.selectedUid.value === element.uid,
+              'group-row-multi': markedUids.has(element.uid),
+              'group-row-disabled': !movable,
+            }"
+            :aria-expanded="inlineMode ? expandedUid === element.uid : undefined"
+            @click="pick(element, index, $event)"
+            @dblclick="rename(element)"
+            @contextmenu.prevent="remove(element)"
           >
-            <span class="config-group-item-dot"></span>
+            <div class="group-row-drag-area">
+              <HolderOutlined class="group-row-drag-handle" aria-hidden="true" />
+              <span class="group-row-name">
+                <a-tag size="small" class="group-row-kind-tag" :class="kindTagClass(element.kind)">
+                  {{ queue.prefixLabel(element) }}
+                </a-tag>
+                <span class="group-row-label">{{ queue.label(element) }}</span>
+              </span>
+            </div>
+
+            <span v-if="movable" class="group-row-actions" @click.stop @dblclick.stop>
+              <a-tooltip :title="t('bettergiDuplicateAsNew')">
+                <a-button
+                  size="small"
+                  type="text"
+                  class="group-row-action-btn"
+                  :aria-label="t('bettergiDuplicateAsNew')"
+                  @click.stop="emit('duplicate', element)"
+                >
+                  <template #icon><SaveOutlined /></template>
+                </a-button>
+              </a-tooltip>
+              <a-tooltip :title="t('bettergiRenameAsNew')">
+                <a-button
+                  size="small"
+                  type="text"
+                  class="group-row-action-btn"
+                  :aria-label="t('bettergiRenameAsNew')"
+                  @click.stop="emit('rename', element)"
+                >
+                  <template #icon><EditOutlined /></template>
+                </a-button>
+              </a-tooltip>
+              <a-tooltip :title="t('bettergiCopySameAs')">
+                <a-button
+                  size="small"
+                  type="text"
+                  class="group-row-action-btn"
+                  :aria-label="t('bettergiCopySameAs')"
+                  @click.stop="emit('copy', element)"
+                >
+                  <template #icon><CopyOutlined /></template>
+                </a-button>
+              </a-tooltip>
+              <a-tooltip :title="removeLabel || t('bettergiRemoveFromDragonTitle')">
+                <a-button
+                  size="small"
+                  type="text"
+                  danger
+                  class="group-row-action-btn group-row-action-btn--danger"
+                  :aria-label="removeLabel || t('bettergiRemoveFromDragonTitle')"
+                  @click.stop="remove(element)"
+                >
+                  <template #icon><DeleteOutlined /></template>
+                </a-button>
+              </a-tooltip>
+            </span>
+
+            <div
+              class="config-group-item-capsule group-row-capsule"
+              :class="{ active: queue.enabled(element), disabled: !movable }"
+              role="switch"
+              :aria-checked="queue.enabled(element)"
+              @click.stop="queue.toggle(element)"
+              @dblclick.stop
+            >
+              <span class="config-group-item-dot"></span>
+            </div>
+            <span
+              v-if="inlineMode"
+              class="group-row-disclosure"
+              :class="{ 'is-open': expandedUid === element.uid }"
+              aria-hidden="true"
+            >▾</span>
           </div>
+          <Transition name="bgi-row-detail">
+            <div v-if="inlineMode && expandedUid === element.uid" class="group-row-detail">
+              <div class="group-row-detail-clip">
+                <div class="group-row-detail-content">
+                  <slot name="row-detail" :row="element" :index="index" />
+                </div>
+              </div>
+            </div>
+          </Transition>
         </div>
       </template>
     </draggable>
@@ -331,6 +385,67 @@ function chooseAdd(info: { key: string | number }) {
   padding: 0 8px;
   max-height: 560px;
   overflow-y: auto;
+}
+
+.bettergi-groups-list--inline {
+  max-height: none;
+  overflow-y: visible;
+}
+
+.group-row-item {
+  min-width: 0;
+}
+
+.group-row-detail {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.group-row-detail-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.group-row-detail-content {
+  padding: 8px 2px 6px;
+}
+
+.group-row-disclosure {
+  flex: 0 0 auto;
+  width: 14px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.62;
+  transform: rotate(-90deg);
+  transition: transform 0.2s ease;
+}
+
+.group-row-disclosure.is-open {
+  transform: rotate(0deg);
+}
+
+.bgi-row-detail-enter-active,
+.bgi-row-detail-leave-active {
+  transition:
+    grid-template-rows 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.bgi-row-detail-enter-from,
+.bgi-row-detail-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgi-row-detail-enter-active,
+  .bgi-row-detail-leave-active {
+    transition: none;
+  }
+
+  .group-row-disclosure {
+    transition: none;
+  }
 }
 
 .group-row {

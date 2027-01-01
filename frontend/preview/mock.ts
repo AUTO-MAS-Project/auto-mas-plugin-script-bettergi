@@ -168,6 +168,70 @@ const PLAN = JSON.stringify({
   ],
 })
 
+let PREVIEW_FLOWS = {
+  version: 2,
+  activity: {
+    enabled: true,
+    tasks: {
+      leyline_overflow: { enabled: false, stepUid: 'activity-leyline' },
+      material_overflow: { enabled: false, stepUid: 'activity-material' },
+      stygian_outbreak: { enabled: false, stepUid: 'activity-stygian' },
+    },
+  },
+  freeBefore: {
+    enabled: true,
+    items: [
+      {
+        uid: 1,
+        kind: 'scriptgroup',
+        name: '默认配置组',
+        displayName: '晨间配置组',
+        enabled: true,
+        step: '晨间配置组',
+      },
+      {
+        uid: 2,
+        kind: 'js',
+        name: 'AAA狗粮批发',
+        displayName: '晨间脚本',
+        enabled: true,
+        step: '晨间脚本',
+      },
+    ],
+  },
+  daily: {
+    enabled: true,
+    staminaOrder: [
+      { uid: 'preview-stamina-1', type: '自动秘境', displayName: '周一秘境', enabled: true },
+      { uid: 'preview-stamina-2', type: '自动地脉花', displayName: '周二地脉', enabled: true },
+      { uid: 'preview-stamina-3', type: '自动幽境危战', displayName: '周三幽境', enabled: false },
+    ],
+    resin: { enabled: true, beforeStaminaEnabled: false },
+    rewards: { mail: true, serenitea: false, daily: true },
+  },
+  free: {
+    enabled: true,
+    items: [
+      {
+        uid: 3,
+        kind: 'scriptgroup',
+        name: '默认配置组',
+        displayName: '晚间配置组',
+        enabled: true,
+        step: '晚间配置组',
+      },
+      {
+        uid: 4,
+        kind: 'keymouse',
+        name: '每日委托.json',
+        displayName: '晚间录制',
+        enabled: true,
+        step: '晚间录制',
+      },
+    ],
+  },
+}
+
 const AUTOFIGHT_DEFAULTS = {
   enabled: false,
   enableCombatTargeting: false,
@@ -300,6 +364,11 @@ export function createPanel(): PluginPanelContext {
     const clean = path.split('?')[0]
     if (method === 'POST') {
       revision.value += 1
+      if (clean.endsWith('/bettergi/flows')) {
+        const incoming = (payload as { flows?: typeof PREVIEW_FLOWS } | undefined)?.flows
+        if (incoming) PREVIEW_FLOWS = incoming
+        return body({ flows: PREVIEW_FLOWS, plan: PLAN }) as never as T
+      }
       if (clean.endsWith('/bettergi/script-group/create-blank')) {
         const requested = String((payload as { name?: string } | undefined)?.name || '新建配置组')
         const taken = new Set(['默认配置组', ...PREVIEW_CREATED_GROUPS])
@@ -327,6 +396,7 @@ export function createPanel(): PluginPanelContext {
       return body({}) as never as T
     }
     if (clean.endsWith('/bettergi/strategies')) return body(STRATEGIES) as never as T
+    if (clean.endsWith('/bettergi/flows')) return body({ flows: PREVIEW_FLOWS, plan: PLAN }) as never as T
     if (clean.endsWith('/bettergi/js-scripts')) return body(SCRIPTS) as never as T
     if (clean.endsWith('/bettergi/script-groups')) return body([{ value: '默认配置组', label: '默认配置组' }, ...PREVIEW_CREATED_GROUPS.map(name => ({ value: name, label: name }))]) as never as T
     if (clean.endsWith('/bettergi/key-mouse-scripts')) return body([{ value: '每日委托.json', label: '每日委托.json' }]) as never as T
