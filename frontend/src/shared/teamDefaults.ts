@@ -30,3 +30,18 @@ export function defaultTeamFieldPatch(
   if (field === 'strategy') return { auto_boss_strategy_name: value }
   return { default_advanced_strategy: value }
 }
+
+/** 复制通用兜底队伍时生成可编辑的新名称；不占用虚拟默认行，也不与自定义队伍重名。 */
+export function nextTeamCopyName(
+  sourceName: string,
+  existingNames: readonly string[],
+  fallback = '队伍'
+): string {
+  const source = String(sourceName ?? '').trim() || fallback
+  const taken = new Set(existingNames)
+  for (let serial = 1; ; serial += 1) {
+    const suffix = serial === 1 ? ' - 副本' : ` - 副本 ${serial}`
+    const candidate = source + suffix
+    if (!taken.has(candidate)) return candidate
+  }
+}

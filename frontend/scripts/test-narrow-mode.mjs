@@ -4,8 +4,10 @@ import { nextTick } from 'vue'
 
 import {
   NARROW_MODE_STORAGE_KEY,
+  TEAM_NARROW_MODE_STORAGE_KEY,
   readNarrowMode,
   useNarrowModePreference,
+  useTeamNarrowModePreference,
   writeNarrowMode,
 } from '../src/features/user/useNarrowMode.ts'
 
@@ -78,4 +80,23 @@ test('页面内开关状态写入同一份本地偏好', async () => {
   enabled.value = false
   await nextTick()
   assert.equal(storage.getItem(NARROW_MODE_STORAGE_KEY), null)
+})
+
+test('队伍卡片使用独立键，开合不改变流程列表的偏好', async () => {
+  assert.notEqual(TEAM_NARROW_MODE_STORAGE_KEY, NARROW_MODE_STORAGE_KEY)
+  const storage = memoryStorage()
+  const flowMode = useNarrowModePreference(storage)
+  const teamMode = useTeamNarrowModePreference(storage)
+  assert.equal(flowMode.value, false)
+  assert.equal(teamMode.value, false)
+  teamMode.value = true
+  await nextTick()
+  assert.equal(storage.getItem(TEAM_NARROW_MODE_STORAGE_KEY), '1')
+  assert.equal(storage.getItem(NARROW_MODE_STORAGE_KEY), null)
+  assert.equal(flowMode.value, false)
+  assert.equal(readNarrowMode(storage, TEAM_NARROW_MODE_STORAGE_KEY), true)
+  const reopenedFlow = useNarrowModePreference(storage)
+  const reopenedTeam = useTeamNarrowModePreference(storage)
+  assert.equal(reopenedFlow.value, false)
+  assert.equal(reopenedTeam.value, true)
 })

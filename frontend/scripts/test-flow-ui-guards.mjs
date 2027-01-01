@@ -78,7 +78,9 @@ test('队伍放大不移动 Vue 节点，保持同一表格实例', () => {
   assert.match(team, /class="bgi-team-zoom-host"/)
   assert.match(team, /\.bgi-team-zoom-host\.is-zoomed\s*\{[\s\S]*position:\s*fixed/)
   assert.match(team, /class="bgi-team-zoom-button"[\s\S]*?teamZoomOpen = true/)
-  assert.match(team, /\.bgi-team-zoom-button\s*\{\s*margin-left:\s*auto;/)
+  // 右侧控件组整体靠右，窄屏开关紧邻放大按钮；放大按钮不再单独吃掉左边空隙。
+  assert.match(team, /\.bgi-team-toolbar-right\s*\{[\s\S]*margin-left:\s*auto;/)
+  assert.match(team, /\.bgi-team-zoom-button\s*\{\s*margin-left:\s*0;/)
 })
 
 test('任务放大按钮与标签页同行并位于标签栏最右，不再占独立一行', () => {
@@ -166,4 +168,43 @@ test('流程队列的移除提示使用当前流程名称而不是一条龙', ()
       assert.match(table[`${flowEditorPrefix}${key}`], /\{flow\}/, `${locale}:${key}`)
     }
   }
+})
+
+test('队伍窄屏模式使用独立开关并与放大按钮相邻，删除统一确认', () => {
+  const team = source('TeamSettings.vue')
+  assert.match(team, /useTeamNarrowModePreference\(\)/)
+  assert.match(
+    team,
+    /<div class="bgi-team-toolbar-right">[\s\S]*?bgi-team-narrow-setting[\s\S]*?bettergiTeamNarrowMode[\s\S]*?bgi-team-zoom-button/
+  )
+  assert.match(team, /@click="requestDelete\(at\)"/)
+  assert.match(team, /@contextmenu\.prevent="onCardContextMenu\(at\)"/)
+  assert.match(team, /editor\.panel\.confirm\(\{[\s\S]*?bettergiTeamDeleteConfirm/)
+  // 添加与编辑共用唯一弹窗，不保留窄屏专用弹窗或样式分支。
+  assert.equal((team.match(/<a-modal\b/g) || []).length, 1)
+  assert.match(team, /:width="920"/)
+  assert.ok(!team.includes('bgi-team-edit-modal'))
+  assert.ok(!team.includes('is-narrow'))
+  // 左上 2/3 的拖拽区包含队名，拖动开始有独立状态，收尾不误开编辑弹窗。
+  assert.match(team, /\.bgi-team-card-drag-area\s*\{[\s\S]*?flex:\s*0 0 66\.666%;/)
+  // 右侧控件组始终吸到卡片最右；拖拽区保持 2/3 宽度，不把按钮挤在中间。
+  assert.match(team, /\.bgi-team-card-controls\s*\{[\s\S]*?margin-left:\s*auto;/)
+  assert.match(team, /@start="beginCardDrag"[\s\S]*?@end="onDragEnd"/)
+  // 宽屏通用队伍行补上编辑与复制入口，仍无删除按钮。
+  assert.match(team, /class="bgi-team-actions" role="cell">[\s\S]*?@click="edit\(DEFAULT_ROW\)"[\s\S]*?@click="duplicateTeam\(DEFAULT_ROW\)"[\s\S]*?bgi-team-default-lock/)
+  for (const locale of FLOW_LOCALES) {
+    const table = flowLocale(locale)
+    for (const key of [
+      'bettergiTeamNarrowMode',
+      'bettergiTeamGeneralName',
+      'bettergiTeamMoreActions',
+      'bettergiTeamCardHint',
+      'bettergiTeamEditGeneralTitle',
+      'bettergiTeamDeleteTitle',
+    ]) {
+      assert.ok(table[`${flowEditorPrefix}${key}`], `${locale}:${key}`)
+    }
+    assert.match(table[`${flowEditorPrefix}bettergiTeamDeleteConfirm`], /\{name\}/, locale)
+  }
+  assert.equal(flowLocale('zh-CN')[`${flowEditorPrefix}bettergiTeamNarrowMode`], '窄屏模式')
 })

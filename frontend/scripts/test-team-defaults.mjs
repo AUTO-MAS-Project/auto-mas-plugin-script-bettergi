@@ -7,6 +7,7 @@ import {
   defaultTeamFieldPatch,
   defaultTeamName,
   defaultTeamStrategy,
+  nextTeamCopyName,
 } from '../src/shared/teamDefaults.ts'
 
 const STRATEGIES = [
@@ -50,4 +51,15 @@ test('三个默认行字段映射到互不相同的 one_dragon 字段', () => {
   ].map(patch => Object.keys(patch)[0])
   assert.deepEqual(fields, ['party_name', 'auto_boss_strategy_name', 'default_advanced_strategy'])
   assert.equal(fields.includes('teams'), false)
+})
+
+test('复制通用兜底队伍生成不重名、可递增的副本名称', () => {
+  assert.equal(nextTeamCopyName('通用主队', []), '通用主队 - 副本')
+  assert.equal(nextTeamCopyName('通用主队', ['通用主队 - 副本']), '通用主队 - 副本 2')
+  assert.equal(
+    nextTeamCopyName('通用主队', ['通用主队 - 副本', '通用主队 - 副本 2']),
+    '通用主队 - 副本 3'
+  )
+  assert.equal(nextTeamCopyName('', [], '通用队伍'), '通用队伍 - 副本')
+  assert.equal(nextTeamCopyName('  主队  ', ['主队 - 副本']), '主队 - 副本 2')
 })
