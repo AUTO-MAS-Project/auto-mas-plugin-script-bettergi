@@ -9,8 +9,11 @@ import {
   dailySequence,
   dailySummary,
   freeInstanceName,
+  freeRunWeekdays,
+  isFreeGroupKind,
   isFreeEligibleName,
   moveStamina,
+  normalizeRunWeekdays,
 } from '../src/shared/flows.ts'
 
 const item = (uid, type, enabled = true) => ({ uid, type, enabled })
@@ -109,4 +112,23 @@ test('同源组在日常前拿到独立实例键，旧 free 的基名/uid 实例
   ]
   const avoided = allocateFreeBeforeInstanceKey([], collidingAfter, '同名', 5)
   assert.equal(avoided, `同名-${FREE_BEFORE_INSTANCE_UID_BASE + 6}`)
+})
+
+test('自由流程自定义组的运行日缺省七天全选，显式空数组保持全部取消', () => {
+  assert.deepEqual(freeRunWeekdays({}), [1, 2, 3, 4, 5, 6, 7])
+  assert.deepEqual(freeRunWeekdays({ runWeekdays: [] }), [])
+  assert.deepEqual(freeRunWeekdays({ runWeekdays: [5, 1, 3] }), [1, 3, 5])
+  // 外部脏值不会让前端把复选框画成非法值；最终仍由后端严格校验。
+  assert.deepEqual(freeRunWeekdays({ runWeekdays: [0, 2, 2, 8] }), [2])
+})
+
+test('复选框值规范为升序星期编号，全不选可正常提交', () => {
+  assert.deepEqual(normalizeRunWeekdays([]), [])
+  assert.deepEqual(normalizeRunWeekdays([7, 1, 4]), [1, 4, 7])
+  assert.deepEqual(normalizeRunWeekdays(['3', 2, 9, true]), [2])
+})
+
+test('只有以完整自定义配置组加入的条目属于组级运行日范围', () => {
+  for (const kind of ['custom', 'scriptgroup']) assert.equal(isFreeGroupKind(kind), true, kind)
+  for (const kind of ['js', 'pathing', 'keymouse']) assert.equal(isFreeGroupKind(kind), false, kind)
 })

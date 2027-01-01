@@ -4,6 +4,10 @@ export type ActivityKind = 'leyline_overflow' | 'material_overflow' | 'stygian_o
 export type CombatType = '自动秘境' | '自动地脉花' | '自动幽境危战' | '自动首领讨伐'
 export type RewardKey = 'mail' | 'serenitea' | 'daily'
 export type FreeKind = 'custom' | 'js' | 'pathing' | 'scriptgroup' | 'keymouse'
+/** 运行日编号：1=周一 … 7=周日。 */
+export type RunWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7
+export const RUN_WEEKDAYS: readonly RunWeekday[] = [1, 2, 3, 4, 5, 6, 7]
+const FREE_GROUP_KINDS: readonly FreeKind[] = ['custom', 'scriptgroup']
 
 export type ActivityTask = { enabled: boolean; stepUid: string }
 export type StaminaItem = {
@@ -23,6 +27,8 @@ export type FreeItem = {
   enabled?: boolean
   step?: string
   planUid?: string
+  /** 仅自由流程自定义配置组有效；缺省=每天，空数组=每天都不运行。 */
+  runWeekdays?: RunWeekday[]
 }
 /** 两段自由流程的配置字段：freeBefore=日常前，free=日常后（沿用旧字段名）。 */
 export type FreeFlowConfigKey = 'freeBefore' | 'free'
@@ -85,6 +91,22 @@ export function isFreeEligibleName(name: string): boolean {
     return false
   }
   return true
+}
+
+/** 自由流程里的条目是否代表一个完整自定义配置组（独立 JS/路径/录制不算）。 */
+export function isFreeGroupKind(kind: FreeKind): boolean {
+  return FREE_GROUP_KINDS.includes(kind)
+}
+
+/** 统一前端读取口径：旧条目没有字段时默认七天全选；显式空数组保持为空。 */
+export function freeRunWeekdays(item: Pick<FreeItem, 'runWeekdays'>): RunWeekday[] {
+  if (!Array.isArray(item.runWeekdays)) return [...RUN_WEEKDAYS]
+  return RUN_WEEKDAYS.filter(day => item.runWeekdays?.includes(day))
+}
+
+/** 把复选框值规范成后端接受的升序星期编号；全不选得到空数组。 */
+export function normalizeRunWeekdays(values: readonly unknown[]): RunWeekday[] {
+  return RUN_WEEKDAYS.filter(day => values.includes(day))
 }
 
 /** 与后端 plan_daily 同口径的预览序列，用于标题摘要/顺序提示。 */

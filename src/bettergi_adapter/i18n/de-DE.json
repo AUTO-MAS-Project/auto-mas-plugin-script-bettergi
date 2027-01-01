@@ -999,6 +999,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeBeforeEnabled": "Freien Ablauf (vor Täglich) aktivieren",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFree": "Freier Ablauf (nach Täglich)",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEnabled": "Freien Ablauf (nach Täglich) aktivieren",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysLabel": "Lauftage",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysHint": "Die gesamte Gruppe folgt dem Spieltag (täglicher Wechsel um 04:00 UTC+8). Sie läuft nur an ausgewählten Wochentagen; ohne Auswahl läuft sie nie.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeCount": "{count} eigene Aufgaben",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "Nur eigene Konfigurationsgruppen, JS, Aufzeichnungen und Kartenrouten sind erlaubt. Standardgruppen und MAS-Laufzeitdateien können nicht hinzugefügt werden. Zeilen zum Sortieren ziehen.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "Nach dem Aktivieren können eigene Aufgaben bearbeitet und verschoben werden. Standardmäßig aus.",

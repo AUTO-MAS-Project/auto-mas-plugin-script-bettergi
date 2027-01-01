@@ -999,6 +999,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeBeforeEnabled": "自由フロー（日常前）を有効化",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFree": "自由フロー（日常後）",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEnabled": "自由フロー（日常後）を有効化",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysLabel": "実行曜日",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysHint": "グループ全体をゲーム内の日付（毎日 04:00 UTC+8 切替）で判定します。チェックした曜日のみ実行し、すべて外すと実行しません。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeCount": "カスタムタスク {count} 件",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "自分のカスタムグループ、JS、録画、マップルートのみ追加できます。既定グループと MAS 実行時アセットは追加できません。行をドラッグして並べ替えます。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "有効にするとカスタムタスクを編集・並べ替えできます。既定はオフ。",

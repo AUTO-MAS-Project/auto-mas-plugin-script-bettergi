@@ -999,6 +999,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeBeforeEnabled": "Enable free flow (before daily)",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFree": "Free flow (after daily)",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEnabled": "Enable free flow (after daily)",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysLabel": "Run days",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysHint": "The whole group follows the game day (resets daily at 04:00 UTC+8). It runs only on checked weekdays; with none checked, it never runs.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeCount": "{count} custom tasks added",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "Only your own custom groups, JS, recordings and map routes are allowed. Default groups and MAS runtime assets cannot be added. Drag rows to reorder.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "Enable this flow to edit and drag custom tasks. Off by default.",

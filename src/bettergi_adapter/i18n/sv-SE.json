@@ -999,6 +999,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeBeforeEnabled": "Aktivera fritt flöde (före dagliga flödet)",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFree": "Fritt flöde (efter dagliga flödet)",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEnabled": "Aktivera fritt flöde (efter dagliga flödet)",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysLabel": "Körningsdagar",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysHint": "Hela gruppen följer speldagen (byter klockan 04:00 UTC+8 varje dag). Den körs endast på markerade veckodagar; utan val körs den aldrig.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeCount": "{count} egna uppgifter",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "Endast egna konfigurationsgrupper, JS, inspelningar och kartrutter tillåts. Standardgrupper och MAS körningstillgångar kan inte läggas till. Dra rader för att ändra ordning.",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "Aktivera för att redigera och ordna egna uppgifter. Av som standard.",

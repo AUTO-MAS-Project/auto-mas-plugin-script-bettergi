@@ -999,6 +999,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeBeforeEnabled": "启用自由流程（日常前）",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFree": "自由流程（日常后）",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeEnabled": "启用自由流程（日常后）",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysLabel": "运行日期",
+  "plugins.bettergi_adapter.panel.editor.bettergiFreeWeekdaysHint": "整组按游戏日判断（北京时间每日 04:00 切换）；仅在勾选的星期运行，全部不选则不会运行。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeCount": "已添加 {count} 项自定义任务",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeHint": "仅允许自己的自定义配置组、JS、录制、地图追踪；默认配置组和 MAS 运行期资产不可加入。按住行可拖动排序。",
   "plugins.bettergi_adapter.panel.editor.bettergiFlowFreeOffHint": "开启后可编辑与拖拽自定义任务；默认关闭。",

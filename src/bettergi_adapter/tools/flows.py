@@ -43,6 +43,12 @@ FREE_FLOW_CONFIG_KEYS = {
 }
 """自由流程 ID → flows JSON 字段名。日常后沿用旧 ``free`` 字段以兼容存量配置。"""
 
+FREE_GROUP_KINDS = frozenset({"custom", "scriptgroup"})
+"""自由流程中代表一个完整自定义配置组的条目类型。"""
+
+ALL_WEEKDAYS = (1, 2, 3, 4, 5, 6, 7)
+"""运行日取值：ISO 星期编号，1=周一 … 7=周日。"""
+
 FREE_BEFORE_INSTANCE_UID_BASE = 900_000_000
 """自由流程（日常前）实例键的数字后缀起点。
 
@@ -506,6 +512,20 @@ def validate_free_item(item: Any) -> dict[str, Any]:
     out["name"] = name
     out["kind"] = kind
     out["enabled"] = _bool(item.get("enabled"), True)
+    # 运行日只属于自由流程里的自定义配置组条目：缺省=每天，显式空数组=每天都不运行。
+    # 它不进入组文件，因此不会与项目、战斗策略或行走设置互相覆盖。
+    if kind in FREE_GROUP_KINDS and "runWeekdays" in item:
+        raw_days = item.get("runWeekdays")
+        if not isinstance(raw_days, list):
+            raise ValueError("自由流程运行日必须是星期编号数组")
+        if any(type(day) is not int or day not in ALL_WEEKDAYS for day in raw_days):
+            raise ValueError("自由流程运行日只能包含 1（周一）至 7（周日）")
+        if len(set(raw_days)) != len(raw_days):
+            raise ValueError("自由流程运行日不能重复")
+        out["runWeekdays"] = sorted(raw_days)
+    else:
+        # JS/路径/录制等独立项没有组级运行日；清理手编残留，避免留下看似生效的字段。
+        out.pop("runWeekdays", None)
     return out
 
 
