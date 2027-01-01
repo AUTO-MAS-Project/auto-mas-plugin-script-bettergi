@@ -19,12 +19,13 @@ from __future__ import annotations
 import copy
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from auto_mas_core.host.utils import get_logger
 
-from . import flows, one_dragon, one_dragon_bridge
+from . import flow_runtime, flows, one_dragon, one_dragon_bridge
 from .flow_materializer import materialize_daily_slot
 from .one_dragon_plan import resolve_base_name
 
@@ -205,19 +206,31 @@ def daily_stamina_queue(steps: Sequence[Mapping[str, Any]]) -> list[dict[str, An
     ]
 
 
-def free_queue(
-    flow_config: Mapping[str, Any], flow: str = flows.FLOW_FREE
-) -> list[dict[str, Any]]:
-    """从 v2 的 ``free``（日常后）或 ``freeBefore``（日常前）生成执行层队列行（仅启用、仅非内置）。
+def free_queue_plan(
+    flow_config: Mapping[str, Any],
+    flow: str = flows.FLOW_FREE,
+    *,
+    now: datetime | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """把一段自由流程拆成本次可运行行与因运行日跳过项。
 
-    ``step`` 使用 ``flows.plan_free`` 规范化的实例名：日常前恒为独立键，旧 free
-    保持既有实例键；物化时据此定位各自的 owner 副本。
+    只对 ``custom`` / ``scriptgroup`` 条目应用组级运行日；缺省为每天，显式空数组
+    表示每天都不运行。JS、路径、录制等独立项保持原行为。同一批只取一次游戏日，
+    两段自由流程分别调用本函数，因此各自在启动前重新判断。
     """
 
+    weekday = flow_runtime.game_weekday(now)
     rows: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     for item in flows.plan_free(flow_config, flow=flow):
+        kind = str(item.get("kind") or "custom")
+        if kind in flows.FREE_GROUP_KINDS:
+            days = item.get("runWeekdays", flows.ALL_WEEKDAYS)
+            if weekday not in days:
+                skipped.append(item)
+                continue
         row: dict[str, Any] = {
-            "kind": str(item.get("kind") or "custom"),
+            "kind": kind,
             "name": str(item.get("name") or ""),
             "enabled": True,
         }
@@ -226,7 +239,23 @@ def free_queue(
             if value not in (None, ""):
                 row[key] = copy.deepcopy(value)
         rows.append(row)
-    return rows
+    return rows, skipped
+
+
+def free_queue(
+    flow_config: Mapping[str, Any],
+    flow: str = flows.FLOW_FREE,
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """从 v2 的 ``free``（日常后）或 ``freeBefore``（日常前）生成本次执行层队列行。
+
+    仅包含已启用、非内置且当前游戏日允许运行的项。``step`` 使用
+    ``flows.plan_free`` 规范化的实例名：日常前恒为独立键，旧 free 保持既有实例键；
+    物化时据此定位各自的 owner 副本。
+    """
+
+    return free_queue_plan(flow_config, flow, now=now)[0]
 
 
 def daily_orders_from_steps(

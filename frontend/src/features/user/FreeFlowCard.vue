@@ -3,7 +3,16 @@ import { computed, ref } from 'vue'
 import type { UserActions } from './userActions'
 import type { Catalogs } from './useCatalogs'
 import type { Entry } from '../../shared/queue'
-import { freeInstanceName, type FlowsConfig, type FreeFlowConfigKey, type FreeItem } from '../../shared/flows'
+import {
+  freeInstanceName,
+  freeRunWeekdays,
+  isFreeGroupKind,
+  normalizeRunWeekdays,
+  type FlowsConfig,
+  type FreeFlowConfigKey,
+  type FreeItem,
+  type RunWeekday,
+} from '../../shared/flows'
 import FlowQueuePane from './FlowQueuePane.vue'
 import GroupProjects from './GroupProjects.vue'
 
@@ -84,6 +93,26 @@ function toggleEnabled(value: boolean) {
     draft[props.flowKey].enabled = value
   })
 }
+
+/** 只有以完整自定义配置组身份加入的条目才有组级运行日。 */
+function weekdaysForItem(item: FreeItem | null): RunWeekday[] | undefined {
+  return item && isFreeGroupKind(item.kind) ? freeRunWeekdays(item) : undefined
+}
+
+function updateWeekdays(row: Entry, days: RunWeekday[]) {
+  const targetUid = row.uid
+  void props.update(draft => {
+    const target = draft[props.flowKey].items.find(
+      (entry, index) => freeRowUid(entry, index) === targetUid
+    )
+    if (!target || !isFreeGroupKind(target.kind)) return
+    target.runWeekdays = normalizeRunWeekdays(days)
+  })
+}
+
+function updateSelectedWeekdays(days: RunWeekday[]) {
+  if (selectedFreeRow.value) updateWeekdays(selectedFreeRow.value, days)
+}
 </script>
 
 <template>
@@ -143,6 +172,8 @@ function toggleEnabled(value: boolean) {
                       :catalogs="catalogs"
                       :disabled="disabled"
                       :t="t"
+                      :weekdays="weekdaysForItem(item)"
+                      @update:weekdays="(days: RunWeekday[]) => updateWeekdays(row, days)"
                     />
                   </template>
                 </div>
@@ -159,6 +190,8 @@ function toggleEnabled(value: boolean) {
               :catalogs="catalogs"
               :disabled="disabled"
               :t="t"
+              :weekdays="weekdaysForItem(selectedFree)"
+              @update:weekdays="updateSelectedWeekdays"
             />
             <div v-else class="bgi-legacy-detail-empty">
               {{ flow.items.length ? t('bettergiFlowPickFree') : t('bettergiFlowFreeEmpty') }}

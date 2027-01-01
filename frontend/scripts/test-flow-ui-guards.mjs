@@ -71,6 +71,28 @@ test('六语种都有日常前/日常后自由流程名称，旧自由流程改�
   assert.equal(zh[`${flowEditorPrefix}bettergiFlowFree`], '自由流程（日常后）')
 })
 
+test('运行日只由自由流程的自定义配置组传入，并位于配置组项目标签页', () => {
+  const editor = source('ProjectEditor.vue')
+  const card = source('FreeFlowCard.vue')
+  const wrapper = source('GroupProjects.vue')
+  const projectsTab = editor.indexOf('key="projects"')
+  const weekdayPanel = editor.indexOf('class="bgi-free-weekdays"')
+  const toolbar = editor.indexOf('class="bgi-project-toolbar"')
+  assert.ok(projectsTab >= 0 && weekdayPanel > projectsTab && weekdayPanel < toolbar)
+  assert.match(editor, /v-if="weekdays" class="bgi-free-weekdays"/)
+  assert.match(editor, /<a-checkbox-group[\s\S]*?:value="weekdays"[\s\S]*?:disabled="disabled"/)
+  // 空数组也是合法值，change 不能以 truthy 判断；全不选仍会规范化并通知父级。
+  assert.match(editor, /if \(Array\.isArray\(values\)\) emit\('update:weekdays', normalizeRunWeekdays\(values\)\)/)
+  assert.match(card, /isFreeGroupKind\(item\.kind\) \? freeRunWeekdays\(item\) : undefined/)
+  assert.match(card, /:weekdays="weekdaysForItem\(selectedFree\)"/)
+  assert.match(card, /:weekdays="weekdaysForItem\(item\)"[\s\S]*?@update:weekdays=/)
+  assert.match(card, /target\.runWeekdays = normalizeRunWeekdays\(days\)/)
+  assert.match(wrapper, /:weekdays="weekdays"[\s\S]*?@update:weekdays="emit\('update:weekdays', \$event\)"/)
+  for (const name of ['FlowSettings.vue', 'UserPanel.vue', 'GroupSettings.vue']) {
+    assert.ok(!source(name).includes('update:weekdays'), name)
+  }
+})
+
 test('队伍放大不移动 Vue 节点，保持同一表格实例', () => {
   const team = source('TeamSettings.vue')
   assert.ok(!team.includes('<Teleport'))
@@ -81,6 +103,24 @@ test('队伍放大不移动 Vue 节点，保持同一表格实例', () => {
   // 右侧控件组整体靠右，窄屏开关紧邻放大按钮；放大按钮不再单独吃掉左边空隙。
   assert.match(team, /\.bgi-team-toolbar-right\s*\{[\s\S]*margin-left:\s*auto;/)
   assert.match(team, /\.bgi-team-zoom-button\s*\{\s*margin-left:\s*0;/)
+})
+
+test('队伍工具栏按添加队伍、高级策略管理、打开策略目录排列，管理入口复用高级策略弹窗', () => {
+  const team = source('TeamSettings.vue')
+  const start = team.indexOf('class="bgi-team-toolbar">')
+  const left = team.slice(start, team.indexOf('class="bgi-team-toolbar-right"', start))
+  const add = left.indexOf("t('bettergiTeamAdd')")
+  const manage = left.indexOf("t('bettergiTeamAdvancedManagement')")
+  const open = left.indexOf("t('bettergiTeamOpenStrategyDir')")
+  assert.ok(add >= 0 && add < manage && manage < open)
+  assert.match(
+    left.slice(add, open),
+    /@click="openAdvancedStrategy\(DEFAULT_ROW\)"[\s\S]*?bettergiTeamAdvancedManagement/
+  )
+  assert.equal(flowLocale('zh-CN')[`${flowEditorPrefix}bettergiTeamAdvancedManagement`], '高级策略管理')
+  for (const locale of FLOW_LOCALES) {
+    assert.ok(flowLocale(locale)[`${flowEditorPrefix}bettergiTeamAdvancedManagement`], locale)
+  }
 })
 
 test('任务放大按钮与标签页同行并位于标签栏最右，不再占独立一行', () => {

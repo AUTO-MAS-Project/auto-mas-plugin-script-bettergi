@@ -14,7 +14,14 @@ from unittest.mock import AsyncMock
 import pytest
 
 from bettergi_adapter.AutoProxy import AutoProxyTask, FailureReplay
-from bettergi_adapter.tools import autofight, boss_claim, flow_runner, flows, one_dragon
+from bettergi_adapter.tools import (
+    autofight,
+    boss_claim,
+    flow_runner,
+    flow_runtime,
+    flows,
+    one_dragon,
+)
 from bettergi_adapter.tools.one_dragon_plan import parse_one_dragon_plan
 from bettergi_adapter.tools.run_report import step_warning_messages
 
@@ -489,6 +496,81 @@ async def test_free_runner_runs_after_daily_only_passes_custom_group_and_cleans(
     # 自由流程只物化自定义段；结束立即清理，不触碰日常槽位。
     assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
     assert not one_dragon.one_dragon_slot_path(root).exists()
+
+
+@pytest.mark.parametrize("weekdays", [[1], []])
+async def test_free_runner_unchecked_day_skips_without_materializing_or_launching(
+    tmp_path, monkeypatch, weekdays
+):
+    cfg = _flow_config(with_free=True)
+    cfg["free"]["items"][0]["runWeekdays"] = weekdays
+    cfg = flows.validate_flows(cfg)
+    worker, root, _owner = _worker(tmp_path, cfg)
+    _seed_free_group_copy(tmp_path)
+    monkeypatch.setattr(flow_runtime, "game_weekday", lambda now=None: 2)
+    worker._run_execution_layer = AsyncMock()
+
+    result = await worker._run_free_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
+
+    assert result["status"] == "skipped"
+    assert result["reasons"] == ["free_schedule_off_day"]
+    assert result["launches"] == 0
+    assert result["resource_possible"] is False
+    assert result["warnings"] == []
+    worker._run_execution_layer.assert_not_awaited()
+    assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
+
+
+async def test_free_runner_materializes_only_groups_checked_for_today(
+    tmp_path, monkeypatch
+):
+    cfg = _flow_config(with_free=True)
+    cfg["free"]["items"] = [
+        {
+            "uid": 7,
+            "kind": "scriptgroup",
+            "name": "仅周一配置组",
+            "enabled": True,
+            "runWeekdays": [1],
+        },
+        {
+            "uid": 8,
+            "kind": "custom",
+            "name": "周二配置组",
+            "enabled": True,
+            "runWeekdays": [2],
+        },
+    ]
+    cfg = flows.validate_flows(cfg)
+    worker, root, _owner = _worker(tmp_path, cfg)
+    _seed_group_copy(tmp_path, "仅周一配置组", "周一项目")
+    _seed_group_copy(tmp_path, "周二配置组", "周二项目")
+    monkeypatch.setattr(flow_runtime, "game_weekday", lambda now=None: 2)
+    observed: dict = {}
+
+    async def fake_exec(groups, *, phase="执行层"):
+        observed["groups"] = list(groups)
+        group_path = root / "User" / "ScriptGroup" / f"{groups[0]}.json"
+        observed["group"] = json.loads(group_path.read_text(encoding="utf-8-sig"))
+        worker._exec_launch_started = True
+        worker._exec_stop_confirmed = True
+        worker.cur_user_log = SimpleNamespace(status="Success!", content=[])
+        return True
+
+    worker._run_execution_layer = fake_exec
+    result = await worker._run_free_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
+
+    assert result["status"] == "completed"
+    assert result["reasons"] == ["free_schedule_off_day"]
+    assert result["launches"] == 1
+    assert result["warnings"] == []
+    assert observed["groups"] == [GROUP]
+    assert [p["name"] for p in observed["group"]["projects"]] == ["周二项目"]
+    assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
 
 
 async def test_free_runner_failed_execution_reports_failure_and_cleans(tmp_path):

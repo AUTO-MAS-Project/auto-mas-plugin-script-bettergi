@@ -7,6 +7,7 @@ import ProjectEditor from './ProjectEditor.vue'
 import type { UserActions } from './userActions'
 import type { Entry } from '../../shared/queue'
 import type { Catalogs } from './useCatalogs'
+import type { RunWeekday } from '../../shared/flows'
 
 defineProps<{
   editor: UserActions
@@ -15,6 +16,12 @@ defineProps<{
   catalogs: Catalogs
   disabled: boolean
   t: (key: string) => string
+  /** 仅自由流程自定义配置组传入；undefined 表示不显示运行日设置。 */
+  weekdays?: RunWeekday[]
+}>()
+
+const emit = defineEmits<{
+  'update:weekdays': [value: RunWeekday[]]
 }>()
 </script>
 
@@ -26,5 +33,7 @@ defineProps<{
     :catalogs="catalogs"
     :disabled="disabled"
     :t="t"
+    :weekdays="weekdays"
+    @update:weekdays="emit('update:weekdays', $event)"
   />
 </template>

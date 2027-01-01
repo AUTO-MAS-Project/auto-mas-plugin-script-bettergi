@@ -11,6 +11,7 @@ import {
   LockOutlined,
   MoreOutlined,
   PlusOutlined,
+  SettingOutlined,
 } from '@ant-design/icons-vue'
 import { SectionCard, SwitchTile } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
@@ -636,6 +637,10 @@ const bossesInRegion = (region?: string): Option[] =>
           <a-button type="primary" :disabled="disabled" @click="edit()">
             <template #icon><PlusOutlined /></template>
             {{ t('bettergiTeamAdd') }}
+          </a-button>
+          <a-button :disabled="disabled" @click="openAdvancedStrategy(DEFAULT_ROW)">
+            <template #icon><SettingOutlined /></template>
+            {{ t('bettergiTeamAdvancedManagement') }}
           </a-button>
           <a-button v-if="openTarget" :disabled="disabled" @click="openTarget('autoFight')">
             <template #icon><FolderOpenOutlined /></template>

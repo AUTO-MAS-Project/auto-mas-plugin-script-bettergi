@@ -55,6 +55,7 @@ REASON_LABELS = {
     "activity_already_completed_today": "该活动今天已由本账号完成，自动调度不重复执行",
     "no_runnable_steps": "没有启用的可运行日常步骤",
     "no_runnable_items": "没有启用的自由流程项",
+    "free_schedule_off_day": "配置组今日不在运行日，已按日期跳过",
     "cancelled": "用户取消",
     "runner_exception": "执行器异常",
     "runner_result_invalid": "执行器返回无效结果",
@@ -74,13 +75,28 @@ REASON_LABELS = {
 }
 
 
-def game_day(now: datetime) -> str:
-    """按原神国服的 04:00 日切返回自然日标签（仅供账本/展示）。"""
-
+def _game_day_date(now: datetime):
     if now.tzinfo is None:
         now = now.replace(tzinfo=_UTC8)
     local = now.astimezone(_UTC8)
-    return (local - timedelta(hours=4)).date().isoformat()
+    return (local - timedelta(hours=4)).date()
+
+
+def game_day(now: datetime) -> str:
+    """按原神国服的 04:00 日切返回自然日标签（仅供账本/展示）。"""
+
+    return _game_day_date(now).isoformat()
+
+
+def game_weekday(now: datetime | None = None) -> int:
+    """当前游戏日对应的星期编号：1=周一 … 7=周日。
+
+    与活动账本共用北京时间（UTC+8）04:00 日切；运行日判断必须使用同一口径。
+    """
+
+    if now is None:
+        now = datetime.now(tz=_UTC8)
+    return _game_day_date(now).isoweekday()
 
 
 def _now_iso(now: datetime) -> str:

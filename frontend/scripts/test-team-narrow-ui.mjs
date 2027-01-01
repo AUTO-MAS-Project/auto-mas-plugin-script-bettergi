@@ -101,6 +101,22 @@ test('队伍卡片独立开关、只读信息、更多操作、通用编辑与�
       true,
       'team narrow switch is immediately left of zoom'
     )
+    const toolbarButtons = () =>
+      [...q('.bgi-team-toolbar').children].filter(button => button.tagName === 'BUTTON')
+    const toolbarLabels = () =>
+      toolbarButtons().map(button => button.textContent.replace(/\s/g, ''))
+    assert.deepEqual(toolbarLabels(), ['添加队伍', '高级策略管理', '打开策略目录'])
+
+    // 工具栏的管理入口打开同一个高级策略弹窗，不绑定具体队伍。
+    toolbarButtons()[1].click()
+    const advancedModal = await until(() => visibleModal(), 'advanced strategy modal opens from toolbar')
+    assert.equal(advancedModal.querySelector('.ant-modal-title').textContent.trim(), '高级策略')
+    assert.ok(advancedModal.querySelector('.bgi-adv-create'))
+    const advancedCancel = [...advancedModal.querySelectorAll('.ant-modal-footer button')].find(button =>
+      button.textContent.replace(/\s/g, '').includes('取消')
+    )
+    advancedCancel.click()
+    await until(() => !visibleModal(), 'advanced strategy modal closes')
 
     // 独立本地偏好；开启后手动模式只切队伍配置，不写流程列表的键。
     teamSwitch().click()

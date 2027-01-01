@@ -15,6 +15,11 @@ import { isAbortError, type Value } from '../../shared/operations'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import { pathingDisplayName, type Entry } from '../../shared/queue'
 import type { Catalogs, PathingTreeNode } from './useCatalogs'
+import {
+  RUN_WEEKDAYS,
+  normalizeRunWeekdays,
+  type RunWeekday,
+} from '../../shared/flows'
 import SettingInput from './SettingInput.vue'
 import AddGroupModal from './AddGroupModal.vue'
 import GroupAutoFightAdvanced from './GroupAutoFightAdvanced.vue'
@@ -60,6 +65,12 @@ const props = defineProps<{
   catalogs: Catalogs
   disabled: boolean
   t: (key: string) => string
+  /** 仅自由流程自定义配置组传入；undefined 表示不显示运行日设置。 */
+  weekdays?: RunWeekday[]
+}>()
+
+const emit = defineEmits<{
+  'update:weekdays': [value: RunWeekday[]]
 }>()
 
 const { get, post, runOperation } = props.editor
@@ -93,6 +104,17 @@ let rowSeq = 0
 const rows = ref<Row[]>([])
 
 const editable = computed(() => !props.disabled)
+const weekdayOptions = computed(() =>
+  RUN_WEEKDAYS.map((value, index) => ({
+    value,
+    label: t(['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'][index]),
+  }))
+)
+
+function changeWeekdays(values: unknown) {
+  if (Array.isArray(values)) emit('update:weekdays', normalizeRunWeekdays(values))
+}
+
 /** 行走配置只对真正可能进入 PathExecutor 的自定义组/项目有展示意义。 */
 const walkingAvailable = computed(() => {
   if (!rows.value.length) return props.row.kind !== 'keymouse'
@@ -415,6 +437,20 @@ defineExpose({
   <div class="bgi-project-shell">
     <a-tabs v-model:activeKey="editorTab" class="bettergi-settings-tabs">
       <a-tab-pane key="projects" :tab="t('bettergiGroupProjectsTab')">
+    <div v-if="weekdays" class="bgi-free-weekdays">
+      <div class="bgi-free-weekdays-head">
+        <span class="bgi-free-weekdays-label">{{ t('bettergiFreeWeekdaysLabel') }}</span>
+        <a-checkbox-group
+          class="bgi-free-weekdays-options"
+          :value="weekdays"
+          :options="weekdayOptions"
+          :disabled="disabled"
+          :aria-label="t('bettergiFreeWeekdaysLabel')"
+          @change="changeWeekdays"
+        />
+      </div>
+      <p class="bgi-free-weekdays-hint">{{ t('bettergiFreeWeekdaysHint') }}</p>
+    </div>
     <div v-if="editable" class="bgi-project-toolbar">
       <a-space size="small">
         <a-button size="small" :disabled="standalone || !ready" @click="addOpen = true">
@@ -627,6 +663,38 @@ defineExpose({
 </template>
 
 <style scoped>
+.bgi-free-weekdays {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-alter, transparent);
+}
+
+.bgi-free-weekdays-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.bgi-free-weekdays-label {
+  font-weight: 600;
+}
+
+.bgi-free-weekdays-options {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.bgi-free-weekdays-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  opacity: 0.72;
+}
+
 .bgi-project-selected-icon {
   color: var(--ant-color-primary);
   font-size: 15px;

@@ -2277,6 +2277,7 @@ class AutoProxyTask(AutoProxyWorker):
         label = flow_model.FLOW_LABELS.get(flow, flow)
         engine = "mas_execution_layer"
         attempt_id = self._begin_v2_attempt(flow)
+        schedule_skipped: list[dict[str, Any]] = []
         # 在首个 await 前清掉可能由上一账号/上一轮留下的快照引用；否则在启动
         # 状态写入处被取消时，外层收口会误读上一轮日志为本次证据。
         self._last_execution_report = None
@@ -2299,7 +2300,17 @@ class AutoProxyTask(AutoProxyWorker):
                 warnings=[f"旧 BetterGI 进程未确认退出，未物化{label}"],
             )
         try:
-            queue = flow_runner.free_queue(self.flow_config or {}, flow=flow)
+            # 每段自由流程只在这里取一次游戏日：同一批内跨过 04:00 不重判，另一段
+            # 自由流程启动时会再次判断。未选中的组在物化前排除，不交给 BetterGI。
+            queue, schedule_skipped = flow_runner.free_queue_plan(
+                self.flow_config or {}, flow=flow, now=datetime.now().astimezone()
+            )
+            if schedule_skipped:
+                skipped_names = "、".join(
+                    str(item.get("name") or item.get("step") or "未命名配置组")
+                    for item in schedule_skipped
+                )
+                logger.info(f"{label}按运行日跳过：{skipped_names}")
             segments = one_dragon_bridge.build_execution_segments(
                 root_path=self.script_root_path,
                 script_id=self.script_info.script_id,
@@ -2312,6 +2323,14 @@ class AutoProxyTask(AutoProxyWorker):
                 owner=self.config_owner,
             )
             if not segments:
+                if schedule_skipped:
+                    return flow_model.make_flow_result(
+                        flow,
+                        "skipped",
+                        attempt_id=attempt_id,
+                        engine=engine,
+                        reasons=["free_schedule_off_day"],
+                    )
                 return flow_model.make_flow_result(
                     flow,
                     "skipped",
@@ -2333,7 +2352,8 @@ class AutoProxyTask(AutoProxyWorker):
                 "failed",
                 attempt_id=attempt_id,
                 engine=engine,
-                reasons=["materialize_failed"],
+                reasons=["materialize_failed"]
+                + (["free_schedule_off_day"] if schedule_skipped else []),
                 warnings=[f"{type(exc).__name__}: {exc}"],
             )
         success = False
@@ -2403,11 +2423,15 @@ class AutoProxyTask(AutoProxyWorker):
             ):
                 status = "partial"
             reasons = [] if success else ["engine_failed"]
+            if schedule_skipped:
+                reasons.append("free_schedule_off_day")
         else:
             status = "blocked"
             reasons = [
                 "bgi_stop_unconfirmed" if not stop_confirmed else "cleanup_failed"
             ]
+            if schedule_skipped:
+                reasons.append("free_schedule_off_day")
         warnings.extend(cleanup_errors)
         if not stop_confirmed:
             warnings.append("BetterGI 进程停止未确认，已保留清理回执并阻断后续流程")
