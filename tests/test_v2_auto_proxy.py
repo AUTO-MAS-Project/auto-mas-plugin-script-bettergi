@@ -23,7 +23,7 @@ USER = "11111111-1111-1111-1111-111111111111"
 GROUP = "MAS-11111111-执行层段1"
 
 
-def _flow_config(with_free: bool = False) -> dict:
+def _flow_config(with_free: bool = False, with_free_before: bool = False) -> dict:
     cfg = flows.default_flow_config()
     cfg["daily"]["staminaOrder"] = [
         {"uid": "uid-domain", "type": "自动秘境", "enabled": True},
@@ -34,6 +34,21 @@ def _flow_config(with_free: bool = False) -> dict:
         "items": (
             [{"uid": 7, "kind": "scriptgroup", "name": "我的配置组", "enabled": True}]
             if with_free
+            else []
+        ),
+    }
+    cfg["freeBefore"] = {
+        "enabled": with_free_before,
+        "items": (
+            [
+                {
+                    "uid": 8,
+                    "kind": "scriptgroup",
+                    "name": "日常前配置组",
+                    "enabled": True,
+                }
+            ]
+            if with_free_before
             else []
         ),
     }
@@ -407,21 +422,38 @@ async def test_daily_runner_applies_merged_advanced_globals_and_restores(tmp_pat
     assert json.loads(globals_path.read_text(encoding="utf-8-sig")) == original
 
 
-def _seed_free_group_copy(tmp_path: Path) -> None:
-    path = one_dragon.per_owner_script_group_path(SCRIPT, USER, "我的配置组")
+def _seed_group_copy(
+    tmp_path: Path,
+    name: str,
+    project_name: str,
+    *,
+    project_type: str = "JS",
+    folder_name: str = "x",
+) -> None:
+    path = one_dragon.per_owner_script_group_path(SCRIPT, USER, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
             {
-                "name": "我的配置组",
+                "name": name,
                 "index": 1,
                 "config": {},
-                "projects": [{"name": "自定义验证", "type": "JS", "folderName": "x"}],
+                "projects": [
+                    {
+                        "name": project_name,
+                        "type": project_type,
+                        "folderName": folder_name,
+                    }
+                ],
             },
             ensure_ascii=False,
         ),
         encoding="utf-8",
     )
+
+
+def _seed_free_group_copy(tmp_path: Path) -> None:
+    _seed_group_copy(tmp_path, "我的配置组", "自定义验证")
 
 
 async def test_free_runner_runs_after_daily_only_passes_custom_group_and_cleans(
@@ -481,10 +513,173 @@ async def test_free_runner_failed_execution_reports_failure_and_cleans(tmp_path)
     assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
 
 
+async def test_free_before_runner_uses_only_own_queue_and_cleans(tmp_path):
+    cfg = _flow_config(with_free=True, with_free_before=True)
+    worker, root, _owner = _worker(tmp_path, cfg)
+    _seed_free_group_copy(tmp_path)
+    _seed_group_copy(tmp_path, "日常前配置组", "日常前验证")
+    observed: dict = {}
+
+    async def fake_exec(groups, *, phase="执行层"):
+        observed["groups"] = list(groups)
+        observed["phase"] = phase
+        group_path = root / "User" / "ScriptGroup" / f"{groups[0]}.json"
+        observed["exists"] = group_path.is_file()
+        observed["group"] = json.loads(group_path.read_text(encoding="utf-8-sig"))
+        worker._exec_launch_started = True
+        worker._exec_stop_confirmed = True
+        worker.cur_user_log = SimpleNamespace(status="Success!", content=[])
+        return True
+
+    worker._run_execution_layer = fake_exec
+    result = await worker._run_free_before_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
+    assert result["flow"] == "free_before"
+    assert result["attempt_id"] == "free_before:1"
+    assert result["status"] == "completed"
+    assert result["launches"] == 1
+    assert observed["groups"] == [GROUP]
+    assert observed["phase"] == "执行层"
+    assert observed["exists"] is True
+    # 只取 freeBefore 自己的队列，不会混入日常后的自由项。
+    assert [p["name"] for p in observed["group"]["projects"]] == ["日常前验证"]
+    assert worker._v2_attempt_counts == {"free_before": 1}
+    # 执行结束立即清理临时执行层组，不留下日常容器槽位。
+    assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
+    assert not one_dragon.one_dragon_slot_path(root).exists()
+
+
+async def test_free_before_v2_captures_own_attempt_evidence(tmp_path):
+    cfg = _flow_config(with_free=True, with_free_before=True)
+    worker, root, _owner = _worker(tmp_path, cfg)
+    _seed_group_copy(
+        tmp_path,
+        "日常前配置组",
+        "月落银.json",
+        project_type="Pathing",
+        folder_name="地方特产/挪德卡莱/月落银",
+    )
+    worker._reset_v2_report_context()
+    observed: dict = {}
+
+    async def fake_exec(groups, *, phase="执行层"):
+        group_file = root / "User" / "ScriptGroup" / f"{groups[0]}.json"
+        observed["group"] = json.loads(group_file.read_text(encoding="utf-8-sig"))
+        report_log = SimpleNamespace(
+            content=["地图追踪项目日志"], status="Success!", phase="执行层"
+        )
+        worker._last_execution_report = {
+            "log": report_log,
+            "steps": [
+                {
+                    "index": 1,
+                    "total": 1,
+                    "task": "月落银.json",
+                    "project_kind": "pathing",
+                    "ok": True,
+                    "start": "11:00:00.000",
+                    "end": "11:00:10.000",
+                }
+            ],
+        }
+        worker._exec_launch_started = True
+        worker._exec_stop_confirmed = True
+        worker.cur_user_log = report_log
+        return True
+
+    worker._run_execution_layer = fake_exec
+    result = await worker._run_free_before_flow_v2(
+        {"action": "run", "engine": "mas_execution_layer"}
+    )
+    assert result["flow"] == "free_before"
+    assert result["attempt_id"] == "free_before:1"
+    assert result["status"] == "completed"
+    assert result["steps"][0]["flow_id"] == "free_before"
+    assert result["steps"][0]["category_label"] == "月落银"
+    evidence = worker._v2_attempt_evidence["free_before"][0]
+    assert evidence["attempt_id"] == "free_before:1"
+    assert evidence["steps"][0]["flow_id"] == "free_before"
+    assert evidence["routes"][0]["flow_id"] == "free_before"
+    # 日常后的证据表不混入日常前的步骤。
+    assert worker._v2_attempt_evidence["free"] == []
+    assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
+
+
+async def test_free_before_failure_does_not_block_daily_and_free_after(tmp_path):
+    cfg = _flow_config(with_free=True, with_free_before=True)
+    worker, _root, _owner = _worker(tmp_path, cfg)
+    worker.script_config = SimpleNamespace(uid=SCRIPT)
+    worker.cur_user_config = SimpleNamespace(uid=USER)
+    worker.cancelled = False
+    calls: list[str] = []
+
+    async def free_before_fail(entry):
+        calls.append("free_before")
+        return flows.make_flow_result(
+            "free_before",
+            "failed",
+            attempt_id="free_before:1",
+            engine="mas_execution_layer",
+            launches=1,
+            reasons=["engine_failed"],
+            resource_possible=True,
+        )
+
+    async def daily(entry):
+        calls.append("daily")
+        return flows.make_flow_result(
+            "daily", "completed", engine="native_daily_container", launches=1
+        )
+
+    async def free(entry):
+        calls.append("free")
+        return flows.make_flow_result(
+            "free", "completed", engine="mas_execution_layer", launches=1
+        )
+
+    worker._run_free_before_flow_v2 = free_before_fail
+    worker._run_daily_flow_v2 = daily
+    worker._run_free_flow_v2 = free
+    await worker._run_account_v2()
+    # 沿用现有失败隔离：日常前自由流程失败后，日常与日常后自由流程继续执行。
+    assert calls == ["free_before", "daily", "free"]
+    summary = worker._flow_summary
+    assert [r["status"] for r in summary["results"]] == [
+        "skipped",
+        "failed",
+        "completed",
+        "completed",
+    ]
+    assert summary["status"] == "partial"
+    assert summary["normalBgiLaunches"] == 3
+    assert worker.run_complete is True
+    assert worker.execution_failure_summary.startswith("自由流程（日常前）：失败")
+    assert "日常流程" not in worker.execution_failure_summary
+    assert "自由流程（日常后）" not in worker.execution_failure_summary
+    pushed = [c.args[0] for c in worker._push_dispatch_log.await_args_list]
+    assert any(line.startswith("自由流程（日常前）：失败") for line in pushed)
+    assert any(line.startswith("日常流程：完成") for line in pushed)
+    assert any(line.startswith("自由流程（日常后）：完成") for line in pushed)
+
+
 async def test_account_v2_uses_fixed_flow_order_and_keeps_activity_skipped(tmp_path):
     cfg = _flow_config(with_free=True)
+    cfg["freeBefore"] = {
+        "enabled": True,
+        "items": [
+            {"uid": 8, "kind": "scriptgroup", "name": "日常前配置组", "enabled": True}
+        ],
+    }
+    cfg = flows.validate_flows(cfg)
     worker, root, _owner = _worker(tmp_path, cfg)
     calls: list[str] = []
+
+    async def free_before(entry):
+        calls.append("free_before")
+        return flows.make_flow_result(
+            "free_before", "completed", engine="mas_execution_layer", launches=1
+        )
 
     async def daily(entry):
         calls.append("daily")
@@ -505,28 +700,31 @@ async def test_account_v2_uses_fixed_flow_order_and_keeps_activity_skipped(tmp_p
     worker.script_config = SimpleNamespace(uid=SCRIPT)
     worker.cur_user_config = SimpleNamespace(uid=USER)
     worker.cancelled = False
+    worker._run_free_before_flow_v2 = free_before
     worker._run_daily_flow_v2 = daily
     worker._run_free_flow_v2 = free
     await worker._run_account_v2()
-    assert calls == ["daily", "free"]
+    assert calls == ["free_before", "daily", "free"]
     assert worker.run_complete is True
     assert worker.execution_failure_summary == ""
     summary = worker._flow_summary
     assert summary["status"] == "completed"
-    assert summary["normalBgiLaunches"] == 2
+    assert summary["normalBgiLaunches"] == 3
     activity = summary["plan"]["flows"]["activity"]
     assert activity["action"] == "skip"
     # 未提供宿主日历/严格原生活动执行器时，活动不会调用任何引擎。
     assert "activity" not in calls
     pushed = [c.args[0] for c in worker._push_dispatch_log.await_args_list]
     assert any(line.startswith("活动流程：跳过") for line in pushed)
+    assert any(line.startswith("自由流程（日常前）：完成") for line in pushed)
     assert any(line.startswith("日常流程：完成") for line in pushed)
-    assert any(line.startswith("自由流程：完成") for line in pushed)
-    # 报告顺序：活动→日常→自由。
-    assert [line.split("：", 1)[0] for line in pushed[-3:]] == [
+    assert any(line.startswith("自由流程（日常后）：完成") for line in pushed)
+    # 报告顺序：活动→自由（日常前）→日常→自由（日常后）。
+    assert [line.split("：", 1)[0] for line in pushed[-4:]] == [
         "活动流程",
+        "自由流程（日常前）",
         "日常流程",
-        "自由流程",
+        "自由流程（日常后）",
     ]
 
 
@@ -1684,7 +1882,7 @@ async def test_cancelled_free_flow_keeps_completed_steps_rewards_and_snapshot(
         {"name": "摩拉", "count": 100}
     ]
     payload = push.await_args.kwargs["payload"]
-    assert "自由流程：已取消" in payload.summary.text
+    assert "自由流程（日常后）：已取消" in payload.summary.text
     assert "摩拉: 100" in payload.summary.text
 
 
@@ -1714,6 +1912,7 @@ async def test_account_deadline_before_flows_is_timeout_not_skipped():
     assert report["terminal"]["reason"] == "account_time_limit"
     assert [flow["flow_id"] for flow in report["flows"]] == [
         "activity",
+        "free_before",
         "daily",
         "free",
     ]
@@ -1913,7 +2112,7 @@ async def test_deadline_during_execution_cleanup_keeps_rewards_in_timeout_histor
     payload = push.await_args.kwargs["payload"]
     assert "代理任务超时：" in payload.summary.text
     assert "日常流程：完成" in payload.summary.text
-    assert "自由流程：被阻断" in payload.summary.text
+    assert "自由流程（日常后）：被阻断" in payload.summary.text
     assert "账号运行达到总时限，已终止" in payload.summary.text
     assert "用户取消" not in payload.summary.text
     assert "摩拉: 100" in payload.summary.text

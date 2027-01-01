@@ -4,7 +4,10 @@ import type { Catalogs } from './useCatalogs'
 import type { Identity } from './useDragonQueue'
 import {
   COMBAT_TYPES,
+  allocateFreeBeforeInstanceKey,
+  freeInstanceName,
   isFreeEligibleName,
+  type FreeFlowConfigKey,
   type FlowsConfig,
   type FreeItem,
   type StaminaItem,
@@ -21,12 +24,15 @@ export type FlowQueueMode = 'stamina' | 'free'
 /**
  * 让旧 DragonQueueList 原样服务新流程列表的适配器。
  *
- * 不读写已废弃的 one_dragon.queue：行数据只映射到 daily.staminaOrder / free.items，
- * 所有操作经 FlowSettings 的串行 writeFlows 落库。返回值供给旧左栏与旧弹窗，
- * 因而不复制一套外观，也不会与旧队列形成第二个真相源。
+ * 不读写已废弃的 one_dragon.queue：行数据只映射到 daily.staminaOrder /
+ * freeBefore.items（日常前）/ free.items（日常后），所有操作经 FlowSettings 的
+ * 串行 writeFlows 落库。返回值供给旧左栏与旧弹窗，因而不复制一套外观，
+ * 也不会与旧队列形成第二个真相源。
  */
 export function useFlowLegacyQueue(options: {
   mode: FlowQueueMode
+  /** 仅 mode=free 使用：写入哪一段自由流程，默认沿用原 free（日常后）。 */
+  freeKey?: FreeFlowConfigKey
   flows: Ref<FlowsConfig | null>
   editor: UserActions
   catalogs: Catalogs
@@ -35,6 +41,7 @@ export function useFlowLegacyQueue(options: {
   instanceName: (item: StaminaItem) => string
 }) {
   const { mode, flows, editor, catalogs, t } = options
+  const freeKey: FreeFlowConfigKey = options.freeKey ?? 'free'
   const editable = computed(() => editor.values.value.info?.mode !== 'native')
   const selectedUid = ref<number>()
 
@@ -60,7 +67,18 @@ export function useFlowLegacyQueue(options: {
   }
 
   function freeItems(): FreeItem[] {
-    return flows.value?.free.items ?? []
+    return flows.value?.[freeKey]?.items ?? []
+  }
+
+  /** 日常前新条目分配稳定独立实例键；旧 free（日常后）保持既有基名/uid 规则。 */
+  function newFreeItemStep(draft: FlowsConfig, name: string, uid: number): string | undefined {
+    if (freeKey !== 'freeBefore') return undefined
+    return allocateFreeBeforeInstanceKey(
+      draft.freeBefore.items,
+      draft.free.items,
+      name,
+      uid,
+    )
   }
 
   function staminaSource(row: Entry): StaminaItem | undefined {
@@ -133,7 +151,7 @@ export function useFlowLegacyQueue(options: {
       return item ? options.instanceName(item) : row.name
     }
     const item = freeSource(row)
-    return item?.step || item?.name || row.name
+    return item ? freeInstanceName(item, freeItems()) : row.name
   }
 
   function newFlowUid(): string {
@@ -151,7 +169,7 @@ export function useFlowLegacyQueue(options: {
             if (uids.has(numericUid(item.uid))) item.enabled = next
           }
         } else {
-          draft.free.items.forEach((item, index) => {
+          draft[freeKey].items.forEach((item, index) => {
             if (uids.has(freeRowKey(item, index))) item.enabled = next
           })
         }
@@ -185,12 +203,14 @@ export function useFlowLegacyQueue(options: {
       }
       let uid = 0
       await options.update(draft => {
-        uid = Math.max(0, ...draft.free.items.map(entry => Number(entry.uid || 0))) + 1
-        draft.free.items.push({
+        const items = draft[freeKey].items
+        uid = Math.max(0, ...items.map(entry => Number(entry.uid || 0))) + 1
+        items.push({
           uid,
           kind: item.kind as FreeItem['kind'],
           name: item.key,
           enabled: true,
+          step: newFreeItemStep(draft, item.key, uid),
         })
       })
       const added = rows.value.find(row => row.uid === uid)
@@ -217,16 +237,17 @@ export function useFlowLegacyQueue(options: {
           selected = numericUid(uid)
           return
         }
-        const index = draft.free.items.findIndex((item, i) => freeRowKey(item, i) === row.uid)
+        const items = draft[freeKey].items
+        const index = items.findIndex((item, i) => freeRowKey(item, i) === row.uid)
         if (index < 0) return
-        const source = draft.free.items[index]
-        const uid = Math.max(0, ...draft.free.items.map(entry => Number(entry.uid || 0))) + 1
-        draft.free.items.push({
+        const source = items[index]
+        const uid = Math.max(0, ...items.map(entry => Number(entry.uid || 0))) + 1
+        items.push({
           ...source,
           uid,
           suffix: suffix ?? source.suffix,
           planUid: undefined,
-          step: undefined,
+          step: newFreeItemStep(draft, source.name, uid),
           enabled: source.enabled !== false,
         })
         selected = uid
@@ -257,8 +278,15 @@ export function useFlowLegacyQueue(options: {
       if (!name) throw new Error(t('bettergiNewCustomGroupFailed'))
       let uid = 0
       await options.update(draft => {
-        uid = Math.max(0, ...draft.free.items.map(entry => Number(entry.uid || 0))) + 1
-        draft.free.items.push({ uid, kind: 'scriptgroup', name, enabled: true })
+        const items = draft[freeKey].items
+        uid = Math.max(0, ...items.map(entry => Number(entry.uid || 0))) + 1
+        items.push({
+          uid,
+          kind: 'scriptgroup',
+          name,
+          enabled: true,
+          step: newFreeItemStep(draft, name, uid),
+        })
       })
       const added = rows.value.find(row => row.uid === uid)
       if (added) selectedUid.value = added.uid
@@ -272,7 +300,7 @@ export function useFlowLegacyQueue(options: {
         if (mode === 'stamina') {
           draft.daily.staminaOrder = draft.daily.staminaOrder.filter(item => item.uid !== row.planUid)
         } else {
-          draft.free.items = draft.free.items.filter((item, index) => freeRowKey(item, index) !== row.uid)
+          draft[freeKey].items = draft[freeKey].items.filter((item, index) => freeRowKey(item, index) !== row.uid)
         }
       })
       if (selectedUid.value === row.uid) selectedUid.value = undefined
@@ -287,7 +315,7 @@ export function useFlowLegacyQueue(options: {
         if (mode === 'stamina') {
           draft.daily.staminaOrder = draft.daily.staminaOrder.filter(item => !gone.has(numericUid(item.uid)))
         } else {
-          draft.free.items = draft.free.items.filter((item, index) => !gone.has(freeRowKey(item, index)))
+          draft[freeKey].items = draft[freeKey].items.filter((item, index) => !gone.has(freeRowKey(item, index)))
         }
       })
       if (selectedUid.value != null && gone.has(selectedUid.value)) selectedUid.value = undefined
@@ -299,7 +327,7 @@ export function useFlowLegacyQueue(options: {
     void editor.runOperation(async () => {
       await options.update(draft => {
         if (mode === 'stamina') draft.daily.staminaOrder = []
-        else draft.free.items = []
+        else draft[freeKey].items = []
       })
       selectedUid.value = undefined
     })
@@ -315,9 +343,10 @@ export function useFlowLegacyQueue(options: {
           const ordered = next.map(row => byUid.get(row.uid)).filter((item): item is StaminaItem => Boolean(item))
           if (ordered.length === draft.daily.staminaOrder.length) draft.daily.staminaOrder = ordered
         } else {
-          const byUid = new Map(draft.free.items.map((item, index) => [freeRowKey(item, index), item]))
+          const items = draft[freeKey].items
+          const byUid = new Map(items.map((item, index) => [freeRowKey(item, index), item]))
           const ordered = next.map(row => byUid.get(row.uid)).filter((item): item is FreeItem => Boolean(item))
-          if (ordered.length === draft.free.items.length) draft.free.items = ordered
+          if (ordered.length === items.length) draft[freeKey].items = ordered
         }
       })
     })
@@ -336,7 +365,7 @@ export function useFlowLegacyQueue(options: {
           item.displayName = displayName || undefined
           item.suffix = suffix || undefined
         } else {
-          const item = draft.free.items.find((entry, index) => freeRowKey(entry, index) === row.uid)
+          const item = draft[freeKey].items.find((entry, index) => freeRowKey(entry, index) === row.uid)
           if (!item) return
           item.displayName = displayName || undefined
           item.suffix = suffix || undefined

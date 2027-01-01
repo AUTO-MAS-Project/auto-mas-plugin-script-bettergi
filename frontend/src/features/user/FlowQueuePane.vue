@@ -4,7 +4,7 @@ import type { UserActions } from './userActions'
 import type { Catalogs } from './useCatalogs'
 import type { DragonQueue } from './useDragonQueue'
 import type { Entry, Kind } from '../../shared/queue'
-import type { FlowsConfig, StaminaItem } from '../../shared/flows'
+import type { FlowsConfig, FreeFlowConfigKey, StaminaItem } from '../../shared/flows'
 import DragonQueueView from './DragonQueue.vue'
 import AddGroupModal from './AddGroupModal.vue'
 import RenameGroupModal from './RenameGroupModal.vue'
@@ -13,12 +13,15 @@ import { useFlowLegacyQueue, type FlowQueueMode } from './useFlowLegacyQueue'
 
 const props = defineProps<{
   mode: FlowQueueMode
+  /** mode=free 时指定编辑 freeBefore（日常前）或 free（日常后）队列。 */
+  flowKey?: FreeFlowConfigKey
   flows: FlowsConfig | null
   editor: UserActions
   catalogs: Catalogs
   t: (key: string, params?: Record<string, string | number>) => string
   update: (mutator: (draft: FlowsConfig) => void) => Promise<void>
-  instanceName: (item: StaminaItem) => string
+  /** mode=stamina 的实例名；自由流程队列不使用。 */
+  instanceName?: (item: StaminaItem) => string
   modelValue: string | number | null
   disabled?: boolean
 }>()
@@ -31,12 +34,13 @@ const emit = defineEmits<{
 const flowsRef = computed(() => props.flows)
 const adapter = useFlowLegacyQueue({
   mode: props.mode,
+  freeKey: props.flowKey ?? 'free',
   flows: flowsRef,
   editor: props.editor,
   catalogs: props.catalogs,
   t: props.t,
   update: props.update,
-  instanceName: props.instanceName,
+  instanceName: props.instanceName ?? ((item: StaminaItem) => item.type),
 })
 const queue = adapter as unknown as DragonQueue
 const paneDisabled = computed(() => Boolean(props.disabled) || !adapter.editable.value)
@@ -52,9 +56,10 @@ const combatChoices = computed(() =>
     ['自动首领讨伐', 'bettergiGroupBoss'],
   ].map(([value, key]) => ({ value, label: props.t(key) }))
 )
-const flowLabel = computed(() =>
-  props.t(props.mode === 'free' ? 'bettergiFlowFree' : 'bettergiFlowStamina')
-)
+const flowLabel = computed(() => {
+  if (props.mode === 'stamina') return props.t('bettergiFlowStamina')
+  return props.t((props.flowKey ?? 'free') === 'freeBefore' ? 'bettergiFlowFreeBefore' : 'bettergiFlowFree')
+})
 const flowRemoveTitle = computed(() =>
   props.t('bettergiFlowRemoveTitle', { flow: flowLabel.value })
 )

@@ -216,8 +216,11 @@ test('自定义组草稿接入来源切换、切行、离页守卫，并按来�
     '来源切换、切行、离页三条入口都冲刷自定义组草稿'
   )
   assert.match(panel, /settings\.discardPending\(\)\s*\n\s*draftGuards\.discard\(\)/)
-  // 旧队列预览已移除；自由流程复用 ProjectEditor，仍须按行/账号/实例重建编辑器。
+  // 旧队列预览已移除；两段自由流程复用同一个卡片组件与 ProjectEditor，
+  // 仍须按行/账号/实例重建编辑器，否则切换流程/账号会残留上一份草稿。
   const flows = source('FlowSettings.vue')
-  assert.match(flows, /<GroupProjects/)
-  assert.match(flows, /:key="`free:\$\{selectedFreeRow\.uid\}:\$\{freeInstance\(selectedFree\)\}:\$\{accountKey\}`"/)
+  assert.equal([...flows.matchAll(/<FreeFlowCard/g)].length, 2)
+  const freeCard = source('FreeFlowCard.vue')
+  assert.match(freeCard, /<GroupProjects/)
+  assert.match(freeCard, /:key="`free:\$\{selectedFreeRow\.uid\}:\$\{freeInstance\(selectedFree\)\}:\$\{accountKey\}`"/)
 })

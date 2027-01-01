@@ -1,25 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { UserActions } from './userActions'
-import type { Catalogs, PathingNode } from './useCatalogs'
+import type { Catalogs } from './useCatalogs'
 import type { Boss, Domain, Option } from '../../shared/api'
-import type { Entry } from '../../shared/queue'
 import { isAbortError } from '../../shared/operations'
 import FlowGroupSettings from './FlowGroupSettings.vue'
-import GroupProjects from './GroupProjects.vue'
+import FreeFlowCard from './FreeFlowCard.vue'
 import FlowQueuePane from './FlowQueuePane.vue'
 import {
   ACTIVITY_ORDER,
   COMBAT_TYPES,
   REWARD_ORDER,
   dailySequence,
-  isFreeEligibleName,
-  moveStamina,
   type ActivityKind,
   type CombatType,
-  type FlowKey,
   type FlowsConfig,
-  type FreeItem,
   type RewardKey,
   type StaminaItem,
 } from '../../shared/flows'
@@ -38,16 +33,13 @@ const saving = ref(false)
 const error = ref('')
 const disabled = computed(() => props.editor.disabled.value || saving.value)
 /** 展开状态纯界面，不写回任务配置；默认全部收起。 */
-const expanded = reactive<Record<FlowKey, boolean>>({ activity: false, daily: false, free: true })
-const drag = ref<{ list: 'stamina' | 'free'; index: number } | null>(null)
-const freePickerOpen = ref(false)
+const expanded = reactive<Record<'activity' | 'daily', boolean>>({ activity: false, daily: false })
 /** 参数编辑采用“任务按钮单击展开”：每个作用域只展开一个设置面板。 */
 const selectedActivity = ref<ActivityKind | null>(null)
 type ResinTaskKey = 'normal' | 'before'
 const selectedResin = ref<ResinTaskKey | null>(null)
 const selectedReward = ref<RewardKey | null>(null)
 const selectedStaminaUid = ref<string | null>(null)
-const selectedFreeUid = ref<string | number | null>(null)
 const planRaw = ref('')
 const t = (key: string, params?: Record<string, string | number>) => props.editor.t(key, params)
 const accountKey = computed(
@@ -108,14 +100,6 @@ const selectedActivityTask = computed(() =>
     ? flows.value.activity.tasks[selectedActivity.value]
     : null
 )
-const selectedFree = computed(() =>
-  flows.value?.free.items.find((item, index) => freeRowUid(item, index) === selectedFreeUid.value) || null
-)
-const selectedFreeRow = computed<Entry | null>(() => {
-  if (!selectedFree.value || !flows.value) return null
-  const index = flows.value.free.items.indexOf(selectedFree.value)
-  return freeToEntry(selectedFree.value, index)
-})
 
 function stepNameFor(uid: string, fallback: string) {
   return planSteps.value.find(step => step.uid === uid)?.name || fallback
@@ -131,38 +115,6 @@ function staminaInstance(item: StaminaItem) {
   return stepNameFor(item.uid, item.type)
 }
 
-/** 与旧队列 stepName 同口径：同名自由项的最小 uid 用基名，其余用「基名-uid」。 */
-function freeInstance(item: FreeItem | null): string {
-  if (!item) return ''
-  if (item.step) return item.step
-  const all = flows.value?.free.items ?? []
-  const rowId = (entry: FreeItem) => {
-    const index = all.indexOf(entry)
-    return Number.isFinite(Number(entry.uid)) ? Math.abs(Number(entry.uid)) : 900000 + index
-  }
-  const own = rowId(item)
-  const same = all.filter(entry => entry.kind === item.kind && entry.name === item.name)
-  const first = Math.min(...same.map(rowId))
-  return own === first ? item.name : `${item.name}-${own}`
-}
-
-function freeRowUid(item: FreeItem, index: number) {
-  return Number.isFinite(Number(item.uid)) ? Number(item.uid) : 100000 + index
-}
-
-function freeToEntry(item: FreeItem, index: number): Entry {
-  return {
-    uid: freeRowUid(item, index),
-    kind: item.kind,
-    name: item.name,
-    displayName: item.displayName,
-    suffix: item.suffix,
-    enabled: item.enabled !== false,
-    step: item.step,
-    planUid: item.planUid,
-  }
-}
-
 function toggleActivityPanel(kind: ActivityKind) {
   selectedActivity.value = selectedActivity.value === kind ? null : kind
 }
@@ -174,10 +126,6 @@ function toggleResinPanel(key: ResinTaskKey) {
 }
 function pickStamina(item: StaminaItem) {
   selectedStaminaUid.value = selectedStaminaUid.value === item.uid ? null : item.uid
-}
-function pickFree(item: FreeItem, index: number) {
-  const uid = freeRowUid(item, index)
-  selectedFreeUid.value = selectedFreeUid.value === uid ? null : uid
 }
 
 function copy<T>(value: T): T {
@@ -251,7 +199,7 @@ function update(mutator: (draft: FlowsConfig) => void): Promise<void> {
   return writeTail
 }
 
-function toggleFlow(key: FlowKey, value: boolean) {
+function toggleFlow(key: 'activity' | 'daily', value: boolean) {
   void update(draft => {
     draft[key].enabled = value
   })
@@ -273,103 +221,6 @@ function toggleStamina(item: StaminaItem, value: boolean) {
 function toggleReward(key: RewardKey, value: boolean) {
   void update(draft => {
     draft.daily.rewards[key] = value
-  })
-}
-
-function toggleFree(item: FreeItem, value: boolean) {
-  void update(draft => {
-    const target = draft.free.items.find(x => x.uid === item.uid && x.name === item.name)
-    if (target) target.enabled = value
-  })
-}
-
-async function reorderStamina(from: number, to: number) {
-  if (from === to) return
-  await update(draft => {
-    draft.daily.staminaOrder = moveStamina(draft.daily.staminaOrder, from, to)
-  })
-}
-
-function moveFree(from: number, to: number) {
-  if (from === to) return
-  void update(draft => {
-    if (from < 0 || to < 0 || from >= draft.free.items.length || to >= draft.free.items.length) return
-    draft.free.items.splice(to, 0, ...draft.free.items.splice(from, 1))
-  })
-}
-
-function onDragStart(list: 'stamina' | 'free', index: number, event: DragEvent) {
-  drag.value = { list, index }
-  event.dataTransfer?.setData('text/plain', `${list}:${index}`)
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
-}
-
-function onDrop(list: 'stamina' | 'free', to: number, event: DragEvent) {
-  event.preventDefault()
-  const source = drag.value
-  drag.value = null
-  if (!source || source.list !== list) return
-  if (list === 'stamina') void reorderStamina(source.index, to)
-  else moveFree(source.index, to)
-}
-
-function freeLabel(item: FreeItem) {
-  return item.displayName || item.name
-}
-
-type FreeCandidate = { kind: FreeItem['kind']; name: string; label: string }
-
-function collectPathing(nodes: PathingNode[], out: FreeCandidate[]) {
-  for (const node of nodes) {
-    for (const file of node.files || []) {
-      if (isFreeEligibleName(file)) out.push({ kind: 'pathing', name: file, label: file.split('/').pop() || file })
-    }
-    collectPathing(node.dirs || [], out)
-  }
-}
-
-const freeCandidates = computed<FreeCandidate[]>(() => {
-  const out: FreeCandidate[] = []
-  const seen = new Set<string>()
-  const push = (kind: FreeItem['kind'], option: { label?: string; value: string }) => {
-    const name = String(option.value || '').trim()
-    const key = `${kind}:${name}`
-    if (!name || seen.has(key) || !isFreeEligibleName(name)) return
-    seen.add(key)
-    out.push({ kind, name, label: option.label || name })
-  }
-  for (const option of props.catalogs.scriptGroups.value) push('scriptgroup', option)
-  for (const option of props.catalogs.jsScripts.value) push('js', option)
-  for (const option of props.catalogs.keyMouseScripts.value) push('keymouse', option)
-  const pathingCandidates: FreeCandidate[] = []
-  collectPathing(props.catalogs.pathingDirs?.value || [], pathingCandidates)
-  for (const item of pathingCandidates) {
-    const key = `pathing:${item.name}`
-    if (!seen.has(key) && isFreeEligibleName(item.name)) {
-      seen.add(key)
-      out.push(item)
-    }
-  }
-  return out
-})
-
-function addFree(candidate: FreeCandidate) {
-  freePickerOpen.value = false
-  void update(draft => {
-    const maxUid = draft.free.items.reduce((max, item) => Math.max(max, Number(item.uid || 0)), 0)
-    draft.free.items.push({
-      uid: maxUid + 1,
-      kind: candidate.kind,
-      name: candidate.name,
-      displayName: candidate.label !== candidate.name ? candidate.label : undefined,
-      enabled: true,
-    })
-  })
-}
-
-function removeFree(index: number) {
-  void update(draft => {
-    draft.free.items.splice(index, 1)
   })
 }
 
@@ -479,7 +330,19 @@ watch(
         </div>
       </article>
 
-      <!-- ② 日常流程 -->
+      <!-- ② 自由流程（日常前）：与自由流程（日常后）使用同一个卡片组件 -->
+      <FreeFlowCard
+        flow-key="freeBefore"
+        :index="2"
+        :flows="flows"
+        :editor="editor"
+        :catalogs="catalogs"
+        :t="t"
+        :update="update"
+        :disabled="disabled"
+      />
+
+      <!-- ③ 日常流程 -->
       <article class="bgi-flow-card" :class="{ 'is-open': expanded.daily }">
         <div class="bgi-flow-header">
           <button
@@ -490,7 +353,7 @@ watch(
             @click="expanded.daily = !expanded.daily"
           >
             <span class="bgi-flow-chevron" aria-hidden="true">{{ expanded.daily ? '▾' : '▸' }}</span>
-            <span class="bgi-flow-index">2</span>
+            <span class="bgi-flow-index">3</span>
             <span class="bgi-flow-name">{{ t('bettergiFlowDaily') }}</span>
             <span class="bgi-flow-summary">
               {{ flows.daily.enabled ? t('bettergiFlowDailyEnabledSummary') : t('bettergiFlowDisabled') }}
@@ -510,9 +373,9 @@ watch(
             x.label === '自动地脉花' ? 'LeyLine' :
             x.label === '自动幽境危战' ? 'Stygian' : 'Boss'
           }`)).join(' → ') || t('bettergiFlowDisabled') }}</p>
-          <!-- 2.1 体力作战：先复用旧队列的左右分栏（左列表/右参数）。 -->
+          <!-- 3.1 体力作战：先复用旧队列的左右分栏（左列表/右参数）。 -->
           <section class="bgi-daily-block">
-            <header><span class="bgi-daily-step">2.1</span>{{ t('bettergiFlowStamina') }}</header>
+            <header><span class="bgi-daily-step">3.1</span>{{ t('bettergiFlowStamina') }}</header>
             <div class="bgi-legacy-split">
               <div class="bgi-legacy-list-pane">
                 <FlowQueuePane
@@ -546,9 +409,9 @@ watch(
             </div>
           </section>
 
-          <!-- 2.2 合成树脂：普通合成 / 开启体力作战前合成 是两个独立任务，配置各存一份。 -->
+          <!-- 3.2 合成树脂：普通合成 / 开启体力作战前合成 是两个独立任务，配置各存一份。 -->
           <section class="bgi-daily-block">
-            <header><span class="bgi-daily-step">2.2</span>{{ t('bettergiGroupResin') }}</header>
+            <header><span class="bgi-daily-step">3.2</span>{{ t('bettergiGroupResin') }}</header>
             <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiGroupResin')">
               <div class="bgi-task-tile" :class="{ 'is-active': selectedResin === 'normal', 'is-on': flows.daily.resin.enabled }">
                 <button
@@ -622,9 +485,9 @@ watch(
             </div>
           </section>
 
-          <!-- 2.3 日常奖励：一行三个任务按钮，内部顺序固定；单击下拉各自参数。 -->
+          <!-- 3.3 日常奖励：一行三个任务按钮，内部顺序固定；单击下拉各自参数。 -->
           <section class="bgi-daily-block">
-            <header><span class="bgi-daily-step">2.3</span>{{ t('bettergiFlowDailyRewards') }}</header>
+            <header><span class="bgi-daily-step">3.3</span>{{ t('bettergiFlowDailyRewards') }}</header>
             <div class="bgi-task-row" role="tablist" :aria-label="t('bettergiFlowDailyRewards')">
               <div
                 v-for="(key, index) in REWARD_ORDER"
@@ -672,69 +535,17 @@ watch(
         </div>
       </article>
 
-      <!-- ③ 自由流程 -->
-      <article class="bgi-flow-card" :class="{ 'is-open': expanded.free }">
-        <div class="bgi-flow-header">
-          <button
-            type="button"
-            class="bgi-flow-toggle"
-            :aria-expanded="expanded.free"
-            aria-controls="bgi-flow-free"
-            @click="expanded.free = !expanded.free"
-          >
-            <span class="bgi-flow-chevron" aria-hidden="true">{{ expanded.free ? '▾' : '▸' }}</span>
-            <span class="bgi-flow-index">3</span>
-            <span class="bgi-flow-name">{{ t('bettergiFlowFree') }}</span>
-            <span class="bgi-flow-summary">
-              {{ flows.free.enabled
-                ? t('bettergiFlowFreeCount', { count: flows.free.items.length })
-                : t('bettergiFlowDisabled') }}
-            </span>
-          </button>
-          <a-switch
-            :checked="flows.free.enabled"
-            :disabled="disabled"
-            :aria-label="t('bettergiFlowFreeEnabled')"
-            @change="(v: unknown) => toggleFlow('free', Boolean(v))"
-          />
-        </div>
-        <div v-show="expanded.free" id="bgi-flow-free" class="bgi-flow-body">
-          <p v-if="!flows.free.enabled" class="bgi-flow-empty">{{ t('bettergiFlowFreeOffHint') }}</p>
-          <template v-else>
-            <!-- 自由流程先复用旧队列的左右分栏：左侧队列 + 右侧 ProjectEditor。 -->
-            <div class="bgi-legacy-split">
-              <div class="bgi-legacy-list-pane">
-                <FlowQueuePane
-                  v-model="selectedFreeUid"
-                  mode="free"
-                  :flows="flows"
-                  :editor="editor"
-                  :catalogs="catalogs"
-                  :t="t"
-                  :update="update"
-                  :instance-name="staminaInstance"
-                  :disabled="disabled"
-                />
-              </div>
-              <div class="bgi-legacy-detail-pane">
-                <GroupProjects
-                  v-if="selectedFree && selectedFreeRow"
-                  :key="`free:${selectedFreeRow.uid}:${freeInstance(selectedFree)}:${accountKey}`"
-                  :editor="editor"
-                  :row="selectedFreeRow"
-                  :name="freeInstance(selectedFree)"
-                  :catalogs="catalogs"
-                  :disabled="disabled"
-                  :t="t"
-                />
-                <div v-else class="bgi-legacy-detail-empty">
-                  {{ flows.free.items.length ? t('bettergiFlowPickFree') : t('bettergiFlowFreeEmpty') }}
-                </div>
-              </div>
-            </div>
-          </template>
-        </div>
-      </article>
+      <!-- ④ 自由流程（日常后）：沿用旧 free 字段，布局与日常前完全一致 -->
+      <FreeFlowCard
+        flow-key="free"
+        :index="4"
+        :flows="flows"
+        :editor="editor"
+        :catalogs="catalogs"
+        :t="t"
+        :update="update"
+        :disabled="disabled"
+      />
     </template>
   </section>
 </template>

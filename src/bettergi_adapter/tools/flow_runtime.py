@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from .flows import (
     ACTIVITY_LABELS,
+    FLOW_LABELS,
     FLOW_ORDER,
     FlowRunCancelled,
     aggregate_account_status,
@@ -180,9 +181,7 @@ class FlowLedger:
 
 def format_flow_result(result: Mapping[str, Any]) -> str:
     flow = str(result.get("flow") or "")
-    label = {"activity": "活动流程", "daily": "日常流程", "free": "自由流程"}.get(
-        flow, flow
-    )
+    label = FLOW_LABELS.get(flow, flow)
     status = STATUS_LABELS.get(
         str(result.get("status") or ""), str(result.get("status") or "")
     )

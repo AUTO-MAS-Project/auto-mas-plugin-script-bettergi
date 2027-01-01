@@ -24,9 +24,13 @@ export type FreeItem = {
   step?: string
   planUid?: string
 }
+/** 两段自由流程的配置字段：freeBefore=日常前，free=日常后（沿用旧字段名）。 */
+export type FreeFlowConfigKey = 'freeBefore' | 'free'
+export type FreeFlowConfig = { enabled: boolean; items: FreeItem[] }
 export type FlowsConfig = {
   version: 2
   activity: { enabled: boolean; tasks: Record<ActivityKind, ActivityTask> }
+  freeBefore: FreeFlowConfig
   daily: {
     enabled: boolean
     staminaOrder: StaminaItem[]
@@ -34,11 +38,13 @@ export type FlowsConfig = {
     resin: { enabled: boolean; beforeStaminaEnabled: boolean }
     rewards: Record<RewardKey, boolean>
   }
-  free: { enabled: boolean; items: FreeItem[] }
+  free: FreeFlowConfig
 }
 
-export const FLOW_KEYS = ['activity', 'daily', 'free'] as const
+/** 执行/展示固定顺序：活动 → 自由（日常前）→ 日常 → 自由（日常后）。 */
+export const FLOW_KEYS = ['activity', 'freeBefore', 'daily', 'free'] as const
 export type FlowKey = (typeof FLOW_KEYS)[number]
+export const FREE_FLOW_KEYS: readonly FreeFlowConfigKey[] = ['freeBefore', 'free']
 
 /** 新用户固定展示顺序（与后端 DEFAULT_STAMINA_ORDER 一致）。 */
 export const DEFAULT_STAMINA_ORDER: CombatType[] = [
@@ -54,6 +60,9 @@ export const ACTIVITY_ORDER: ActivityKind[] = [
   'stygian_outbreak',
 ]
 export const REWARD_ORDER: RewardKey[] = ['mail', 'serenitea', 'daily']
+
+/** 与后端 flows.FREE_BEFORE_INSTANCE_UID_BASE 一致：日常前实例键的数字后缀起点。 */
+export const FREE_BEFORE_INSTANCE_UID_BASE = 900_000_000
 
 /** 仅改变体力作战内部顺序；不触碰启用状态和其他流程。 */
 export function moveStamina(list: StaminaItem[], from: number, to: number): StaminaItem[] {
@@ -100,4 +109,52 @@ export function dailySummary(flows: FlowsConfig): string {
   const resinCount = seq.filter(x => x.kind.startsWith('resin')).length
   const text = seq.map(x => x.label).join(' → ')
   return resinCount === 2 ? `${text}（合成树脂共 2 次）` : text
+}
+
+/**
+ * 某自由项的实例名（owner 副本/执行层读写键），与后端 flows.free_instance_names 同口径：
+ * 显式 step 优先；旧 free 无 step 时同组最小 uid 用基名，其余用「基名-uid」。
+ */
+export function freeInstanceName(item: FreeItem, items: FreeItem[]): string {
+  if (!item) return ''
+  if (item.step) return item.step
+  const rowId = (entry: FreeItem, index: number) => {
+    const uid = Number(entry.uid)
+    return Number.isFinite(uid) ? Math.abs(uid) : 900000 + index
+  }
+  const own = rowId(item, items.indexOf(item))
+  const same = items
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => entry.kind === item.kind && entry.name === item.name)
+  const first = Math.min(...same.map(({ entry, index }) => rowId(entry, index)))
+  return own === first ? item.name : `${item.name}-${own}`
+}
+
+/**
+ * 为自由流程（日常前）的新条目分配稳定且独立的实例键（写入 item.step）。
+ * 高位数字后缀不会撞上旧 free 的基名或「基名-{小uid}」，保存/读取/执行都使用它。
+ */
+export function allocateFreeBeforeInstanceKey(
+  beforeItems: FreeItem[],
+  afterItems: FreeItem[],
+  name: string,
+  uid: number,
+): string {
+  const used = new Set<string>()
+  for (const entry of beforeItems) {
+    used.add(entry.name)
+    if (entry.step) used.add(entry.step)
+  }
+  for (const entry of afterItems) {
+    used.add(entry.name)
+    used.add(freeInstanceName(entry, afterItems))
+    if (entry.step) used.add(entry.step)
+  }
+  let suffix = FREE_BEFORE_INSTANCE_UID_BASE + Math.abs(Math.trunc(Number(uid) || 0))
+  let candidate = `${name}-${suffix}`
+  while (used.has(candidate)) {
+    suffix += 1
+    candidate = `${name}-${suffix}`
+  }
+  return candidate
 }

@@ -1,4 +1,4 @@
-"""三流程纯领域模型：迁移、校验、日常顺序与活动门控。"""
+"""流程纯领域模型：迁移、校验、日常顺序、活动门控与两段自由流程。"""
 
 from __future__ import annotations
 
@@ -43,6 +43,8 @@ def test_migration_default_has_four_stamina_in_fixed_order_and_new_defaults():
     assert migrated["version"] == 2
     assert migrated["activity"]["enabled"] is True
     assert all(t["enabled"] is False for t in migrated["activity"]["tasks"].values())
+    # 新增的日常前自由流程默认关闭且为空；旧自由队列迁移到原 free（日常后）字段。
+    assert migrated["freeBefore"] == {"enabled": False, "items": []}
     assert migrated["free"] == {"enabled": False, "items": []}
     daily = migrated["daily"]
     assert daily["enabled"] is True
@@ -146,6 +148,9 @@ def test_migration_preserves_plan_instance_settings_and_separates_free_order():
     assert [x["name"] for x in migrated["free"]["items"]] == ["我的探索", "路线A"]
     assert migrated["free"]["items"][1]["displayName"] == "自定义名"
     assert migrated["free"]["enabled"] is True
+    # 迁移只落原 free 字段，日常前流程保持关闭空队列，不抢走旧条目。
+    assert migrated["freeBefore"] == {"enabled": False, "items": []}
+    assert flows.plan_free(migrated, flows.FLOW_FREE_BEFORE) == []
     # 外层/奖励固定，不继承旧队列的乱序
     assert daily["rewards"] == {"mail": True, "serenitea": True, "daily": True}
     assert [x["kind"] for x in flows.plan_free(migrated)] == ["scriptgroup", "pathing"]
@@ -184,26 +189,50 @@ def test_migrated_default_plan_steps_get_deterministic_names():
 
 def test_validate_rejects_default_or_runtime_items_in_free_and_unknown_stamina():
     base = flows.default_flow_config()
-    bad = json.loads(json.dumps(base))
-    bad["free"]["items"] = [{"kind": "builtin", "name": "自动秘境", "enabled": True}]
-    with pytest.raises(ValueError, match="不能添加默认配置组"):
-        flows.validate_flows(bad)
-    for name in (
-        "MASOneDragon",
-        "MAS切换账号",
-        "MAS-123-执行层段1",
-        flows.ACTIVITY_STEP_NAMES[flows.ACTIVITY_STYGIAN],
-    ):
+    for key in ("free", "freeBefore"):
         bad = json.loads(json.dumps(base))
-        bad["free"]["items"] = [{"kind": "js", "name": name}]
-        with pytest.raises(ValueError):
+        bad[key]["items"] = [{"kind": "builtin", "name": "自动秘境", "enabled": True}]
+        with pytest.raises(ValueError, match="不能添加默认配置组"):
             flows.validate_flows(bad)
+        for name in (
+            "MASOneDragon",
+            "MAS切换账号",
+            "MAS-123-执行层段1",
+            flows.ACTIVITY_STEP_NAMES[flows.ACTIVITY_STYGIAN],
+        ):
+            bad = json.loads(json.dumps(base))
+            bad[key]["items"] = [{"kind": "js", "name": name}]
+            with pytest.raises(ValueError):
+                flows.validate_flows(bad)
     bad = json.loads(json.dumps(base))
     bad["daily"]["staminaOrder"].append(
         {"uid": "x", "type": "合成树脂", "enabled": True}
     )
     with pytest.raises(ValueError, match="只能添加四种战斗"):
         flows.validate_flows(bad)
+
+
+def test_legacy_v2_without_free_before_defaults_closed_and_keeps_free_items():
+    cfg = flows.default_flow_config()
+    cfg["free"] = {
+        "enabled": True,
+        "items": [
+            {"uid": 1, "kind": "scriptgroup", "name": "旧自由项", "enabled": True}
+        ],
+    }
+    legacy = json.loads(json.dumps(cfg))
+    del legacy["freeBefore"]
+    normalized = flows.validate_flows(legacy)
+    assert normalized["freeBefore"] == {"enabled": False, "items": []}
+    assert normalized["free"] == cfg["free"]
+    assert [x["name"] for x in flows.plan_free(normalized)] == ["旧自由项"]
+    assert flows.plan_free(normalized, flows.FLOW_FREE_BEFORE) == []
+    # 字段存在但不是对象/items 不是列表时仍严格拒绝，不悄悄吞掉坏配置。
+    for malformed in ([], "x", {"enabled": True, "items": "bad"}):
+        bad = json.loads(json.dumps(cfg))
+        bad["freeBefore"] = malformed
+        with pytest.raises(ValueError):
+            flows.validate_flows(bad)
 
 
 def test_daily_order_and_pre_craft_sequence():
@@ -289,6 +318,28 @@ def test_free_disabled_or_empty_produces_no_steps():
     cfg["free"]["enabled"] = True
     cfg["free"]["items"].append({"kind": "js", "name": "B", "enabled": False})
     assert [x["name"] for x in flows.plan_free(cfg)] == ["A"]
+    # 两段自由流程各用各的开关与队列，互不串用。
+    assert flows.plan_free(cfg, flows.FLOW_FREE_BEFORE) == []
+    cfg["freeBefore"] = {
+        "enabled": True,
+        "items": [
+            {"kind": "pathing", "name": "C", "enabled": True},
+            {"kind": "keymouse", "name": "D", "enabled": True},
+        ],
+    }
+    assert [x["name"] for x in flows.plan_free(cfg)] == ["A"]
+    assert [x["name"] for x in flows.plan_free(cfg, flows.FLOW_FREE_BEFORE)] == [
+        "C",
+        "D",
+    ]
+    cfg["free"]["enabled"] = False
+    assert flows.plan_free(cfg) == []
+    assert [x["name"] for x in flows.plan_free(cfg, flows.FLOW_FREE_BEFORE)] == [
+        "C",
+        "D",
+    ]
+    with pytest.raises(ValueError):
+        flows.plan_free(cfg, "daily")
 
 
 @pytest.mark.parametrize(
@@ -469,21 +520,37 @@ def test_build_run_plan_safe_degrade_and_normal_launch_counts():
     assert plan["flows"]["activity"]["action"] == "skip"
     assert plan["flows"]["activity"]["reason"] == "activity_executor_unavailable"
     assert plan["flows"]["activity"]["plannedActivityKind"] == flows.ACTIVITY_STYGIAN
+    assert plan["flows"]["free_before"]["action"] == "skip"
+    assert plan["flows"]["free_before"]["reason"] == "flow_disabled"
     assert plan["flows"]["daily"]["action"] == "run"
     assert plan["flows"]["free"]["action"] == "skip"
     assert plan["normalBgiLaunches"] == 1
-    # 模拟上游严格能力到位后：活动正好一个、日常一个、自由开且非空一个 = 3
+    assert tuple(plan["flows"]) == flows.FLOW_ORDER
+    # 模拟上游严格能力到位后：活动、自由前、日常、自由后各启动一次 = 4
     cfg_full = json.loads(json.dumps(cfg))
+    cfg_full["freeBefore"]["enabled"] = True
+    cfg_full["freeBefore"]["items"] = [
+        {"kind": "scriptgroup", "name": "BeforeA", "enabled": True}
+    ]
     cfg_full["free"]["enabled"] = True
-    cfg_full["free"]["items"] = [{"kind": "scriptgroup", "name": "A", "enabled": True}]
+    cfg_full["free"]["items"] = [
+        {"kind": "scriptgroup", "name": "AfterA", "enabled": True}
+    ]
     caps = {"activity_only_resin_plan": True, "requires_known_event_claims": True}
     plan = flows.build_run_plan(cfg_full, _snapshot(sty), now, caps)
-    assert [plan["flows"][k]["action"] for k in ("activity", "daily", "free")] == [
+    assert [plan["flows"][k]["action"] for k in flows.FLOW_ORDER] == [
+        "run",
         "run",
         "run",
         "run",
     ]
-    assert plan["normalBgiLaunches"] == 3
+    assert plan["normalBgiLaunches"] == 4
+    assert [item["name"] for item in plan["flows"]["free_before"]["items"]] == [
+        "BeforeA"
+    ]
+    assert [item["name"] for item in plan["flows"]["free"]["items"]] == ["AfterA"]
+    assert plan["flows"]["free_before"]["engine"] == "mas_execution_layer"
+    assert plan["flows"]["free"]["engine"] == "mas_execution_layer"
     assert plan["flows"]["daily"]["steps"][-3:] == [
         {"kind": "reward", "reward": "mail"},
         {"kind": "reward", "reward": "serenitea"},
@@ -495,9 +562,17 @@ def test_build_run_plan_safe_degrade_and_normal_launch_counts():
     cfg_off["daily"]["enabled"] = False
     plan = flows.build_run_plan(cfg_off, None, now, caps)
     assert plan["normalBgiLaunches"] == 0
-    assert all(
-        plan["flows"][k]["action"] == "skip" for k in ("activity", "daily", "free")
-    )
+    assert all(plan["flows"][k]["action"] == "skip" for k in flows.FLOW_ORDER)
+    # 只启用自由前（非空）时只计 1 次启动，且跳过原因区分“关闭”和“空队列”。
+    cfg_before_only = json.loads(json.dumps(cfg_off))
+    cfg_before_only["freeBefore"] = {
+        "enabled": True,
+        "items": [{"kind": "js", "name": "OnlyBefore", "enabled": True}],
+    }
+    plan = flows.build_run_plan(cfg_before_only, None, now, caps)
+    assert plan["flows"]["free_before"]["action"] == "run"
+    assert plan["flows"]["free"]["action"] == "skip"
+    assert plan["normalBgiLaunches"] == 1
 
 
 def test_flow_result_model_and_account_aggregation():
@@ -540,6 +615,10 @@ def test_flow_result_model_and_account_aggregation():
 
 async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
     cfg = _enable(flows.default_flow_config(), flows.ACTIVITY_STYGIAN)
+    cfg["freeBefore"] = {
+        "enabled": True,
+        "items": [{"kind": "js", "name": "Before", "enabled": True}],
+    }
     cfg["free"]["enabled"] = True
     cfg["free"]["items"] = [{"kind": "scriptgroup", "name": "A", "enabled": True}]
     sty = {
@@ -548,9 +627,15 @@ async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
         "endTime": "2027-01-26T03:59:59",
     }
     now = datetime(2026, 12, 27, 0, 30, tzinfo=CST)
-    # 无原生能力：活动 skip；日常/自由依次调用各自 runner 一次
+    # 无原生能力：活动 skip；自由前/日常/自由后按固定顺序各调用一次
     plan = flows.build_run_plan(cfg, _snapshot(sty), now, None)
     calls = []
+
+    async def free_before(entry):
+        calls.append("free_before")
+        return flows.make_flow_result(
+            "free_before", "completed", engine=entry["engine"], launches=1
+        )
 
     async def daily(entry):
         calls.append("daily")
@@ -568,13 +653,20 @@ async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
             resource_possible=True,
         )
 
-    results = await flows.execute_flow_plan(plan, {"daily": daily, "free": free})
-    assert calls == ["daily", "free"]
-    assert [r["status"] for r in results] == ["skipped", "completed", "partial"]
-    assert [r["launches"] for r in results] == [0, 1, 1]
+    runners = {"free_before": free_before, "daily": daily, "free": free}
+    results = await flows.execute_flow_plan(plan, runners)
+    assert calls == ["free_before", "daily", "free"]
+    assert [r["flow"] for r in results] == list(flows.FLOW_ORDER)
+    assert [r["status"] for r in results] == [
+        "skipped",
+        "completed",
+        "completed",
+        "partial",
+    ]
+    assert [r["launches"] for r in results] == [0, 1, 1, 1]
     assert flows.aggregate_account_status(results) == "partial"
 
-    # 日常失败不阻止自由；活动有严格能力时才调用 activity runner
+    # 活动有严格能力时才调用 activity runner；日常失败不阻止自由后。
     caps = {"activity_only_resin_plan": True, "requires_known_event_claims": True}
     plan2 = flows.build_run_plan(cfg, _snapshot(sty), now, caps)
     calls.clear()
@@ -596,12 +688,50 @@ async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
         )
 
     results = await flows.execute_flow_plan(
-        plan2, {"activity": activity, "daily": daily_fail, "free": free}
+        plan2,
+        {
+            "activity": activity,
+            "free_before": free_before,
+            "daily": daily_fail,
+            "free": free,
+        },
     )
-    assert calls == ["activity", "daily", "free"]
-    assert [r["status"] for r in results] == ["completed", "failed", "partial"]
+    assert calls == ["activity", "free_before", "daily", "free"]
+    assert [r["status"] for r in results] == [
+        "completed",
+        "completed",
+        "failed",
+        "partial",
+    ]
     assert flows.aggregate_account_status(results) == "partial"
-    assert flows.total_normal_launches(results) == 3
+    assert flows.total_normal_launches(results) == 4
+
+    # 新增的自由（日常前）同样遵守失败隔离：它失败后日常与自由后继续执行。
+    calls.clear()
+
+    async def free_before_fail(entry):
+        calls.append("free_before")
+        return flows.make_flow_result(
+            "free_before",
+            "failed",
+            engine=entry["engine"],
+            launches=1,
+            resource_possible=True,
+        )
+
+    plan_before_fail = flows.build_run_plan(cfg, None, now, None)
+    results = await flows.execute_flow_plan(
+        plan_before_fail,
+        {"free_before": free_before_fail, "daily": daily, "free": free},
+    )
+    assert calls == ["free_before", "daily", "free"]
+    assert [r["status"] for r in results] == [
+        "skipped",
+        "failed",
+        "completed",
+        "partial",
+    ]
+    assert flows.aggregate_account_status(results) == "partial"
 
     # 取消/无执行器/runner异常都不会继续后面的流程
     calls.clear()
@@ -611,13 +741,62 @@ async def test_execute_flow_plan_order_skips_isolation_and_cancellation():
         calls.append("daily")
         raise RuntimeError("engine unreachable")
 
-    results = await flows.execute_flow_plan(plan3, {"daily": boom, "free": free})
-    assert calls == ["daily", "free"]
-    assert [r["status"] for r in results] == ["skipped", "failed", "partial"]
-    assert results[1]["reasons"] == ["runner_exception"]
-    assert results[1]["resource_possible"] is True
+    results = await flows.execute_flow_plan(
+        plan3, {"free_before": free_before, "daily": boom, "free": free}
+    )
+    assert calls == ["free_before", "daily", "free"]
+    assert [r["status"] for r in results] == [
+        "skipped",
+        "completed",
+        "failed",
+        "partial",
+    ]
+    assert results[2]["reasons"] == ["runner_exception"]
+    assert results[2]["resource_possible"] is True
     # 无 runner 的 runnable 项 -> blocked，后续 blocked
     plan4 = flows.build_run_plan(cfg, None, now, None)
     results = await flows.execute_flow_plan(plan4, {})
-    assert [r["status"] for r in results] == ["skipped", "blocked", "blocked"]
+    assert [r["status"] for r in results] == [
+        "skipped",
+        "blocked",
+        "blocked",
+        "blocked",
+    ]
     assert results[1]["reasons"] == ["no_flow_runner"]
+
+    # 自由（日常前）被阻断：当天后续流程全部记 blocked 且不调用 runner。
+    calls.clear()
+
+    async def free_before_blocked(entry):
+        calls.append("free_before")
+        return flows.make_flow_result(
+            "free_before", "blocked", reasons=["cleanup_failed"]
+        )
+
+    results = await flows.execute_flow_plan(
+        plan4,
+        {
+            "free_before": free_before_blocked,
+            "daily": daily,
+            "free": free,
+        },
+    )
+    assert calls == ["free_before"]
+    assert [r["status"] for r in results] == [
+        "skipped",
+        "blocked",
+        "blocked",
+        "blocked",
+    ]
+    assert results[3]["reasons"] == ["blocked"]
+
+    # 账号开始前已取消：首项记 cancelled，后续全部 blocked 且不调用任何 runner。
+    calls.clear()
+    results = await flows.execute_flow_plan(plan4, runners, is_cancelled=lambda: True)
+    assert calls == []
+    assert [r["status"] for r in results] == [
+        "cancelled",
+        "blocked",
+        "blocked",
+        "blocked",
+    ]

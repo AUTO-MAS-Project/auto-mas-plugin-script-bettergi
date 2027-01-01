@@ -32,6 +32,8 @@ BGI 侧对应开关为 ``RewardRecognitionEnabled``（UI：每轮领取后识别
 import re
 from typing import Any, Iterable, Mapping, Sequence
 
+from .flows import FLOW_LABELS as FLOW_DROP_LABELS
+
 # 明细行：<来源>：本轮奖励识别结果 <物品> x<数量>, <物品> x<数量>…
 # 日志文件里消息独占一行，但仍允许行首带时间戳/logger 前缀，故用 search 而非 match。
 _REWARD_LINE = re.compile(
@@ -87,7 +89,6 @@ def format_drop_statistics(statistics: dict[str, int] | None) -> str:
 # ───────────────────────── v2：带证据归属的奖励事件 ─────────────────────────
 
 _REWARD_CAPABLE_PREFIXES = ("自动秘境", "自动首领讨伐")
-FLOW_DROP_LABELS = {"activity": "活动流程", "daily": "日常流程", "free": "自由流程"}
 
 
 def _reward_source(raw_source: str) -> str:

@@ -265,7 +265,7 @@ class ShareableTaskFields(ConfigGroup):
         legacy(group="Shared", name="FlowVersion"),
     ] = Field(
         default_factory=lambda: 0,
-        description="三流程配置版本：0/1=旧版自由队列（只读兼容、可迁移），2=活动/日常/自由三流程。",
+        description="流程配置版本：0/1=旧版自由队列（只读兼容、可迁移），2=活动/自由（日常前）/日常/自由（日常后）流程。",
     )
 
     flows: Annotated[
@@ -275,7 +275,7 @@ class ShareableTaskFields(ConfigGroup):
         legacy(group="Shared", name="Flows"),
     ] = Field(
         default_factory=lambda: "",
-        description="三流程配置 JSON（version=2）：activity/daily/free 的开关、顺序与实例 uid。"
+        description="流程配置 JSON（version=2）：activity/freeBefore/daily/free 的开关、顺序与实例 uid。"
         "战斗详细参数仍保存在 plan；旧 flow_version<2 时由 tools.flows 迁移得到。",
     )
 

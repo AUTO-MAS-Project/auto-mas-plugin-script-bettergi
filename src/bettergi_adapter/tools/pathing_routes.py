@@ -491,8 +491,9 @@ def route_report_lines(
         if include_flow:
             flow_label = {
                 "activity": "【活动】",
+                "free_before": "【自由（日常前）】",
                 "daily": "【日常】",
-                "free": "【自由】",
+                "free": "【自由（日常后）】",
             }.get(str(step.get("flow_id") or ""), "")
         outcome = step.get("outcome") or "uncertain"
         span = _span(step)
