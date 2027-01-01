@@ -23,6 +23,8 @@ const props = defineProps<{
   t: (key: string, params?: Record<string, string | number>) => string
   update: (mutator: (draft: FlowsConfig) => void) => Promise<void>
   disabled?: boolean
+  /** 窄屏模式只改布局：右栏隐藏，所选行详情在队列内展开。 */
+  narrow?: boolean
 }>()
 
 const expanded = ref(true)
@@ -53,6 +55,11 @@ const selectedFreeRow = computed<Entry | null>(() => {
 
 function freeInstance(item: FreeItem | null): string {
   return item ? freeInstanceName(item, flow.value.items) : ''
+}
+
+function freeItemsForRow(row: Entry): FreeItem[] {
+  const item = flow.value.items.find((entry, index) => freeRowUid(entry, index) === row.uid)
+  return item ? [item] : []
 }
 
 function freeRowUid(item: FreeItem, index: number) {
@@ -109,21 +116,40 @@ function toggleEnabled(value: boolean) {
       <p v-if="!flow.enabled" class="bgi-flow-empty">{{ t('bettergiFlowFreeOffHint') }}</p>
       <template v-else>
         <!-- 与旧自由流程完全相同的左右分栏：左侧队列 + 右侧 ProjectEditor。 -->
-        <div class="bgi-legacy-split">
+        <div class="bgi-legacy-split" :class="{ 'is-narrow': narrow }">
           <div class="bgi-legacy-list-pane">
             <FlowQueuePane
               v-model="selectedFreeUid"
               mode="free"
               :flow-key="flowKey"
+              :inline-mode="narrow"
               :flows="flows"
               :editor="editor"
               :catalogs="catalogs"
               :t="t"
               :update="update"
               :disabled="disabled"
-            />
+            >
+              <template #row-detail="{ row }: { row: Entry }">
+                <div v-if="freeItemsForRow(row).length" class="bgi-inline-detail-pane">
+                  <template
+                    v-for="item in freeItemsForRow(row)"
+                    :key="`free-inline:${row.uid}:${freeInstance(item)}:${accountKey}`"
+                  >
+                    <GroupProjects
+                      :editor="editor"
+                      :row="row"
+                      :name="freeInstance(item)"
+                      :catalogs="catalogs"
+                      :disabled="disabled"
+                      :t="t"
+                    />
+                  </template>
+                </div>
+              </template>
+            </FlowQueuePane>
           </div>
-          <div class="bgi-legacy-detail-pane">
+          <div v-if="!narrow" class="bgi-legacy-detail-pane">
             <GroupProjects
               v-if="selectedFree && selectedFreeRow"
               :key="`free:${selectedFreeRow.uid}:${freeInstance(selectedFree)}:${accountKey}`"
@@ -158,7 +184,10 @@ function toggleEnabled(value: boolean) {
 .bgi-flow-empty { padding: 16px; text-align: center; opacity: .7; }
 .bgi-legacy-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
 .bgi-legacy-list-pane { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.bgi-legacy-detail-pane { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 14px 16px; background: var(--ant-color-bg-container); min-height: 240px; }
+.bgi-legacy-detail-pane, .bgi-inline-detail-pane { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 14px 16px; background: var(--ant-color-bg-container); }
+.bgi-legacy-detail-pane { min-height: 240px; }
+.bgi-inline-detail-pane { padding: 12px 14px; }
+.bgi-legacy-split.is-narrow { grid-template-columns: minmax(0, 1fr); }
 .bgi-legacy-detail-empty { min-height: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; opacity: .68; text-align: center; line-height: 1.6; }
 @media (max-width: 1100px) {
   .bgi-legacy-split { grid-template-columns: minmax(0, 1fr); }

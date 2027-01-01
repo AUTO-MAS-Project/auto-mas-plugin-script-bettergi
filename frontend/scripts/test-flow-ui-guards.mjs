@@ -97,12 +97,42 @@ const flowLocale = locale =>
     )
   )
 
-test('流程设置提示不再指向已移除的旧队列入口', () => {
+test('流程设置已删除四流程长提示，六语种只保留固定窄屏开关文案', () => {
+  const flows = source('FlowSettings.vue')
+  assert.ok(!flows.includes('bettergiFlowSettingsNotice'))
+  assert.match(flows, /<a-switch[\s\S]*?bettergiFlowNarrowMode[\s\S]*?@change="setNarrowMode"/)
   for (const locale of FLOW_LOCALES) {
-    const desc = flowLocale(locale)[`${flowEditorPrefix}bettergiFlowSettingsNoticeDesc`]
-    assert.ok(desc, locale)
-    assert.doesNotMatch(desc, /旧队列|舊佇列|legacy queue|alte Warteschlange|旧キュー|gamla kön/i, locale)
+    const table = flowLocale(locale)
+    assert.ok(!(`${flowEditorPrefix}bettergiFlowSettingsNotice` in table), locale)
+    assert.ok(!(`${flowEditorPrefix}bettergiFlowSettingsNoticeDesc` in table), locale)
+    assert.ok(table[`${flowEditorPrefix}bettergiFlowNarrowMode`], locale)
   }
+  assert.equal(
+    flowLocale('zh-CN')[`${flowEditorPrefix}bettergiFlowNarrowMode`],
+    '窄屏模式'
+  )
+})
+
+test('窄屏开关由浏览器偏好驱动，三份队列各自使用受控内联详情', () => {
+  const flows = source('FlowSettings.vue')
+  const card = source('FreeFlowCard.vue')
+  const pane = source('FlowQueuePane.vue')
+  const list = source('DragonQueueList.vue')
+  const preference = source('useNarrowMode.ts')
+  assert.match(flows, /useNarrowModePreference\(\)/)
+  assert.equal((flows.match(/:narrow="narrowMode"/g) || []).length, 2)
+  assert.match(flows, /mode="stamina"[\s\S]*?:inline-mode="narrowMode"/)
+  assert.match(card, /:inline-mode="narrow"/)
+  assert.match(flows, /v-if="!narrowMode" class="bgi-legacy-detail-pane"/)
+  assert.match(card, /v-if="!narrow" class="bgi-legacy-detail-pane"/)
+  assert.match(pane, /const expandedUid = ref<number \| null>\(null\)/)
+  assert.match(pane, /expandedUid\.value === row\.uid \? null : row\.uid/)
+  assert.match(list, /emit\('toggleRow', row\)/)
+  assert.match(list, /@start="beginDrag"[\s\S]*?@end="endDrag"/)
+  assert.match(list, /prefers-reduced-motion: reduce/)
+  assert.match(preference, /globalThis\.localStorage/)
+  assert.ok(!preference.includes('matchMedia'))
+  assert.ok(!preference.includes('innerWidth'))
 })
 
 test('日文体力作战不再使用「兵力」', () => {

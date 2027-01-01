@@ -24,6 +24,8 @@ const props = defineProps<{
   instanceName?: (item: StaminaItem) => string
   modelValue: string | number | null
   disabled?: boolean
+  /** 窄屏模式：同一队列只展开一项，详情由父级通过 row-detail 插槽提供。 */
+  inlineMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +46,24 @@ const adapter = useFlowLegacyQueue({
 })
 const queue = adapter as unknown as DragonQueue
 const paneDisabled = computed(() => Boolean(props.disabled) || !adapter.editable.value)
+/** 纯界面展开项，与 wide 模式的选中项分开，避免批量选择/程序化选中误开合。 */
+const expandedUid = ref<number | null>(null)
+watch(
+  () => props.inlineMode,
+  active => {
+    // 切到窄屏时保留宽屏已选中的上下文；从窄屏切回宽屏则交还原有右栏。
+    expandedUid.value = active ? (adapter.selectedUid.value ?? null) : null
+  }
+)
+watch(adapter.selectedUid, uid => {
+  if (!props.inlineMode) return
+  // 新增、复制、删除等程序化改选会清掉旧展开项，但不会自动展开新项。
+  if (expandedUid.value != null && expandedUid.value !== uid) expandedUid.value = null
+})
+function toggleInlineRow(row: Entry) {
+  if (!props.inlineMode) return
+  expandedUid.value = expandedUid.value === row.uid ? null : row.uid
+}
 const ADDABLE_KINDS: Record<FlowQueueMode, Kind[]> = {
   stamina: ['builtin'],
   free: ['scriptgroup', 'js', 'keymouse', 'pathing'],
@@ -152,6 +172,8 @@ function removeRows(rows: Entry[]) {
       :remove-label="flowRemoveTitle"
       :show-create-blank="mode === 'free'"
       :add-choices="mode === 'stamina' ? combatChoices : undefined"
+      :inline-mode="inlineMode"
+      :expanded-uid="expandedUid"
       @add="addOpen = true"
       @add-choice="onAddChoice"
       @duplicate="openDuplicate"
@@ -159,7 +181,12 @@ function removeRows(rows: Entry[]) {
       @copy="(row: Entry) => adapter.duplicate(row)"
       @remove="removeRow"
       @remove-many="removeRows"
-    />
+      @toggle-row="toggleInlineRow"
+    >
+      <template #row-detail="slotProps">
+        <slot name="row-detail" v-bind="slotProps" />
+      </template>
+    </DragonQueueView>
     <AddGroupModal
       v-if="mode === 'free'"
       v-model:open="addOpen"
