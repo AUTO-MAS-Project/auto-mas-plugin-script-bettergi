@@ -105,6 +105,24 @@ test('队伍放大不移动 Vue 节点，保持同一表格实例', () => {
   assert.match(team, /\.bgi-team-zoom-button\s*\{\s*margin-left:\s*0;/)
 })
 
+test('队伍工具栏按添加队伍、高级策略管理、打开策略目录排列，管理入口复用高级策略弹窗', () => {
+  const team = source('TeamSettings.vue')
+  const start = team.indexOf('class="bgi-team-toolbar">')
+  const left = team.slice(start, team.indexOf('class="bgi-team-toolbar-right"', start))
+  const add = left.indexOf("t('bettergiTeamAdd')")
+  const manage = left.indexOf("t('bettergiTeamAdvancedManagement')")
+  const open = left.indexOf("t('bettergiTeamOpenStrategyDir')")
+  assert.ok(add >= 0 && add < manage && manage < open)
+  assert.match(
+    left.slice(add, open),
+    /@click="openAdvancedStrategy\(DEFAULT_ROW\)"[\s\S]*?bettergiTeamAdvancedManagement/
+  )
+  assert.equal(flowLocale('zh-CN')[`${flowEditorPrefix}bettergiTeamAdvancedManagement`], '高级策略管理')
+  for (const locale of FLOW_LOCALES) {
+    assert.ok(flowLocale(locale)[`${flowEditorPrefix}bettergiTeamAdvancedManagement`], locale)
+  }
+})
+
 test('任务放大按钮与标签页同行并位于标签栏最右，不再占独立一行', () => {
   const pane = source('GroupSettingsPane.vue')
   assert.ok(!pane.includes('bettergi-settings-bar'))
