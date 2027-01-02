@@ -166,6 +166,9 @@ def _choice(
     ordered = ordered_rewards(raw_rewards)
     ordinal = _ordinal(ordinal_value)
     name = _text(name_value)
+    ordinal_is_blank = ordinal_value is None or (
+        isinstance(ordinal_value, str) and not ordinal_value.strip()
+    )
 
     if name == REWARD_NEEDS_CONFIRM:
         # 已明确标记待确认的旧值保持不动；用户重新选择后才写回规范名称。
@@ -176,6 +179,10 @@ def _choice(
             return "0", ""
         return str(ordered.index(name) + 1), name
     if ordinal == 0:
+        # 周表里留空表示“继承默认行”，和用户明确选“默认”写出的 "0" 不同。
+        # 归一化不能把继承关系固化成显式默认，否则默认行的奖励会突然失效。
+        if ordinal_is_blank:
+            return "", ""
         return "0", ""
     if ordinal > len(raw_rewards):
         return "0", ""

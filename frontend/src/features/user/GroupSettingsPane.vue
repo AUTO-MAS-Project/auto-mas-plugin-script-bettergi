@@ -23,6 +23,7 @@ import TaskAdvancedStrategyCopy from './TaskAdvancedStrategyCopy.vue'
 import { useGroupSettings, type GroupSettingsApi } from './useGroupSettings'
 import { usePopupContainer } from '../../shared/popup'
 import { domainNameLabel, domainRewardLabel } from '../../shared/domainLabels'
+import { REWARD_NEEDS_CONFIRM, rewardSelectionUpdate } from '../../shared/domainRewardSelection'
 
 const pluginPopupContainer = usePopupContainer()
 
@@ -61,8 +62,6 @@ type Settings = Record<string, Value>
 
 /** 「根据提升指南选择秘境」哨兵：须与 BetterGI AutoDomainTask 常量逐字一致。 */
 const GUIDE = '根据提升指南选择秘境'
-/** 旧数字来源不明的占位；须与后端 REWARD_NEEDS_CONFIRM / main.js 同值。 */
-const REWARD_NEEDS_CONFIRM = '__mas_reward_needs_confirm__'
 
 const sections = computed<DragonSettingSection[]>(
   () => {
@@ -471,18 +470,11 @@ function rewards(row: WeeklyDomainTableRow): Option[] {
 
 /** 奖励下拉保存名称；BGI 序号由它在规范化目录中的位置派生。 */
 function changeReward(row: WeeklyDomainTableRow, value: unknown): void {
-  const reward = String(value ?? '')
-  if (!reward || reward === REWARD_NEEDS_CONFIRM) {
-    write(weeklyField(row.rewardKey, '', 'select'), '0', {
-      [row.rewardNameKey]: reward === REWARD_NEEDS_CONFIRM ? REWARD_NEEDS_CONFIRM : '',
-    })
-    return
-  }
   const ordered = domainHit(row)?.rewards ?? []
-  const index = ordered.indexOf(reward)
-  if (index < 0) return
-  write(weeklyField(row.rewardKey, '', 'select'), String(index + 1), {
-    [row.rewardNameKey]: reward,
+  const update = rewardSelectionUpdate(value, ordered)
+  if (!update) return
+  write(weeklyField(row.rewardKey, '', 'select'), update.ordinal, {
+    [row.rewardNameKey]: update.name,
   })
 }
 

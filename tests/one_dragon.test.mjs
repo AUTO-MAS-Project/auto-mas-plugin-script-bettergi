@@ -163,6 +163,44 @@ test('当天行显式选择默认奖励时不借用默认行的待确认名称',
   assert.ok(messages.includes('MAS_STEP_DONE: domain 自动秘境'), messages.join('\n'))
 })
 
+test('周表当天留空继承默认奖励，只有明确选默认才把 0 传给 BGI', async () => {
+  class DomainParam {
+    setCombatStrategyPath(name) { return name }
+  }
+
+  for (const [cell, expected] of [['', '3'], ['0', '0']]) {
+    const calls = []
+    const messages = []
+    const weeklyDomain = Object.fromEntries(
+      ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day => [
+        day,
+        { domainName: '荒坠的圣迹', reward: cell, rewardName: '', run: true },
+      ])
+    )
+    weeklyDomain.default = {
+      domainName: '荒坠的圣迹', reward: '3', rewardName: '「荣光」的哲学',
+    }
+    await runInNewContext(bridgeSource, {
+      AutoDomainParam: DomainParam,
+      dispatcher: { runAutoDomainTask: async param => { calls.push(param) } },
+      genshin: { returnMainUi: async () => {} },
+      log: { info: line => messages.push(line) },
+      settings: {
+        plan: JSON.stringify({ version: 1, steps: [{
+          uid: 'domain', name: '自动秘境', enabled: true,
+          settings: {
+            weeklyDomainEnabled: true, domainName: '荒坠的圣迹',
+            weeklyDomain,
+          },
+        }] }),
+      },
+    })
+    assert.equal(calls.length, 1, messages.join('\n'))
+    assert.equal(calls[0].sundaySelectedValue, expected)
+    assert.ok(messages.includes('MAS_STEP_DONE: domain 自动秘境'), messages.join('\n'))
+  }
+})
+
 test('累计领奖达上限时跳过首领步骤且不调用 BGI', async () => {
   class AutoBossParam {}
   const calls = []

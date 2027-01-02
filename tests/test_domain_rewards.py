@@ -134,6 +134,32 @@ def test_native_bettergi_numeric_is_named_as_already_canonical():
     assert out["SundayEverySelectedReward"] == "「慈爱」的哲学"
 
 
+def test_blank_weekly_cell_keeps_inheritance_but_explicit_zero_is_a_default_choice():
+    base = {"DomainName": SERE, "MondayDomainName": SERE}
+
+    blank = domain_rewards.normalize_flat_domain_rewards(
+        {**base, "MondaySelectedValue": "", "MondaySelectedReward": ""},
+        _catalog(),
+    )
+    assert blank["MondaySelectedValue"] == ""
+    assert blank["MondaySelectedReward"] == ""
+    # 读取旧配置和再次保存都必须保留空单元格，不能固化成显式 0 而挡住默认行。
+    assert (
+        domain_rewards.normalize_flat_domain_rewards(
+            blank, _catalog(), legacy_numeric=False
+        )["MondaySelectedValue"]
+        == ""
+    )
+
+    explicit = domain_rewards.normalize_flat_domain_rewards(
+        {**base, "MondaySelectedValue": "0", "MondaySelectedReward": ""},
+        _catalog(),
+        legacy_numeric=False,
+    )
+    assert explicit["MondaySelectedValue"] == "0"
+    assert explicit["MondaySelectedReward"] == ""
+
+
 def test_weekday_reward_falls_back_to_default_domain_and_sentinel_stays_safe():
     out = domain_rewards.normalize_flat_domain_rewards(
         {
@@ -265,6 +291,64 @@ def test_runtime_plan_normalization_corrects_name_and_stops_ambiguous_legacy_dig
     assert steps[1]["settings"] == {"reward": "1"}
 
 
+def test_plan_roundtrip_keeps_blank_cell_for_default_row_inheritance():
+    normalized = domain_rewards.normalize_flat_domain_rewards(
+        {
+            "DomainName": SERE,
+            "SundayWeeklySelectedValue": "3",
+            "SundayWeeklySelectedReward": "「荣光」的哲学",
+            "MondayDomainName": SERE,
+            "MondaySelectedValue": "",
+            "MondaySelectedReward": "",
+        },
+        _catalog(),
+        legacy_numeric=False,
+    )
+    extra = one_dragon_plan.extract_weekly_struct("自动秘境", normalized)
+    steps = one_dragon_plan.parse_one_dragon_plan(
+        one_dragon_plan.merge_rightbar_into_plan(
+            "", "自动秘境", normalized, extra=extra
+        )
+    )
+
+    domain_rewards.normalize_plan_domain_rewards(steps, _catalog())
+
+    weekly = steps[0]["settings"]["weeklyDomain"]
+    assert weekly["default"] == {
+        "domainName": SERE,
+        "reward": "3",
+        "rewardName": "「荣光」的哲学",
+    }
+    assert weekly["Monday"] == {
+        "domainName": SERE,
+        "reward": "",
+        "rewardName": "",
+    }
+    native = one_dragon_plan.plan_steps_to_native_settings(steps)["自动秘境"]
+    assert native["SundayWeeklySelectedValue"] == "3"
+    assert "MondaySelectedValue" not in native
+
+    old_steps = [
+        {
+            "name": "自动秘境",
+            "settings": {
+                "domainName": SERE,
+                "weeklyDomain": {
+                    "default": {"reward": "3"},
+                    "Monday": {"reward": ""},
+                },
+            },
+        }
+    ]
+    domain_rewards.normalize_plan_domain_rewards(old_steps, _catalog())
+    old_weekly = old_steps[0]["settings"]["weeklyDomain"]
+    assert old_weekly["default"] == {
+        "reward": "3",
+        "rewardName": "「荣光」的哲学",
+    }
+    assert old_weekly["Monday"] == {"reward": "", "rewardName": ""}
+
+
 def _write_tp(root: Path) -> None:
     asset = root / "GameTask" / "AutoTrackPath" / "Assets" / "tp.json"
     asset.parent.mkdir(parents=True, exist_ok=True)
@@ -393,9 +477,16 @@ async def test_save_normalizes_names_to_bettergi_ordinals_before_plan_and_native
             "DomainName": SERE,
             "SundayWeeklySelectedValue": "2",
             "SundayWeeklySelectedReward": "「慈爱」的哲学",
+            "MondayDomainName": SERE,
+            "MondaySelectedValue": "",
+            "MondaySelectedReward": "",
         },
     )
 
     assert captured["settings"]["SundayWeeklySelectedValue"] == "1"
     assert captured["settings"]["SundayWeeklySelectedReward"] == "「慈爱」的哲学"
     assert native["SundayWeeklySelectedValue"] == "1"
+    # 未编辑的留空单元格仍然写空，不能因为经过一次保存就变成显式默认 0。
+    assert captured["settings"]["MondaySelectedValue"] == ""
+    assert captured["settings"]["MondaySelectedReward"] == ""
+    assert native["MondaySelectedValue"] == ""
