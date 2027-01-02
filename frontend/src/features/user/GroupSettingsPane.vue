@@ -352,8 +352,8 @@ const domainRow = ref<WeeklyDomainTableRow | null>(null)
 const domainGuide = ref(false)
 const domainRegion = ref('')
 const domainPick = ref('')
-/** 奖励选择：下标=具体奖励；'inherit'=继承默认行；null=默认（不指定奖励）。 */
-const rewardPick = ref<number | 'inherit' | null>(null)
+/** 奖励选择：下标=具体奖励；'inherit'=继承；'confirm'=旧值待确认；null=默认。 */
+const rewardPick = ref<number | 'inherit' | 'confirm' | null>(null)
 /** 弹窗里用户是否明确点选了秘境/奖励；仅预填和直接确定不算修改。 */
 const domainPicked = ref(false)
 const rewardPicked = ref(false)
@@ -407,9 +407,10 @@ function openDomainPicker(row: WeeklyDomainTableRow) {
   domainOpen.value = true
 }
 
-function rewardPickFor(choice: string): number | 'inherit' | null {
+function rewardPickFor(choice: string): number | 'inherit' | 'confirm' | null {
   if (!choice && domainRow.value?.rewardInheritable) return 'inherit'
-  if (!choice || choice === '0' || choice === REWARD_NEEDS_CONFIRM) return null
+  if (choice === REWARD_NEEDS_CONFIRM) return 'confirm'
+  if (!choice || choice === '0') return null
   const index = pickerRewards.value.indexOf(choice)
   return index >= 0 ? index : null
 }
@@ -1034,6 +1035,15 @@ async function refresh() {
               @click="chooseReward('inherit')"
             >
               {{ t('bettergiDomainRewardInherit') }}
+            </a-button>
+            <a-button
+              v-if="pickerInitialReward === REWARD_NEEDS_CONFIRM"
+              type="text"
+              block
+              class="bgi-picker-item"
+              :class="{ active: rewardPick === 'confirm' }"
+            >
+              {{ t('bettergiDomainRewardNeedsConfirm') }}
             </a-button>
             <a-button
               type="text"
