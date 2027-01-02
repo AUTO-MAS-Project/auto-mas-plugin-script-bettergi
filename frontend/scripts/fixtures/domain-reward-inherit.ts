@@ -24,6 +24,7 @@ const initial = {
 const store = ref<{ dragon: Record<string, unknown> }>({ dragon: { ...initial } })
 const saved: Record<string, unknown> = { ...initial }
 const writes: unknown[] = []
+const original = { ...initial }
 const panel = {
   locale: ref('en-US'),
   configRevision: ref(1),
@@ -98,5 +99,11 @@ Object.assign(window, {
   domainState: () => ({ ...store.value.dragon }),
   reopenDomain: () => {
     store.value = { dragon: { ...saved } }
+  },
+  resetDomain: () => {
+    writes.length = 0
+    for (const key of Object.keys(saved)) delete saved[key]
+    Object.assign(saved, original)
+    store.value = { dragon: { ...original } }
   },
 })

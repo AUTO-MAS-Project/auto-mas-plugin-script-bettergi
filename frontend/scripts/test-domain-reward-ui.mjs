@@ -152,6 +152,45 @@ test('真实周表下拉：继承秘境下旧奖励可重选，继承与0可往�
     window.reopenDomain()
     await until(() => rows()[1]?.querySelector('select')?.value === '', 'inherit reopen')
     assert.equal(rows()[1].querySelector('select').selectedOptions[0].textContent.trim(), 'Inherit from default row')
+
+    const pause = () => new Promise(resolve => setTimeout(resolve, 50))
+    const openMondayPicker = async () => {
+      // 同一行先有策略选择器，取最后一个才是秘境选择器。
+      const hits = [...rows()[1].querySelectorAll('.bgi-picker-hit')]
+      const trigger = hits[hits.length - 1]
+      trigger.click()
+      await until(
+        () => qa('.bgi-picker-item').some(item => item.textContent.includes('Relics of the Fallen Grace')),
+        'Monday domain picker choices'
+      )
+    }
+    const confirmPicker = () => window.document.querySelector('.ant-modal-footer .ant-btn-primary').click()
+
+    // 弹窗动作一：旧奖励待确认时只打开弹窗、不碰奖励直接确定，不保存也不清标记。
+    window.resetDomain()
+    await until(() => rows()[1]?.querySelector('select')?.value === '__mas_reward_needs_confirm__', 'reset pending reward')
+    await openMondayPicker()
+    confirmPicker()
+    await pause()
+    assert.equal(window.writes.length, 0)
+    assert.equal(window.domainState().MondayDomainName, '')
+    assert.equal(window.domainState().MondaySelectedValue, '0')
+    assert.equal(window.domainState().MondaySelectedReward, '__mas_reward_needs_confirm__')
+
+    // 弹窗动作二：主动点选与继承值同名的秘境也要固定；没碰奖励则保留待确认状态。
+    await openMondayPicker()
+    const sameDomain = qa('.bgi-picker-item').find(item => item.textContent.includes('Relics of the Fallen Grace'))
+    sameDomain.click()
+    confirmPicker()
+    await until(() => window.writes.length === 1, 'pin same inherited domain')
+    assert.deepEqual(JSON.parse(JSON.stringify(window.writes[0])), {
+      key: 'MondayDomainName',
+      value: '荒坠的圣迹',
+      related: {},
+    })
+    assert.equal(window.domainState().MondayDomainName, '荒坠的圣迹')
+    assert.equal(window.domainState().MondaySelectedValue, '0')
+    assert.equal(window.domainState().MondaySelectedReward, '__mas_reward_needs_confirm__')
     assert.deepEqual(errors, [])
   } finally {
     await window.happyDOM.close()
