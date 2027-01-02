@@ -262,6 +262,75 @@ def test_operational_issues_do_not_count_as_attention_or_fail_completed_run():
     assert "需关注" not in payload.summary.text
 
 
+def test_multi_reason_step_counts_once_and_each_reason_renders_once():
+    first = "奖励退出按钮未识别"
+    second = "奖励领取状态尚未确认"
+    step = canonicalize_steps(
+        "daily",
+        "daily:1",
+        [
+            {
+                "index": 1,
+                "total": 1,
+                "task": "领取每日奖励",
+                "ok": True,
+                "start": "12:00:00.000",
+                "end": "12:00:01.000",
+                "attention_reasons": [first, second],
+                "warning_text": f"{first}；{second}",
+            }
+        ],
+    )[0]
+    result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+        warnings=step_warning_messages([step]),
+    )
+    report = build_run_report(
+        [result], evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]}
+    )
+    assert report["status"] == "completed"
+    assert report["failed_steps_count"] == 0
+    assert report["attention_steps_count"] == 1
+    assert report["warning_steps_count"] == 1
+    assert report["warnings_count"] == 1
+    assert report["flows"][0]["warnings"] == [first, second]
+
+    # 旧调用方若把兼容拼接串也塞进 FlowResult.warnings，报告只保留逐项原因，不再多计。
+    legacy_result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+        warnings=[f"{first}；{second}"],
+    )
+    legacy_report = build_run_report(
+        [legacy_result],
+        evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]},
+    )
+    assert legacy_report["warnings_count"] == 1
+    assert legacy_report["flows"][0]["warnings"] == [first, second]
+
+    text, symbol, count = render_account_result(report)
+    assert symbol == "⚠" and count == 1
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": text,
+            "one_dragon_steps": [step],
+            "run_report": report,
+        },
+    )
+    for surface in (payload.summary.text, payload.text, payload.html):
+        assert surface.count(first) == 1
+        assert surface.count(second) == 1
+
+
 def test_node_details_carry_flow_but_legacy_steps_are_unchanged():
     canonical = canonicalize_steps(
         "daily", "daily:1", [{"task": "领取邮件", "ok": True, "start": "12:00:00"}]

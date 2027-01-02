@@ -129,6 +129,16 @@ def step_attention_reasons(step: Mapping[str, Any]) -> list[str]:
     return [text] if text else []
 
 
+def step_attention_tokens(step: Mapping[str, Any]) -> set[str]:
+    """报告去重标识：逐项原因及旧数据拼接后的展示文本。"""
+
+    tokens = set(step_attention_reasons(step))
+    text = str(step.get("warning_text") or "").strip()
+    if text:
+        tokens.add(text)
+    return tokens
+
+
 def step_process_hints(step: Mapping[str, Any]) -> list[str]:
     """读取仅用于诊断的普通 WRN 过程提示。"""
 
@@ -206,6 +216,25 @@ def _flow_report(
     operational_issues = list(
         dict.fromkeys(str(x) for x in result.get("operational_issues") or [])
     )
+    # 新调用方传逐项原因，旧调用方可能传拼接后的 warning_text；后者若包含多项原因，
+    # 只是同一步的兼容投影，不能作为额外流程警告保留。单项拼接文本与逐项原因相同，不冲突。
+    individual_reasons = {
+        reason
+        for attempt in attempts
+        for step in attempt["steps"]
+        for reason in step_attention_reasons(step)
+    }
+    combined_reasons = {
+        str(step.get("warning_text") or "").strip()
+        for attempt in attempts
+        for step in attempt["steps"]
+        if len(step_attention_reasons(step)) > 1
+    }
+    warnings = [
+        warning
+        for warning in warnings
+        if warning not in combined_reasons or warning in individual_reasons
+    ]
     # 取消/超时可能由状态机合成没有 warnings 的 FlowResult；真正的步骤警告
     # 已经随日志证据保存，投影时并入流程级原因，展示层隐藏路线也仍有原因可读。
     for attempt in attempts:
@@ -311,14 +340,14 @@ def build_run_report(
         for step in all_steps
         if step.get("outcome") != "failed" and step.get("warning_text")
     )
-    step_warning_texts = {
-        str(step.get("warning_text")) for step in all_steps if step.get("warning_text")
-    }
+    step_warning_tokens = set().union(
+        *(step_attention_tokens(step) for step in all_steps)
+    )
     flow_warnings = sum(
         1
         for flow in flows
         for warning in flow["warnings"]
-        if warning not in step_warning_texts
+        if warning not in step_warning_tokens
     )
     process_hints = sum(len(step_process_hints(step)) for step in all_steps)
     operational_issues = sum(

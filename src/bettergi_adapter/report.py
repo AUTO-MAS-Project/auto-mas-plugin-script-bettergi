@@ -30,7 +30,11 @@ from bettergi_adapter.tools.drop_statistics import (
 )
 from bettergi_adapter.tools.flow_runtime import format_flow_result
 from bettergi_adapter.tools.push_log import steps_to_push_log
-from bettergi_adapter.tools.run_report import notification_flows
+from bettergi_adapter.tools.run_report import (
+    notification_flows,
+    step_attention_reasons,
+    step_attention_tokens,
+)
 
 _STEP_TIME_FMT = "%H:%M:%S"
 
@@ -136,11 +140,13 @@ def _flow_report_lines(report: dict, *, include_step_warnings: bool) -> list[str
         result = format_flow_result(flow)
         icon = _FLOW_ICONS.get(str(flow.get("status")), "•")
         lines.append(f"{icon} {result}")
-        visible_warning_texts = {
-            str(step.get("warning_text")).strip()
-            for step in visible_steps or ()
-            if step.get("flow_id") == flow.get("flow_id") and step.get("warning_text")
-        }
+        visible_warning_texts = set().union(
+            *(
+                step_attention_tokens(step)
+                for step in visible_steps or ()
+                if step.get("flow_id") == flow.get("flow_id")
+            )
+        )
         reasons = list(flow.get("warnings") or [])
         for warning in reasons:
             text = str(warning)
@@ -155,8 +161,7 @@ def _flow_report_lines(report: dict, *, include_step_warnings: bool) -> list[str
             for step in visible_steps:
                 if step.get("flow_id") != flow.get("flow_id"):
                     continue
-                warning = str(step.get("warning_text") or "").strip()
-                if warning:
+                for warning in step_attention_reasons(step):
                     lines.append(f"   ⚠ {step.get('task') or '未知任务'}：{warning}")
                 note = str(step.get("completion_note") or "").strip()
                 if note and step.get("ok", True):
@@ -265,11 +270,9 @@ def _run_report_html(
         flow_id = str(flow.get("flow_id") or "")
         icon = _FLOW_ICONS.get(str(flow.get("status")), "•")
         flow_steps = steps_by_flow.get(flow_id, [])
-        visible_warning_texts = {
-            str(step.get("warning_text")).strip()
-            for step in flow_steps
-            if step.get("warning_text")
-        }
+        visible_warning_texts = set().union(
+            *(step_attention_tokens(step) for step in flow_steps)
+        )
         warnings = [
             str(w)
             for w in (flow.get("warnings") or [])

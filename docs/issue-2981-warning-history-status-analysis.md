@@ -344,7 +344,7 @@ v1 虽然不把步骤报告放进历史 `data`，但在统计通知的独立内�
 
 - `failed_steps_count`：`outcome == "failed"` 的步骤数；
 - `warning_steps_count` / `attention_steps_count`：非失败且 `warning_text` 非空的步骤数，前者为兼容别名；
-- `warnings_count`：`attention` 的步骤级与流程级原因数（不再加失败步骤，不再混入普通 WRN/运行操作问题）；
+- `warnings_count`：需关注的步骤各计 1 项，再加不隶属于步骤的流程级原因（不再加失败步骤，不再混入普通 WRN/运行操作问题；同一步多个原因不重复计数）；
 - `process_hint_count`：所有步骤 `process_hints` 中的过程提示条数；
 - `operational_issue_count`：流程 `operational_issues` 条数。
 
@@ -371,4 +371,13 @@ v1 虽然不把步骤报告放进历史 `data`，但在统计通知的独立内�
 - 收尾/历史/回放：`src/bettergi_adapter/AutoProxy.py`、`history.py`。
 - 视图：`src/bettergi_adapter/report.py`。
 - 回归：`tests/test_run_report.py`、`tests/test_failure_replay.py`、`tests/test_v2_auto_proxy.py`、`tests/test_account_execution.py` 覆盖普通 WRN 过程提示、需关注成功归档、v1 摘要、四类白名单升级、运行问题独立计数、真实失败仍挂回放等；原先“仅警告也断言 error/触发回放”的用例已按新契约改写。
-- 验证环境：固定的 `hypergryph-host` 宿主与仓库开发虚拟环境；叠加当前工作区原有秘境奖励提交时 `pytest` 全量 **467 passed**，从 `upstream/main` 切出的干净 PR 分支 **452 passed**；`ruff check` 与 `ruff format --check` 通过。未进行真实游戏运行或宿主历史页视觉验收。
+- 验证环境：固定的 `hypergryph-host` 宿主与仓库开发虚拟环境；叠加当前工作区原有秘境奖励提交时 `pytest` 全量 **468 passed**，从 `upstream/main` 切出的干净 PR 分支 **453 passed**；`ruff check` 与 `ruff format --check` 通过。未进行真实游戏运行或宿主历史页视觉验收。
+
+### B.5 PR 评审跟进：同一步多条原因
+
+PR #75 评审指出，同一步出现多条需关注原因时会被重复计数和展示。修复如下：
+
+- 报告以逐项 `attention_reasons` 作为步骤原因集合；`warning_text` 只是拼接后的兼容展示串，不参与步骤与流程投影的重复计算。旧调用方若把拼接串放进 `FlowResult.warnings`，投影会去掉这一兼容投影，只保留逐项原因。
+- `warnings_count` 对同一需关注步骤只计 1 项；不隶属于步骤的流程级原因才额外计数。`attention_steps_count`、`warning_steps_count` 仍表示步骤数。
+- 紧凑摘要按逐项原因各显示一次；完整文本/HTML 中流程部分不再重复显示已归属步骤的原因，步骤表仍显示该步原因。隐藏路线的流程级原因保留规则不变。
+- 新增回归覆盖同一步两条原因、旧拼接警告兼容输入，以及摘要/完整文本/HTML 每条原因恰好出现一次。干净 PR 分支全量测试更新为 **453 passed**。
