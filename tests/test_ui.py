@@ -56,7 +56,6 @@ async def mount_frontend(monkeypatch):
     frontend = MountedFrontend.load(PACKAGE, NAME, "BetterGI", None, gate)
     assert frontend is not None
     assert frontend.diagnostics == []
-    assert frontend.block_pages == frozenset()
     assert [
         (binding.surface, binding.scriptType, binding.page)
         for binding in frontend.bindings

@@ -4,8 +4,7 @@ import type { PluginPanelChange, PluginPanelContext, PluginPanelSaveResult, Plug
 export type Value = PluginPanelValue | Value[] | { [key: string]: Value }
 
 export function configChanges(group: string, fields: Record<string, Value>): PluginPanelChange[] {
-  // 宿主可接收 JSON 配置值（例如 groups）。CUT SDK 暂时只声明标量。
-  return Object.entries(fields).map(([field, value]) => ({ group, field, value })) as PluginPanelChange[]
+  return Object.entries(fields).map(([field, value]) => ({ group, field, value }))
 }
 
 export function assertSaved(panel: PluginPanelContext, result: PluginPanelSaveResult) {
