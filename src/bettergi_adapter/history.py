@@ -1,7 +1,7 @@
 """账号最终失败回放与逐条历史归档。"""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,17 +71,20 @@ class FailureReplay:
         if not capture.cancelled():
             self.attachment = capture.result()
 
-    def attach(self, records: list[HistoryWrite]) -> None:
+    def attach(
+        self, records: list[HistoryWrite], *, failure_indexes: Iterable[int]
+    ) -> None:
         if self.attachment is None:
             return
-        # 一次账号运行可能留下多条日志记录（执行层/一条龙/多流程）。部分失败时
-        # 失败记录后面还可能有成功的后续流程记录，回放应挂到最后一条失败记录，
-        # 不能因为最后一条是成功记录就把视频丢掉。
-        for record in reversed(records):
-            if record.status == "error":
-                record.attachments.append(self.attachment)
-                self.attachment = None
-                return
+        # 附件归属由调用方按真实失败/部分失败结果显式给出，不再从历史 status=="error"
+        # 反猜：需关注可以写 success，失败回放不能反过来污染历史成败。一次运行可能有
+        # 多条记录，挂到最后一个真实失败目标，不能用“最后一条记录是否 success”决定丢弃。
+        for index in reversed(list(failure_indexes)):
+            if not 0 <= index < len(records):
+                continue
+            records[index].attachments.append(self.attachment)
+            self.attachment = None
+            return
 
 
 async def save_history(records: list[HistoryWrite]) -> None:

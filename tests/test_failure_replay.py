@@ -69,7 +69,7 @@ def test_failure_replay_attach_uses_last_failed_record_even_with_later_success()
         _record("success", "流程完成"),
     ]
 
-    replay.attach(records)
+    replay.attach(records, failure_indexes=[0, 1])
 
     assert records[0].attachments == []
     assert records[1].attachments == [attachment]
@@ -82,7 +82,7 @@ def test_failure_replay_attach_keeps_unused_video_when_no_failed_record():
     replay = FailureReplay(attachment=attachment)
     records = [_record("success", "流程完成")]
 
-    replay.attach(records)
+    replay.attach(records, failure_indexes=[])
 
     assert records[0].attachments == []
     assert replay.attachment is attachment
@@ -104,15 +104,35 @@ def _worker(**overrides):
     return worker
 
 
-def test_replay_gate_includes_partial_failures_but_never_cancelled_or_disabled():
+def test_replay_gate_only_real_failures_not_attention_hints_cancel_or_disabled():
     assert _worker(partial_failed_steps=2)._replay_should_capture() is True
     assert (
         _worker(execution_failure_summary="日常流程：部分完成")._replay_should_capture()
         is True
     )
-    assert _worker(warning_steps=1)._replay_should_capture() is True
+    # 需关注步骤、普通 WRN 提示和已完成的报告都不再触发失败回放。
+    assert _worker(warning_steps=1)._replay_should_capture() is False
     assert (
-        _worker(_v2_run_report={"warnings_count": 1})._replay_should_capture() is True
+        _worker(
+            _v2_run_report={"warnings_count": 1, "status": "completed", "flows": []}
+        )._replay_should_capture()
+        is False
+    )
+    assert (
+        _worker(
+            _v2_run_report={"status": "partial", "flows": []}
+        )._replay_should_capture()
+        is True
+    )
+    assert (
+        _worker(
+            _v2_run_report={
+                "status": "completed",
+                "warnings_count": 0,
+                "flows": [{"status": "partial"}],
+            }
+        )._replay_should_capture()
+        is True
     )
     assert _worker(run_complete=False)._replay_should_capture() is True
     assert _worker()._replay_should_capture() is False
@@ -172,7 +192,7 @@ def test_replay_gate_previews_v1_abnormal_steps_before_final_parse():
     assert worker._v1_abnormal_steps_preview() is False
     assert worker._replay_should_capture() is False
 
-    # BGI 仍打印 Success! 但步骤只有「需关注」警告（通知显示 ⚠ 异常）也要回放。
+    # BGI 仍打印 Success! 但只有普通 WRN/需关注、没有失败步骤时，不触发失败回放。
     worker.cur_user_item = SimpleNamespace(
         iter_history_logs=lambda: [
             (
@@ -185,11 +205,11 @@ def test_replay_gate_previews_v1_abnormal_steps_before_final_parse():
             )
         ]
     )
-    assert worker._v1_abnormal_steps_preview() is True
-    assert worker._replay_should_capture() is True
+    assert worker._v1_abnormal_steps_preview() is False
+    assert worker._replay_should_capture() is False
 
 
-def test_replay_gate_previews_v1_execution_layer_warning_before_final_parse():
+def test_replay_gate_does_not_preview_v1_execution_layer_attention_as_failure():
     worker = _worker(_flow_v2=False, run_complete=True)
     warning_step = (
         "MAS_STEP_BEGIN: uid-warn 自动秘境-测试\n"
@@ -212,8 +232,8 @@ def test_replay_gate_previews_v1_execution_layer_warning_before_final_parse():
     )
     worker._native_one_dragon_task_names = lambda: []
 
-    assert worker._v1_abnormal_steps_preview() is True
-    assert worker._replay_should_capture() is True
+    assert worker._v1_abnormal_steps_preview() is False
+    assert worker._replay_should_capture() is False
 
 
 async def test_replay_before_stop_passes_partial_failure_to_controller():

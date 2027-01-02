@@ -417,6 +417,80 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
     push_report.assert_awaited_once()
 
 
+async def test_v1_attention_only_completes_history_with_details_and_no_failure_replay(
+    monkeypatch,
+):
+    mod = importlib.import_module("bettergi_adapter.AutoProxy")
+    log = SimpleNamespace(
+        status="Success!",
+        phase="一条龙",
+        content=[
+            "[12:00:00.000] [INF] [inst] BetterGenshinImpact.GameTask.OneDragonTask\n",
+            "一条龙任务执行: 1/1\n",
+            "[12:00:01.000] [WRN] [inst] BetterGenshinImpact.GameTask.Common.TaskControl\n",
+            "奖励结果页未检测到退出按钮，已跳过本轮奖励识别\n",
+            "[12:00:02.000] [INF] [inst] BetterGenshinImpact.GameTask.OneDragonTask\n",
+            '→ "任务结束"\n',
+        ],
+        set_state=AsyncMock(),
+    )
+    worker = object.__new__(AutoProxyTask)
+    worker.cur_user_item = SimpleNamespace(
+        name="test",
+        result="完成",
+        log_record=[log],
+        iter_history_logs=lambda: [(datetime.now(timezone.utc), log)],
+        set_state=AsyncMock(),
+    )
+    worker.cur_user_config = SimpleNamespace(
+        data=SimpleNamespace(proxy_times=0, last_proxy_status=""),
+        info=SimpleNamespace(remained_day=2),
+        commit=AsyncMock(),
+    )
+    worker.script_info = SimpleNamespace(name="test")
+    worker.cur_user_uid = uuid4()
+    worker.task_info = SimpleNamespace()
+    from auto_mas_core import History
+
+    from bettergi_adapter.history import FailureReplay
+
+    replay = FailureReplay()
+    worker._replay = replay
+    record = AsyncMock()
+    monkeypatch.setattr(History, "record", record)
+    worker.log_monitor = None
+    worker.run_complete = True
+    worker.cancelled = worker.drop_statistics_enabled = False
+    worker.partial_failed_steps = 0
+    worker.warning_steps = 0
+    worker.execution_failure_summary = ""
+    worker.push_log_mode = "关闭"
+    worker.route_report_mode = "跟随通用"
+    worker.kill_managed_process = AsyncMock(return_value=True)
+    worker._close_game = AsyncMock()
+    worker.run_user_scripts_after = AsyncMock()
+    worker._native_one_dragon_task_names = lambda: ["自动秘境"]
+    worker._restore_one_dragon_config = lambda: None
+    push_report = AsyncMock()
+    monkeypatch.setattr(mod.Notify, "push_statistics_report", push_report)
+
+    await worker.finish_account()
+
+    records = [call.args[0] for call in History.record.await_args_list]
+    assert len(records) == 1
+    history = records[0]
+    assert history.status == "success"
+    assert "0 个步骤失败，1 项需关注" in history.message
+    assert history.attachments == []
+    assert replay.attachment is None
+    summary = history.data["bettergi_attention_summary_v1"].value
+    assert summary["attention_steps_count"] == 1
+    assert "跳过本轮奖励识别" in summary["attention_steps"][0]["reasons"][0]
+    assert worker.cur_user_config.data.last_proxy_status == "成功"
+    worker.cur_user_item.set_state.assert_awaited_with(status="完成")
+    push_report.assert_awaited_once()
+
+
 def test_restore_stygian_copy():
     from bettergi_adapter.tools import backup_archive
 

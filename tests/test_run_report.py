@@ -119,7 +119,7 @@ def test_unknown_counter_semantics_never_fall_back_to_process_text():
     assert "前往合成台" not in step["task"]
 
 
-def test_generic_upstream_step_warning_is_preserved_without_failing_step():
+def test_generic_upstream_step_warning_is_diagnostic_hint_not_attention():
     log = "\n".join(
         [
             _header("12:00:00.000", "OneDragonTask"),
@@ -137,10 +137,198 @@ def test_generic_upstream_step_warning_is_preserved_without_failing_step():
     )
     assert raw[0]["task"] == "领取邮件"
     assert raw[0]["ok"] is True
-    assert raw[0]["warning_text"] == "队伍列表暂时不可用，稍后自动重试"
+    assert "warning_text" not in raw[0]
+    assert raw[0]["process_hints"] == ["队伍列表暂时不可用，稍后自动重试"]
     step = canonicalize_steps("daily", "daily:1", raw)[0]
     assert step["outcome"] == "success"
-    assert step_warning_messages([step]) == ["队伍列表暂时不可用，稍后自动重试"]
+    assert step["process_hints"] == ["队伍列表暂时不可用，稍后自动重试"]
+    assert step_warning_messages([step]) == []
+    result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+    )
+    report = build_run_report(
+        [result], evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]}
+    )
+    assert report["status"] == "completed"
+    assert report["warnings_count"] == 0
+    assert report["attention_steps_count"] == 0
+    assert report["process_hint_count"] == 1
+    assert report["operational_issue_count"] == 0
+
+
+@pytest.mark.parametrize("level", ["WRN", "ERR"])
+def test_resultive_step_hints_fail_instead_of_becoming_attention(level):
+    """白名单信号可能意味着仗没打/队伍不可用，不能仅作警告把结果洗成完成。"""
+
+    raw = parse_one_dragon_report(
+        _one_native_result_log(
+            "未找到队伍: 测试队，无法切换",
+            task="自动秘境",
+            logger="TaskControl",
+            level=level,
+        ),
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动秘境"}],
+    )
+    step = raw[0]
+    assert step["ok"] is False
+    assert "未找到队伍" in step["issue_text"]
+    assert "warning_text" not in step
+    assert "attention_reasons" not in step
+
+    step = canonicalize_steps("daily", "daily:1", raw)[0]
+    assert step["outcome"] == "failed"
+    result = flows.make_flow_result(
+        "daily", "partial", attempt_id="daily:1", steps=[step]
+    )
+    report = build_run_report(
+        [result], evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]}
+    )
+    assert report["status"] == "partial"
+    assert report["failed_steps_count"] == 1
+    assert report["attention_steps_count"] == 0
+    assert report["warnings_count"] == 0
+
+
+def test_taskrunner_partial_is_attention_but_not_a_failed_step():
+    raw = parse_one_dragon_report(
+        _one_native_result_log(
+            "自动秘境任务结果：Partial，只完成了前半段。",
+            task="自动秘境",
+            logger="TaskRunner",
+        ),
+        task_names=[],
+        task_descriptors=[{"kind": "native", "name": "自动秘境"}],
+    )
+    step = canonicalize_steps("daily", "daily:1", raw)[0]
+    assert step["ok"] is True
+    assert step["outcome"] == "success"
+    assert "任务结果：Partial" in step["warning_text"]
+    assert step["attention_reasons"] == [raw[0]["warning_text"]]
+
+    result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+        warnings=step_warning_messages([step]),
+    )
+    report = build_run_report(
+        [result], evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]}
+    )
+    assert report["status"] == "completed"
+    assert report["failed_steps_count"] == 0
+    assert report["attention_steps_count"] == 1
+    assert report["warnings_count"] == 1
+    assert report["process_hint_count"] == 0
+
+
+def test_operational_issues_do_not_count_as_attention_or_fail_completed_run():
+    step = {"index": 1, "total": 1, "task": "自动秘境", "ok": True}
+    result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+        operational_issues=["步骤报告生成失败：RuntimeError: 模拟失败"],
+    )
+    report = build_run_report(
+        [result], evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]}
+    )
+    assert report["status"] == "completed"
+    assert report["failed_steps_count"] == 0
+    assert report["attention_steps_count"] == 0
+    assert report["warnings_count"] == 0
+    assert report["operational_issue_count"] == 1
+    text, symbol, count = render_account_result(report)
+    assert text == "代理任务全部完成"
+    assert symbol == "√" and count == 0
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": text,
+            "one_dragon_steps": [step],
+            "run_report": report,
+        },
+    )
+    assert "日常流程：完成" in payload.summary.text
+    assert "运行提示：步骤报告生成失败" in payload.summary.text
+    assert "需关注" not in payload.summary.text
+
+
+def test_multi_reason_step_counts_once_and_each_reason_renders_once():
+    first = "奖励退出按钮未识别"
+    second = "奖励领取状态尚未确认"
+    step = canonicalize_steps(
+        "daily",
+        "daily:1",
+        [
+            {
+                "index": 1,
+                "total": 1,
+                "task": "领取每日奖励",
+                "ok": True,
+                "start": "12:00:00.000",
+                "end": "12:00:01.000",
+                "attention_reasons": [first, second],
+                "warning_text": f"{first}；{second}",
+            }
+        ],
+    )[0]
+    result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+        warnings=step_warning_messages([step]),
+    )
+    report = build_run_report(
+        [result], evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]}
+    )
+    assert report["status"] == "completed"
+    assert report["failed_steps_count"] == 0
+    assert report["attention_steps_count"] == 1
+    assert report["warning_steps_count"] == 1
+    assert report["warnings_count"] == 1
+    assert report["flows"][0]["warnings"] == [first, second]
+
+    # 旧调用方若把兼容拼接串也塞进 FlowResult.warnings，报告只保留逐项原因，不再多计。
+    legacy_result = flows.make_flow_result(
+        "daily",
+        "completed",
+        attempt_id="daily:1",
+        steps=[step],
+        warnings=[f"{first}；{second}"],
+    )
+    legacy_report = build_run_report(
+        [legacy_result],
+        evidence={"daily": [{"attempt_id": "daily:1", "steps": [step]}]},
+    )
+    assert legacy_report["warnings_count"] == 1
+    assert legacy_report["flows"][0]["warnings"] == [first, second]
+
+    text, symbol, count = render_account_result(report)
+    assert symbol == "⚠" and count == 1
+    payload = build_statistics_payload(
+        title="测试",
+        message={
+            "user_info": "测试账号",
+            "start_time": "",
+            "end_time": "",
+            "user_result": text,
+            "one_dragon_steps": [step],
+            "run_report": report,
+        },
+    )
+    for surface in (payload.summary.text, payload.text, payload.html):
+        assert surface.count(first) == 1
+        assert surface.count(second) == 1
 
 
 def test_node_details_carry_flow_but_legacy_steps_are_unchanged():
@@ -1011,7 +1199,9 @@ def test_stamina_combat_task_result_still_decides_outcome():
         task_descriptors=[{"kind": "native", "name": "自动秘境"}],
     )[0]
     assert "跳过本轮奖励识别" in warned["warning_text"]
-    assert "当前获取焦点的窗口" in warned["warning_text"]
+    # 普通焦点切换 WRN 只是可恢复过程提示，不随奖励识别的“需关注”一起计入。
+    assert "当前获取焦点的窗口" not in warned["warning_text"]
+    assert warned["process_hints"] == ["当前获取焦点的窗口为: electron，不是原神，暂停"]
 
 
 def test_v2_html_escapes_user_controlled_task_names():

@@ -111,10 +111,12 @@ from .tools.pathing_routes import (
 from .tools.push_log import step_state, steps_to_push_log
 from .tools.run_report import (
     attempt_key,
+    build_attention_summary,
     build_run_report,
     canonicalize_steps,
     render_account_result,
     report_for_snapshot,
+    step_process_hints,
     step_warning_messages,
 )
 
@@ -2042,7 +2044,7 @@ class AutoProxyTask(AutoProxyWorker):
                     attempt_id=attempt_id,
                     engine=engine,
                     reasons=["advanced_strategy_global_conflict"],
-                    warnings=conflicts,
+                    operational_issues=conflicts,
                 )
             segments = one_dragon_bridge.build_execution_segments(
                 root_path=self.script_root_path,
@@ -2094,7 +2096,7 @@ class AutoProxyTask(AutoProxyWorker):
                 attempt_id=attempt_id,
                 engine=engine,
                 reasons=["materialize_failed"],
-                warnings=[f"{type(exc).__name__}: {exc}"],
+                operational_issues=[f"{type(exc).__name__}: {exc}"],
             )
         try:
             self._v2_daily_task_names = one_dragon.enabled_one_dragon_task_names(
@@ -2106,6 +2108,7 @@ class AutoProxyTask(AutoProxyWorker):
             self._v2_daily_task_names = []
         cleanup_errors: list[str] = []
         warnings: list[str] = []
+        operational_issues: list[str] = []
         success = False
         error_text = ""
         cancelled = False
@@ -2178,7 +2181,7 @@ class AutoProxyTask(AutoProxyWorker):
                         logger.opt(exception=True).warning(
                             f"日常流程步骤报告生成失败: {type(exc).__name__}: {exc}"
                         )
-                        warnings.append(
+                        operational_issues.append(
                             f"步骤报告生成失败：{type(exc).__name__}: {exc}"
                         )
             # 首领奖励入账只依赖日志里已确认的领奖记录，不依赖整个容器最终状态：
@@ -2194,20 +2197,14 @@ class AutoProxyTask(AutoProxyWorker):
                         logger.warning("三流程日常容器首领领奖落账异常", exc_info=True)
             # 成功分支同样先确认进程退出（BGI 结束日志早于进程结束/延迟保存）；
             # 普通任务失败只要停止+恢复确认成功，就仍允许自由流程继续。
-            # 日常已解析出失败/需关注步骤时，即使 BGI 以 Success! 收尾、后面还要继续
+            # 日常已解析出真实失败步骤时，即使 BGI 以 Success! 收尾、后面还要继续
             # 自由流程，也必须立刻在停止本次 BGI 前请求失败回放：否则等账号收尾再
             # 请求时，OBS 缓冲里可能只剩后续成功的自由流程画面。
-            daily_abnormal = any(
-                not step.get("ok", True)
-                or bool(str(step.get("warning_text") or "").strip())
-                for step in canonical_steps
-            )
+            daily_abnormal = any(not step.get("ok", True) for step in canonical_steps)
             if not daily_abnormal and daily_log is not None:
                 daily_abnormal = bool(
                     _MAS_PLAN_DONE_WITH_FAILURES_RE.search("".join(daily_log.content))
                 )
-            if not daily_abnormal:
-                daily_abnormal = bool(warnings)
             try:
                 stop_confirmed = await self._confirm_v2_bgi_stopped(
                     replay=(not success or daily_abnormal) and not cancelled
@@ -2245,14 +2242,16 @@ class AutoProxyTask(AutoProxyWorker):
                     step_failures = int(matched.group(1))
             if step_failures and cleanup_ok:
                 status = "partial"
-                warnings.append(f"{step_failures} 个步骤失败（已跳过继续）")
-        warnings.extend(cleanup_errors)
+                operational_issues.append(f"{step_failures} 个步骤失败（已跳过继续）")
+        operational_issues.extend(cleanup_errors)
         if not stop_confirmed:
-            warnings.append("BetterGI 进程停止未确认，已保留清理回执并阻断后续流程")
+            operational_issues.append(
+                "BetterGI 进程停止未确认，已保留清理回执并阻断后续流程"
+            )
         elif not cleanup_ok:
-            warnings.append("运行时回执恢复失败，已保留回执并阻断后续流程")
+            operational_issues.append("运行时回执恢复失败，已保留回执并阻断后续流程")
         if error_text:
-            warnings.append(error_text)
+            operational_issues.append(error_text)
         warnings.extend(step_warning_messages(canonical_steps))
         return flow_model.make_flow_result(
             "daily",
@@ -2263,6 +2262,7 @@ class AutoProxyTask(AutoProxyWorker):
             steps=canonical_steps,
             reasons=reasons,
             warnings=warnings,
+            operational_issues=operational_issues,
             resource_possible=bool(launches),
         )
 
@@ -2304,7 +2304,7 @@ class AutoProxyTask(AutoProxyWorker):
                 attempt_id=attempt_id,
                 engine=engine,
                 reasons=["bgi_stop_unconfirmed"],
-                warnings=[f"旧 BetterGI 进程未确认退出，未物化{label}"],
+                operational_issues=[f"旧 BetterGI 进程未确认退出，未物化{label}"],
             )
         try:
             # 每段自由流程只在这里取一次游戏日：同一批内跨过 04:00 不重判，另一段
@@ -2361,11 +2361,12 @@ class AutoProxyTask(AutoProxyWorker):
                 engine=engine,
                 reasons=["materialize_failed"]
                 + (["free_schedule_off_day"] if schedule_skipped else []),
-                warnings=[f"{type(exc).__name__}: {exc}"],
+                operational_issues=[f"{type(exc).__name__}: {exc}"],
             )
         success = False
         error_text = ""
         warnings: list[str] = []
+        operational_issues: list[str] = []
         cancelled = False
         cleanup_ok = False
         cleanup_errors: list[str] = []
@@ -2439,13 +2440,15 @@ class AutoProxyTask(AutoProxyWorker):
             ]
             if schedule_skipped:
                 reasons.append("free_schedule_off_day")
-        warnings.extend(cleanup_errors)
+        operational_issues.extend(cleanup_errors)
         if not stop_confirmed:
-            warnings.append("BetterGI 进程停止未确认，已保留清理回执并阻断后续流程")
+            operational_issues.append(
+                "BetterGI 进程停止未确认，已保留清理回执并阻断后续流程"
+            )
         elif not cleanup_ok:
-            warnings.append("运行时回执恢复失败，已保留回执并阻断后续流程")
+            operational_issues.append("运行时回执恢复失败，已保留回执并阻断后续流程")
         if error_text:
-            warnings.append(error_text)
+            operational_issues.append(error_text)
         warnings.extend(step_warning_messages(canonical_steps))
         return flow_model.make_flow_result(
             flow,
@@ -2456,6 +2459,7 @@ class AutoProxyTask(AutoProxyWorker):
             steps=canonical_steps,
             reasons=reasons,
             warnings=warnings,
+            operational_issues=operational_issues,
             resource_possible=bool(launches),
         )
 
@@ -3759,12 +3763,12 @@ class AutoProxyTask(AutoProxyWorker):
             await self.run_user_scripts_after()
 
     def _v1_abnormal_steps_preview(self) -> bool:
-        """旧版在收尾解析步骤前，先判断成功轮里是否已有失败或需关注的步骤。
+        """旧版在收尾解析步骤前，先判断成功轮里是否已有真实失败的步骤。
 
         ``_replay_before_stop`` 必须在结束 BetterGI 进程之前发起回放；而旧版
         的步骤异常要到 ``finish_account`` 后半段解析日志后才计数。这里只做与后续
-        同一口径的只读预判（失败与 ``warning_text`` 都算异常），不提前改写正式
-        计数或历史。
+        同一口径的只读预判（只有 ``not ok`` 的失败步骤触发），不提前改写正式
+        计数或历史。仅需关注或普通 WRN 过程提示不触发失败回放。
         """
 
         try:
@@ -3772,11 +3776,7 @@ class AutoProxyTask(AutoProxyWorker):
             runs = [item for _, item in self.cur_user_item.iter_history_logs()]
 
             def abnormal(steps: list[dict] | None) -> bool:
-                return any(
-                    not step.get("ok", True)
-                    or bool(str(step.get("warning_text") or "").strip())
-                    for step in steps or ()
-                )
+                return any(not step.get("ok", True) for step in steps or ())
 
             # 执行层相：与收尾 __phase_steps 一致，单批取成功轮，多批合并全部批次。
             exec_runs = [
@@ -3822,7 +3822,7 @@ class AutoProxyTask(AutoProxyWorker):
         return False
 
     def _replay_should_capture(self, *, final: bool = True) -> bool:
-        """本次账号运行是否值得保存失败回放（含部分失败与需关注异常）。"""
+        """本次账号运行是否值得保存失败回放（只认真实失败/部分完成/未完成）。"""
 
         if (
             not final
@@ -3833,18 +3833,23 @@ class AutoProxyTask(AutoProxyWorker):
             return False
         if not self.run_complete:
             return True
-        # BGI 常把单个任务失败吞掉后继续收尾并打印 Success!；插件已按步骤/
-        # 流程判成“部分失败”或带“需关注”警告，通知也会这么展示，回放必须与
-        # 这一结论一致（不能只看 run_complete）。
+        # BGI 常把单个任务失败吞掉后继续收尾并打印 Success!；插件已把步骤/
+        # 流程判成“部分失败”，回放必须跟真实结果走，不能只看 run_complete。
+        # “需关注”和普通 WRN 只是提示，不在这里升级成失败回放。
         if str(getattr(self, "execution_failure_summary", "") or "").strip():
             return True
         if int(getattr(self, "partial_failed_steps", 0) or 0) > 0:
             return True
-        if int(getattr(self, "warning_steps", 0) or 0) > 0:
-            return True
         report = getattr(self, "_v2_run_report", None)
-        if isinstance(report, dict) and int(report.get("warnings_count") or 0) > 0:
-            return True
+        if isinstance(report, dict):
+            if str(report.get("status") or "") in {"failed", "partial", "timeout"}:
+                return True
+            if any(
+                isinstance(flow, dict)
+                and str(flow.get("status") or "") in {"failed", "partial", "blocked"}
+                for flow in report.get("flows") or []
+            ):
+                return True
         if not getattr(self, "_flow_v2", False):
             return self._v1_abnormal_steps_preview()
         return False
@@ -3910,6 +3915,7 @@ class AutoProxyTask(AutoProxyWorker):
             else self._native_one_dragon_task_names()
         )
         history_records = []
+        replay_targets: list[int] = []
         for t, log_item in self.cur_user_item.iter_history_logs():
             if log_item.status == "BetterGI 正常运行中" or (
                 self.cancelled
@@ -3928,11 +3934,12 @@ class AutoProxyTask(AutoProxyWorker):
                 if not was_cancelled:
                     await log_item.set_state(status="未捕获到日志")
 
-            # 警告只影响展示文案，历史状态与重试选轮仍使用原始运行结果；
-            # 但已确认的失败步骤属于部分失败，历史按失败归档并承接失败回放。
+            # 历史只以真实结果归档：需关注/过程提示影响文案和明细，不再把成功改成 error；
+            # 已确认的失败步骤仍按失败归档并成为失败回放的显式目标。
             history_status = log_item.status
             failed = 0
             warnings = 0
+            steps: list[dict] | None = None
             if log_item.status == "Success!":
                 content = "".join(log_item.content)
                 steps = _merge_one_dragon_reports(
@@ -3947,6 +3954,14 @@ class AutoProxyTask(AutoProxyWorker):
                     )
 
             data = {}
+            attention_summary = build_attention_summary(steps or [])
+            if (
+                attention_summary["attention_steps_count"]
+                or attention_summary["process_hint_count"]
+            ):
+                data["bettergi_attention_summary_v1"] = HistorySnapshotStatistic(
+                    value=attention_summary
+                )
             if self.drop_statistics_enabled:
                 try:
                     drops = parse_drop_lines(log_item.content)
@@ -3956,25 +3971,29 @@ class AutoProxyTask(AutoProxyWorker):
                     diagnostic = f"BetterGI 掉落统计解析失败：{error}"
                     logger.opt(exception=True).warning(diagnostic)
                     await log_item.append_content(f"\n{diagnostic}\n")
-            history_records.append(
-                HistoryWrite(
-                    time=t.astimezone(UTC4),
-                    username=self.cur_user_item.name,
-                    script_name=self.script_info.name,
-                    status=(
-                        "error"
-                        if failed or warnings
-                        else "success"
-                        if log_item.status == "Success!"
-                        else "cancelled"
-                        if was_cancelled
-                        else "error"
-                    ),
-                    message=history_status,
-                    logs="".join(log_item.content),
-                    data=data,
-                )
+            archive_failure = bool(failed) or (
+                log_item.status != "Success!" and not was_cancelled
             )
+            record = HistoryWrite(
+                time=t.astimezone(UTC4),
+                username=self.cur_user_item.name,
+                script_name=self.script_info.name,
+                status=(
+                    "error"
+                    if archive_failure
+                    else "success"
+                    if log_item.status == "Success!"
+                    else "cancelled"
+                    if was_cancelled
+                    else "error"
+                ),
+                message=history_status,
+                logs="".join(log_item.content),
+                data=data,
+            )
+            if archive_failure:
+                replay_targets.append(len(history_records))
+            history_records.append(record)
 
         # 一条龙分步执行报告：按执行顺序列出每步做了什么、成败与经过（供统计通知/邮件模板）。
         # 一次任务最多两相（执行层 → 原生一条龙），两相**都要进表**：只取一相会让后跑的
@@ -4098,7 +4117,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         if history_records:
             if not self.cancelled:
-                self._replay.attach(history_records)
+                self._replay.attach(history_records, failure_indexes=replay_targets)
             await save_history(history_records)
 
         if history_records:
@@ -4119,10 +4138,11 @@ class AutoProxyTask(AutoProxyWorker):
                 if drop_statistics:
                     statistics["drop_statistics"] = drop_statistics
                 statistics["user_info"] = self.cur_user_item.name
-                statistics["warning_count"] = (
-                    self.partial_failed_steps
-                    + self.warning_steps
-                    + bool(self.execution_failure_summary)
+                statistics["warning_count"] = self.warning_steps
+                statistics["attention_steps_count"] = self.warning_steps
+                statistics["failed_steps_count"] = self.partial_failed_steps
+                statistics["process_hint_count"] = sum(
+                    len(step_process_hints(step)) for step in one_dragon_report or ()
                 )
                 start_time = getattr(self, "user_start_time", datetime.now())
                 statistics["start_time"] = start_time.strftime("%Y-%m-%d %H:%M:%S")
@@ -4132,10 +4152,14 @@ class AutoProxyTask(AutoProxyWorker):
                 elif self.execution_failure_summary:
                     user_result = f"一条龙日常完成；{self.execution_failure_summary}"
                     success_symbol = "⚠"
-                elif statistics["warning_count"]:
+                elif self.partial_failed_steps:
                     user_result = (
-                        f"代理流程完成（有警告：{self.partial_failed_steps} 个步骤失败，"
-                        f"{self.warning_steps} 项需关注）"
+                        f"代理流程部分失败：{self.partial_failed_steps} 个步骤失败"
+                    )
+                    success_symbol = "⚠"
+                elif self.warning_steps:
+                    user_result = (
+                        f"代理流程完成（有警告：{self.warning_steps} 项需关注）"
                     )
                     success_symbol = "⚠"
                 else:
@@ -4209,6 +4233,7 @@ class AutoProxyTask(AutoProxyWorker):
                     attempt_by_log[id(log_obj)] = (flow, attempt)
 
         history_records = []
+        replay_targets: list[int] = []
         for t, log_item in self.cur_user_item.iter_history_logs():
             if log_item.status == "BetterGI 正常运行中" or (
                 self.cancelled
@@ -4236,6 +4261,15 @@ class AutoProxyTask(AutoProxyWorker):
                         f"流程完成（有警告：{failed} 个步骤失败，{warned} 项需关注）"
                     )
             data: dict[str, Any] = {}
+            if attempt is not None:
+                attention_summary = build_attention_summary(attempt.get("steps") or ())
+                if (
+                    attention_summary["attention_steps_count"]
+                    or attention_summary["process_hint_count"]
+                ):
+                    data["bettergi_attention_summary_v1"] = HistorySnapshotStatistic(
+                        value=attention_summary
+                    )
             if self.drop_statistics_enabled and attempt is not None:
                 counts: dict[str, int] = {}
                 for event in attempt.get("drop_events") or []:
@@ -4255,35 +4289,34 @@ class AutoProxyTask(AutoProxyWorker):
                 and (
                     flow_report.get("status") in {"failed", "partial", "blocked"}
                     or any(
-                        not step.get("ok", True)
-                        or bool(str(step.get("warning_text") or "").strip())
+                        step.get("outcome") == "failed" or not step.get("ok", True)
                         for step in attempt.get("steps") or ()
                     )
-                    or bool(flow_report.get("warnings"))
                 )
             )
             attempt_cancelled = bool(
                 matched is not None and flow_report.get("status") == "cancelled"
             )
-            history_records.append(
-                HistoryWrite(
-                    time=t.astimezone(UTC4),
-                    username=self.cur_user_item.name,
-                    script_name=self.script_info.name,
-                    status=(
-                        "cancelled"
-                        if was_cancelled or attempt_cancelled
-                        else "error"
-                        if attempt_failed
-                        else "success"
-                        if log_item.status == "Success!" or attempt_finished
-                        else "error"
-                    ),
-                    message=history_status,
-                    logs="".join(log_item.content),
-                    data=data,
-                )
+            record = HistoryWrite(
+                time=t.astimezone(UTC4),
+                username=self.cur_user_item.name,
+                script_name=self.script_info.name,
+                status=(
+                    "cancelled"
+                    if was_cancelled or attempt_cancelled
+                    else "error"
+                    if attempt_failed
+                    else "success"
+                    if log_item.status == "Success!" or attempt_finished
+                    else "error"
+                ),
+                message=history_status,
+                logs="".join(log_item.content),
+                data=data,
             )
+            if record.status == "error":
+                replay_targets.append(len(history_records))
+            history_records.append(record)
         if history_records:
             # 只挂在最后一条，避免把同一份账号快照重复存多份；累计仍由旧 counter 求和。
             history_records[-1].data["bettergi_run_report_v1"] = (
@@ -4294,7 +4327,7 @@ class AutoProxyTask(AutoProxyWorker):
         self._restore_one_dragon_config()
         if history_records:
             if not self.cancelled:
-                self._replay.attach(history_records)
+                self._replay.attach(history_records, failure_indexes=replay_targets)
             await save_history(history_records)
 
         if not history_records:
@@ -4310,6 +4343,18 @@ class AutoProxyTask(AutoProxyWorker):
                 statistics["drop_statistics"] = drops["total"]
             statistics["user_info"] = self.cur_user_item.name
             statistics["warning_count"] = int(report.get("warnings_count") or 0)
+            statistics["attention_steps_count"] = int(
+                report.get("attention_steps_count") or 0
+            )
+            statistics["failed_steps_count"] = int(
+                report.get("failed_steps_count") or 0
+            )
+            statistics["process_hint_count"] = int(
+                report.get("process_hint_count") or 0
+            )
+            statistics["operational_issue_count"] = int(
+                report.get("operational_issue_count") or 0
+            )
             start_time = getattr(self, "user_start_time", datetime.now())
             statistics["start_time"] = start_time.strftime("%Y-%m-%d %H:%M:%S")
             statistics["end_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

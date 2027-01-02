@@ -76,11 +76,12 @@ _RESIN_NOOP_HINTS = ("无需合成浓缩树脂",)
 # 消息/异常原因另起一行；``任务执行异常``/``执行失败`` 则直接出现在消息行。
 _BGI_STEP_HEADER_ERR_HINTS = ("[ERR]", "[FTL]")
 _BGI_STEP_ISSUE_HINTS = ("[ERR]", "任务执行异常", "执行失败")
-# 步内异常白名单：没有上游任务级失败结果时，只作警告，不据此替上游判负。
+# 步内结果性异常：出现即说明子目标可能没有达成，即使上游没打失败出口、日志级别只是
+# WRN/ERR，也必须把步骤判为失败；不能再降格成“需关注”让历史记成成功。
 #   - 未匹配到任何战斗脚本：进副本后拿当前队伍找不到自动战斗脚本，仗没打（AutoDomainTask）；
 #   - 未能返回主界面：SwitchPartyTask 回不到主界面（通常上一步把游戏留在了副本/子界面）；
 #   - 未找到队伍 / Sequence contains no elements：游戏队伍列表里没有这支队伍。
-_BGI_STEP_WARNING_HINTS = (
+_BGI_STEP_ADVERSE_HINTS = (
     "未匹配到任何战斗脚本",
     "未能返回主界面",
     "未找到队伍",
@@ -335,7 +336,7 @@ def _mark_resin_completed(step: dict, note: str) -> bool:
 
 
 def _append_step_warning(step: dict, text: str) -> None:
-    """保留同一节点的不同警告原因；树脂耗尽的正常收尾单独记为完成附注。"""
+    """记录不计失败、但需要用户关注的步骤原因；树脂耗尽仍是中性完成附注。"""
 
     if _mark_resin_completed(step, _resin_completion_note(text)):
         return
@@ -343,11 +344,35 @@ def _append_step_warning(step: dict, text: str) -> None:
         # 运行中“检测到树脂不足提示”等只是过程信号，最终结果会给出正常收尾；
         # 它不是独立异常，不能先计入 warning_steps。
         return
-    previous = step.get("warning_text")
-    if not previous:
-        step["warning_text"] = text
-    elif text not in previous:
-        step["warning_text"] = f"{previous}；{text}"
+    reasons = step.get("attention_reasons")
+    if not isinstance(reasons, list):
+        reasons = [str(step["warning_text"])] if step.get("warning_text") else []
+    if text not in reasons:
+        reasons.append(text)
+    step["attention_reasons"] = reasons
+    step["warning_text"] = "；".join(str(reason) for reason in reasons)
+
+
+def _append_process_hint(step: dict, text: str) -> None:
+    """保存不改变任务结果的过程提示；同一提示只保留一次。"""
+
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return
+    hints = step.get("process_hints")
+    if not isinstance(hints, list):
+        hints = []
+    if cleaned not in hints:
+        hints.append(cleaned)
+    step["process_hints"] = hints
+
+
+def _is_attention_skip_line(line: str) -> bool:
+    """上游明确跳过的策略/配置组行：任务可完成，但需保留给用户确认。"""
+
+    return line.endswith("，跳过") and (
+        "战斗策略" in line or line.startswith("一条龙配置内")
+    )
 
 
 def _note_step_issue(
@@ -371,20 +396,21 @@ def _note_step_issue(
             and line.startswith(("独立任务失败：", "独立任务失败:"))
         )
     )
-    warning = any(h in line for h in _BGI_STEP_WARNING_HINTS) or (
-        line.endswith("，跳过")
-        and ("战斗策略" in line or line.startswith("一条龙配置内"))
-    )
+    fatal = fatal or any(hint in line for hint in _BGI_STEP_ADVERSE_HINTS)
+    warning = _is_attention_skip_line(line)
     if fatal and not step["fatal"]:
         # 任务级失败优先于此前可恢复的报错，通知首先展示真正未完成的原因。
-        step["issue"].insert(0, line)
+        if line not in step["issue"]:
+            step["issue"].insert(0, line)
     else:
-        step["issue"].append(line)
+        if line not in step["issue"]:
+            step["issue"].append(line)
     if fatal:
         step["fatal"] = True
         step.pop("warning_text", None)
+        step.pop("attention_reasons", None)
     elif warning and not step["fatal"]:
-        # 子操作异常或跳过不等同于上游任务失败，作为白名单警告保留。
+        # 明确跳过的策略子步骤不等同于任务级失败，作为需关注保留。
         _append_step_warning(step, line)
 
 
@@ -400,6 +426,7 @@ def _note_step_result(step: dict, line: str) -> bool:
         if kind == "Skipped":
             step["skipped"] = True
             step.pop("warning_text", None)
+            step.pop("attention_reasons", None)
         elif kind == "Unverified" and step.get("skip_text"):
             # 已明确无需合成时，没有需要确认的产出，保留跳过原因即可。
             pass
@@ -440,6 +467,41 @@ def _note_step_warning_or_skip(step: dict, line: str, logger_name: str) -> bool:
     else:
         return False
     return True
+
+
+def _note_upstream_warning(step: dict, line: str, logger_name: str) -> None:
+    """路由上游普通 WRN：默认仅诊断；已知的需关注/结果性信号按各自语义处理。"""
+
+    if step.get("fatal"):
+        return
+    cleaned = str(line or "").strip()
+    if not cleaned:
+        return
+    if _mark_resin_completed(step, _resin_completion_note(cleaned)):
+        return
+    if any(hint in cleaned for hint in _RESIN_EXHAUSTION_HINTS):
+        return
+    if _note_step_warning_or_skip(step, cleaned, logger_name):
+        return
+    if _BGI_TASK_RESULT_RE.search(cleaned):
+        if logger_name.endswith(".TaskRunner"):
+            _note_step_result(step, cleaned)
+        return
+    if _is_attention_skip_line(cleaned):
+        _append_step_warning(step, cleaned)
+        return
+    if any(hint in cleaned for hint in _BGI_STEP_ADVERSE_HINTS):
+        if "fatal" in step:
+            _note_step_issue(step, cleaned, fatal=True, logger_name=logger_name)
+        else:
+            # 执行层 BGI 项目的结构没有 fatal 字段；issue 非空同样会在收口时判失败。
+            if cleaned not in step["issue"]:
+                step["issue"].append(cleaned)
+            step.pop("warning_text", None)
+            step.pop("attention_reasons", None)
+        return
+    # 任意正文的普通 WRN 不再自动成为“需关注”：它可能只是可恢复的重试/焦点切换提示。
+    _append_process_hint(step, cleaned)
 
 
 def _align_task_names(
@@ -604,7 +666,7 @@ def parse_one_dragon_report(
                 and not cur.get("fatal")
                 and not _ignored_combat_noise(line, logger_name)
             ):
-                _append_step_warning(cur, line)
+                _note_upstream_warning(cur, line, logger_name)
 
         pm = _BGI_STEP_PROGRESS_RE.match(line)
         if pm:
@@ -879,7 +941,7 @@ def parse_execution_layer_report(log: str) -> list[dict] | None:
                 and not target.get("fatal")
                 and not _ignored_combat_noise(line, logger_name)
             ):
-                _append_step_warning(target, line)
+                _note_upstream_warning(target, line, logger_name)
         if project is not None and project.get("project_kind") == "pathing":
             _note_pathing_line(project, line)
         if target is not None and _note_step_warning_or_skip(

@@ -295,7 +295,10 @@ async def test_daily_runner_failure_still_cleans_and_reports_resource_possible(
     assert result["resource_possible"] is True
     assert "engine_failed" in result["reasons"]
     if mode == "raises":
-        assert any("RuntimeError: 模拟监控异常" in w for w in result["warnings"])
+        assert any(
+            "RuntimeError: 模拟监控异常" in w for w in result["operational_issues"]
+        )
+    assert result["warnings"] == []
     assert not one_dragon.one_dragon_slot_path(root).exists()
     assert not (root / "User" / "ScriptGroup" / f"{GROUP}.json").exists()
     assert (
@@ -326,7 +329,8 @@ async def test_daily_runner_refuses_conflicting_advanced_globals_before_launch(
     assert result["launches"] == 0
     assert result["resource_possible"] is False
     assert result["reasons"] == ["advanced_strategy_global_conflict"]
-    assert any("lockLostWaitTime" in w for w in result["warnings"])
+    assert result["warnings"] == []
+    assert any("lockLostWaitTime" in w for w in result["operational_issues"])
     worker._launch_v2_native_once.assert_not_awaited()
     assert not one_dragon.one_dragon_slot_path(root).exists()
 
@@ -1022,7 +1026,8 @@ async def test_daily_cleanup_failure_blocks_until_retry(tmp_path, monkeypatch):
     )
     assert result["status"] == "blocked"
     assert result["reasons"] == ["cleanup_failed"]
-    assert result["warnings"]
+    assert result["warnings"] == []
+    assert result["operational_issues"]
     assert one_dragon.one_dragon_slot_path(root).exists()
     assert len(worker._v2_pending_receipts) == 1
 
@@ -1309,7 +1314,7 @@ async def test_finish_account_v2_projects_once_and_keeps_legacy_drop_counter(
     worker.drop_statistics_enabled = True
     worker.push_log_mode = "关闭"
     worker.route_report_mode = "跟随通用"
-    worker._replay = SimpleNamespace(attach=lambda records: None)
+    worker._replay = SimpleNamespace(attach=lambda records, **kwargs: None)
     worker.user_start_time = datetime.now().astimezone()
     worker.cancelled = False
     worker.run_complete = True
@@ -1463,7 +1468,7 @@ async def test_daily_partial_requests_replay_before_free_and_attaches_to_daily(
 
 
 @pytest.mark.parametrize("mode", ["failed", "warning"])
-async def test_finish_account_v2_partial_failure_archives_error_and_replay(
+async def test_finish_account_v2_history_and_replay_follow_real_outcome(
     tmp_path, monkeypatch, mode
 ):
     from auto_mas_core.host.models_schema import HistoryAttachmentInput
@@ -1559,15 +1564,36 @@ async def test_finish_account_v2_partial_failure_archives_error_and_replay(
     await worker._finish_account_v2()
 
     record = save.await_args.args[0][0]
-    assert record.status == "error"
-    assert (
-        "1 个步骤失败" in record.message
-        if mode == "failed"
-        else "1 项需关注" in record.message
-    )
-    assert [item.role for item in record.attachments] == ["failure_replay"]
     snapshot = record.data["bettergi_run_report_v1"].value
-    assert snapshot["status"] == ("partial" if mode == "failed" else "completed")
+    if mode == "failed":
+        assert record.status == "error"
+        assert "1 个步骤失败" in record.message
+        assert [item.role for item in record.attachments] == ["failure_replay"]
+        assert snapshot["status"] == "partial"
+        assert snapshot["failed_steps_count"] == 1
+        assert snapshot["attention_steps_count"] == 0
+        assert "bettergi_attention_summary_v1" not in record.data
+    else:
+        # 仅需关注的 completed 报告：历史按成功归档、保留明细，不冒充失败也不挂失败回放。
+        assert record.status == "success"
+        assert "1 项需关注" in record.message
+        assert record.attachments == []
+        assert worker._replay.attachment is attachment
+        assert snapshot["status"] == "completed"
+        assert snapshot["failed_steps_count"] == 0
+        assert snapshot["warning_steps_count"] == 1
+        assert snapshot["attention_steps_count"] == 1
+        assert snapshot["warnings_count"] == 1
+        summary = record.data["bettergi_attention_summary_v1"].value
+        assert summary["attention_steps_count"] == 1
+        assert summary["attention_steps"] == [
+            {
+                "index": 1,
+                "task": "自动秘境-测试",
+                "flow_id": "daily",
+                "reasons": ["汇总通知：大地图原粹树脂识别失败"],
+            }
+        ]
 
 
 async def test_account_level_failure_without_new_log_keeps_daily_success_and_replay_unused(
@@ -1930,7 +1956,7 @@ async def test_cancelled_free_flow_keeps_completed_steps_rewards_and_snapshot(
     worker.script_info = SimpleNamespace(name="托管")
     worker.push_log_mode = "关闭"
     worker.route_report_mode = "跟随通用"
-    worker._replay = SimpleNamespace(attach=lambda records: None)
+    worker._replay = SimpleNamespace(attach=lambda records, **kwargs: None)
     worker.user_start_time = datetime.now().astimezone()
     worker.cancelled = True
     worker.run_complete = False
@@ -2157,7 +2183,7 @@ async def test_deadline_during_execution_cleanup_keeps_rewards_in_timeout_histor
     worker.script_info.name = "托管"
     worker.push_log_mode = "关闭"
     worker.route_report_mode = "跟随通用"
-    worker._replay = SimpleNamespace(attach=lambda records: None)
+    worker._replay = SimpleNamespace(attach=lambda records, **kwargs: None)
     worker.user_start_time = datetime.now().astimezone()
     worker.cancelled = False
     worker.run_complete = False
