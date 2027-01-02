@@ -265,7 +265,7 @@ class BetterGIDomainCatalogItem(BaseModel):
     )
     rewards: List[str] = Field(
         default_factory=list,
-        description="三档奖励物品名（顺序即 BGI 领奖序号 1/2/3；圣遗物秘境为套装两件）",
+        description="奖励物品名（已按 BGI 展示/领奖顺序排列，下标+1 即领奖序号；圣遗物秘境为套装两件）",
     )
 
 
@@ -1857,7 +1857,8 @@ async def get_bettergi_domain_catalog_api(
 
     数据源：官方传送点 tp.json（GameTask/AutoTrackPath/Assets/tp.json）中
     Bless/Forgery/Mastery 三类 Domain 点（含奖励物）；tp.json 缺失或为空时返回空目录。
-    供「每周秘境」表格的秘境/奖励下拉联动使用（奖励仍按 BGI 语义存 0~3 序号）。
+    供「每周秘境」表格的秘境/奖励下拉联动使用。目录已按 BGI 领奖顺序排列；
+    适配层保存奖励名称，交付 BGI 时再派生它需要的 0~3 序号。
     """
 
     try:

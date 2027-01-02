@@ -111,6 +111,8 @@ BUILTIN_STEP_SETTING_KEYS: dict[str, frozenset[str]] = {
             "partyName",
             "domainName",
             "sundaySelectedValue",
+            # 适配层规范奖励名称（BGI 原生无此键；数字只是派生值）
+            "sundaySelectedReward",
             "weeklyDomainEnabled",
             "autoArtifactSalvage",
             "maxArtifactStar",
@@ -321,6 +323,8 @@ RIGHTBAR_TO_PLAN: dict[str, dict[str, str]] = {
         "PartyName": "partyName",
         "DomainName": "domainName",
         "SundayEverySelectedValue": "sundaySelectedValue",
+        # 仅存于 Plan 的规范奖励名称；BGI 原生只消费上面的数字。
+        "SundayEverySelectedReward": "sundaySelectedReward",
         "WeeklyDomainEnabled": "weeklyDomainEnabled",
         "trainingGuideCalculateRunsEnabled": "trainingGuideCalculateRunsEnabled",
         "trainingGuideRunPreference": "trainingGuideRunPreference",
@@ -397,6 +401,9 @@ def plan_steps_to_native_settings(
             continue
         bucket = out.setdefault(base, {})
         for native_key, plan_key in mapping.items():
+            # 奖励名称是 MAS 内部规范值，不写进 BGI 原生一条龙配置。
+            if plan_key == "sundaySelectedReward":
+                continue
             value = settings.get(plan_key)
             if value is None or value == "":
                 continue
@@ -406,6 +413,8 @@ def plan_steps_to_native_settings(
         # 一并写入。布尔 False 必须写出去（「当天不执行」就靠它传达），故只跳过 None 与
         # 空串；展平出的 default 行键（PartyName / DomainName）与步骤级同值，覆盖无副作用。
         for native_key, value in flatten_weekly_struct(base, settings).items():
+            if native_key in _WEEKLY_REWARD_NAME_NATIVE_KEYS:
+                continue
             if value is None or value == "":
                 continue
             bucket[native_key] = value
@@ -431,6 +440,12 @@ WEEKDAY_KEYS = [
     "Sunday",
 ]
 
+# 周表奖励名称是 Plan 的规范值，只随 flatten_weekly_struct 回到编辑端；写回 BGI
+# 原生一条龙时只保留它认识的数字字段。
+_WEEKLY_REWARD_NAME_NATIVE_KEYS = frozenset(
+    ["SundayWeeklySelectedReward", *(f"{day}SelectedReward" for day in WEEKDAY_KEYS)]
+)
+
 
 def _secret_weekly_plan_key(field_key: str):
     """秘境 weekly 平铺键 → (天键, 嵌套字段)；非 weekly 返 None。
@@ -451,6 +466,8 @@ def _secret_weekly_plan_key(field_key: str):
         return "default", "strategy"
     if field_key == "SundayWeeklySelectedValue":
         return "default", "reward"
+    if field_key == "SundayWeeklySelectedReward":
+        return "default", "rewardName"
     for day in WEEKDAY_KEYS:
         if field_key == f"{day}PartyName":
             return day, "partyName"
@@ -460,6 +477,8 @@ def _secret_weekly_plan_key(field_key: str):
             return day, "domainName"
         if field_key == f"{day}SelectedValue":
             return day, "reward"
+        if field_key == f"{day}SelectedReward":
+            return day, "rewardName"
         if field_key == f"DomainRun{day}":
             return day, "run"
     return None
@@ -529,6 +548,8 @@ def flatten_weekly_struct(group: str, settings: dict[str, Any]) -> dict[str, Any
             if day == "default":
                 if "reward" in vals:
                     out["SundayWeeklySelectedValue"] = vals["reward"]
+                if "rewardName" in vals:
+                    out["SundayWeeklySelectedReward"] = vals["rewardName"]
                 if "partyName" in vals:
                     out["PartyName"] = vals["partyName"]
                 if "strategy" in vals:
@@ -544,6 +565,8 @@ def flatten_weekly_struct(group: str, settings: dict[str, Any]) -> dict[str, Any
                     out[f"{day}DomainName"] = vals["domainName"]
                 if "reward" in vals:
                     out[f"{day}SelectedValue"] = vals["reward"]
+                if "rewardName" in vals:
+                    out[f"{day}SelectedReward"] = vals["rewardName"]
                 if "run" in vals:
                     out[f"DomainRun{day}"] = vals["run"]
     if base == "自动地脉花" and isinstance(settings.get("weeklyLeyLine"), dict):

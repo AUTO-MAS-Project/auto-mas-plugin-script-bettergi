@@ -46,6 +46,10 @@ export type WeeklyDomainTableRow = {
   strategyKey: string
   domainKey: string
   rewardKey: string
+  /** 适配层保存的规范奖励名称；rewardKey 只是交付给 BGI 的派生序号 */
+  rewardNameKey: string
+  /** 周一~周日留空时继承「默认」行奖励；默认行与每日行没有这一层继承 */
+  rewardInheritable?: boolean
   runKey?: string
 }
 
@@ -620,13 +624,14 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           strategyKey: 'StrategyName',
           domainKey: 'DomainName',
           rewardKey: 'SundayEverySelectedValue',
+          rewardNameKey: 'SundayEverySelectedReward',
         },
       ],
     },
     {
       // 每周秘境：默认行 + 周一~周日（开关关闭=走每日，此时每周项冻结）
       // 以周表（周几 × 队伍/秘境/奖励）呈现；奖励列按所选秘境显示三档产出物引导，
-      // 实际仍把 0~3 序号写入 SelectedValue（BGI 语义不变）。
+      // 名称存 SelectedReward 作为规范值；SelectedValue 的 0~3 序号由它派生。
       title: '每周秘境',
       kind: 'weekly-table',
       enableField: {
@@ -644,6 +649,7 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           strategyKey: 'StrategyName',
           domainKey: 'DomainName',
           rewardKey: 'SundayWeeklySelectedValue',
+          rewardNameKey: 'SundayWeeklySelectedReward',
         },
         ...WEEKDAY_KEYS.map(({ key, label }) => ({
           uid: key,
@@ -652,6 +658,8 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           strategyKey: `${key}StrategyName`,
           domainKey: `${key}DomainName`,
           rewardKey: `${key}SelectedValue`,
+          rewardNameKey: `${key}SelectedReward`,
+          rewardInheritable: true,
           runKey: `DomainRun${key}`,
         })),
       ],
