@@ -48,6 +48,8 @@ export type WeeklyDomainTableRow = {
   rewardKey: string
   /** 适配层保存的规范奖励名称；rewardKey 只是交付给 BGI 的派生序号 */
   rewardNameKey: string
+  /** 周一~周日留空时继承「默认」行奖励；默认行与每日行没有这一层继承 */
+  rewardInheritable?: boolean
   runKey?: string
 }
 
@@ -657,6 +659,7 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           domainKey: `${key}DomainName`,
           rewardKey: `${key}SelectedValue`,
           rewardNameKey: `${key}SelectedReward`,
+          rewardInheritable: true,
           runKey: `DomainRun${key}`,
         })),
       ],

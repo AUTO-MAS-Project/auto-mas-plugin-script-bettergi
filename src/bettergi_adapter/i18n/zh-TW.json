@@ -80,6 +80,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiPickerSelectStrategy": "沒有可選的策略",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerTitle": "選擇秘境",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainRewardNeedsConfirm": "請重新選擇獎勵",
+  "plugins.bettergi_adapter.panel.editor.bettergiDomainRewardInherit": "繼承預設列",
+  "plugins.bettergi_adapter.panel.editor.bettergiDomainRewardExplicitDefault": "預設（不指定獎勵）",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerNone": "該秘境沒有可選獎勵",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerOk": "確定",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerClear": "清除",

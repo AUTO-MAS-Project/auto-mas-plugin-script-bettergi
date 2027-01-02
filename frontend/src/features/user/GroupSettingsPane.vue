@@ -352,7 +352,8 @@ const domainRow = ref<WeeklyDomainTableRow | null>(null)
 const domainGuide = ref(false)
 const domainRegion = ref('')
 const domainPick = ref('')
-const rewardPick = ref<number | null>(null)
+/** 奖励选择：下标=具体奖励；'inherit'=继承默认行；null=默认（不指定奖励）。 */
+const rewardPick = ref<number | 'inherit' | null>(null)
 
 /** 秘境类型 → 词表键（与 BGI DomainType 同口径）。 */
 const DOMAIN_CATEGORY_LABELS: Record<string, string> = {
@@ -391,8 +392,12 @@ function openDomainPicker(row: WeeklyDomainTableRow) {
   domainRegion.value = hit?.region ?? domainRegions.value[0] ?? ''
   domainPick.value = hit?.name ?? ''
   const stored = rewardChoice(row)
-  const index = stored === '0' ? -1 : pickerRewards.value.indexOf(stored)
-  rewardPick.value = index >= 0 ? index : null
+  if (!stored && row.rewardInheritable) {
+    rewardPick.value = 'inherit'
+  } else {
+    const index = stored === '0' ? -1 : pickerRewards.value.indexOf(stored)
+    rewardPick.value = index >= 0 ? index : null
+  }
   domainOpen.value = true
 }
 
@@ -419,12 +424,17 @@ function confirmDomain() {
     return
   }
   if (!domainPick.value) return
-  const reward =
-    !pickedArtifact.value && rewardPick.value != null
-      ? (pickerRewards.value[rewardPick.value] ?? '')
-      : ''
+  let reward = ''
+  let ordinal = '0'
+  const pick = rewardPick.value
+  if (!pickedArtifact.value && pick === 'inherit') {
+    ordinal = ''
+  } else if (!pickedArtifact.value && typeof pick === 'number') {
+    reward = pickerRewards.value[pick] ?? ''
+    ordinal = reward ? String(pickerRewards.value.indexOf(reward) + 1) : '0'
+  }
   writeRelated(field, domainPick.value, {
-    [row.rewardKey]: reward ? String(pickerRewards.value.indexOf(reward) + 1) : '0',
+    [row.rewardKey]: ordinal,
     [row.rewardNameKey]: reward,
   })
 }
@@ -451,13 +461,24 @@ const isArtifactDomain = (row: WeeklyDomainTableRow): boolean =>
 /** 当前规范奖励名称；旧版只有数字时由后端回显为名称或待确认占用值。 */
 function rewardChoice(row: WeeklyDomainTableRow): string {
   const name = data.value.dragon?.[row.rewardNameKey]
-  return typeof name === 'string' && name ? name : '0'
+  if (typeof name === 'string' && name) return name
+  if (row.rewardInheritable) {
+    const stored = data.value.dragon?.[row.rewardKey]
+    if (stored == null || String(stored).trim() === '') return ''
+  }
+  return '0'
 }
 
 function rewards(row: WeeklyDomainTableRow): Option[] {
   const items = domainHit(row)?.rewards
+  const defaults = row.rewardInheritable
+    ? [
+        { value: '', label: t('bettergiDomainRewardInherit') },
+        { value: '0', label: t('bettergiDomainRewardExplicitDefault') },
+      ]
+    : [{ value: '0', label: t('defaultValue') }]
   return [
-    { value: '0', label: t('defaultValue') },
+    ...defaults,
     ...(rewardChoice(row) === REWARD_NEEDS_CONFIRM
       ? [{ value: REWARD_NEEDS_CONFIRM, label: t('bettergiDomainRewardNeedsConfirm') }]
       : []),
@@ -471,7 +492,7 @@ function rewards(row: WeeklyDomainTableRow): Option[] {
 /** 奖励下拉保存名称；BGI 序号由它在规范化目录中的位置派生。 */
 function changeReward(row: WeeklyDomainTableRow, value: unknown): void {
   const ordered = domainHit(row)?.rewards ?? []
-  const update = rewardSelectionUpdate(value, ordered)
+  const update = rewardSelectionUpdate(value, ordered, row.rewardInheritable === true)
   if (!update) return
   write(weeklyField(row.rewardKey, '', 'select'), update.ordinal, {
     [row.rewardNameKey]: update.name,
@@ -955,13 +976,29 @@ async function refresh() {
           </template>
           <template v-else-if="pickerRewards.length">
             <a-button
+              v-if="domainRow?.rewardInheritable"
+              type="text"
+              block
+              class="bgi-picker-item"
+              :class="{ active: rewardPick === 'inherit' }"
+              @click="rewardPick = 'inherit'"
+            >
+              {{ t('bettergiDomainRewardInherit') }}
+            </a-button>
+            <a-button
               type="text"
               block
               class="bgi-picker-item"
               :class="{ active: rewardPick == null }"
               @click="rewardPick = null"
             >
-              {{ t('defaultValue') }}
+              {{
+                t(
+                  domainRow?.rewardInheritable
+                    ? 'bettergiDomainRewardExplicitDefault'
+                    : 'defaultValue'
+                )
+              }}
             </a-button>
             <a-button
               v-for="(reward, index) in pickerRewards"

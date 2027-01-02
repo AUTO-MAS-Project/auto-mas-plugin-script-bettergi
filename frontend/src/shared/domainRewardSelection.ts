@@ -6,16 +6,18 @@ export type RewardSelectionUpdate = { ordinal: string; name: string }
 /**
  * 把奖励下拉的一次选择转成要保存的两个值。
  *
- * 默认项在 SettingInput 中是字符串 `"0"`：它是用户明确选择的“不指定奖励”，
- * 必须写回 0 并清掉旧名称/待确认标记。待确认占位和目录外的名称不是有效选择，
- * 返回 null 让调用方不落库。
+ * 支持继承的周表行：空串表示“继承默认行”，`"0"` 表示明确选择“不指定奖励”。
+ * 其他行没有继承层，空串仍按默认处理。两者都要清掉旧名称；待确认占位和目录外
+ * 的名称不是有效选择，返回 null 让调用方不落库。
  */
 export function rewardSelectionUpdate(
   selected: unknown,
-  orderedRewards: string[]
+  orderedRewards: string[],
+  allowInherit = false
 ): RewardSelectionUpdate | null {
   const reward = String(selected ?? '')
-  if (!reward || reward === '0') return { ordinal: '0', name: '' }
+  if (!reward) return { ordinal: allowInherit ? '' : '0', name: '' }
+  if (reward === '0') return { ordinal: '0', name: '' }
   if (reward === REWARD_NEEDS_CONFIRM) return null
   const index = orderedRewards.indexOf(reward)
   if (index < 0) return null

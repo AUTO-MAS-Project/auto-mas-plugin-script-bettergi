@@ -12,6 +12,16 @@ test('奖励下拉明确选择默认时写回序号 0 和空名称，清除旧�
   assert.deepEqual(rewardSelectionUpdate('', ordered), { ordinal: '0', name: '' })
 })
 
+test('支持继承的周表行区分继承默认行与明确不指定奖励', () => {
+  assert.deepEqual(rewardSelectionUpdate('', ordered, true), { ordinal: '', name: '' })
+  assert.deepEqual(rewardSelectionUpdate('0', ordered, true), { ordinal: '0', name: '' })
+  assert.deepEqual(rewardSelectionUpdate('「慈爱」的哲学', ordered, true), {
+    ordinal: '1',
+    name: '「慈爱」的哲学',
+  })
+  assert.equal(rewardSelectionUpdate(REWARD_NEEDS_CONFIRM, ordered, true), null)
+})
+
 test('奖励下拉按规范名称在 BGI 顺序中的位置派生序号，非法占位不落库', () => {
   assert.deepEqual(rewardSelectionUpdate('「慈爱」的哲学', ordered), {
     ordinal: '1',
