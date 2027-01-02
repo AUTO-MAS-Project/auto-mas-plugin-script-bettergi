@@ -79,6 +79,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiPickerBoss": "Boss auswählen",
   "plugins.bettergi_adapter.panel.editor.bettergiPickerSelectStrategy": "Keine Strategie verfügbar",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerTitle": "Bereich auswählen",
+  "plugins.bettergi_adapter.panel.editor.bettergiDomainRewardNeedsConfirm": "Bitte wählen Sie die Belohnung erneut aus",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerNone": "Dieser Bereich hat keine wählbare Belohnung",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerOk": "OK",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerClear": "Leeren",

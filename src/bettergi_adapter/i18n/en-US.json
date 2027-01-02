@@ -79,6 +79,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiPickerBoss": "Pick a boss",
   "plugins.bettergi_adapter.panel.editor.bettergiPickerSelectStrategy": "No strategy available",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerTitle": "Pick a domain",
+  "plugins.bettergi_adapter.panel.editor.bettergiDomainRewardNeedsConfirm": "Please select the reward again",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerNone": "This domain has no selectable reward",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerOk": "OK",
   "plugins.bettergi_adapter.panel.editor.bettergiDomainPickerClear": "Clear",

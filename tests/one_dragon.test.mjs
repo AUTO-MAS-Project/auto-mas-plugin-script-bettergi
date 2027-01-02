@@ -97,6 +97,72 @@ test('关闭每周秘境后只使用每日秘境、队伍、策略和奖励', as
   )
 })
 
+test('旧配置的奖励选择来源不明时拒绝启动自动秘境，不把零序号当默认奖励继续跑', async () => {
+  class DomainParam {
+    setCombatStrategyPath(name) { return name }
+  }
+  const calls = []
+  const messages = []
+  await runInNewContext(bridgeSource, {
+    AutoDomainParam: DomainParam,
+    dispatcher: { runAutoDomainTask: async param => { calls.push(param) } },
+    genshin: { returnMainUi: async () => {} },
+    log: { info: line => messages.push(line) },
+    settings: {
+      plan: JSON.stringify({ version: 1, steps: [{
+        uid: 'domain', name: '自动秘境', enabled: true,
+        settings: {
+          weeklyDomainEnabled: false, domainName: '荒坠的圣迹',
+          sundaySelectedValue: '0',
+          sundaySelectedReward: '__mas_reward_needs_confirm__',
+        },
+      }] }),
+    },
+  })
+  assert.equal(calls.length, 0)
+  assert.ok(messages.some(line => line.startsWith('MAS_STEP_FAIL: domain 自动秘境') && line.includes('需要重新确认')), messages.join('\n'))
+  assert.ok(!messages.some(line => line.startsWith('MAS_STEP_DONE:')))
+})
+
+test('当天行显式选择默认奖励时不借用默认行的待确认名称', async () => {
+  class DomainParam {
+    setCombatStrategyPath(name) { return name }
+  }
+  const calls = []
+  const messages = []
+  const weeklyDomain = Object.fromEntries(
+    ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day => [
+      day,
+      { domainName: '荒坠的圣迹', reward: '0', rewardName: '', run: true },
+    ])
+  )
+  weeklyDomain.default = {
+    domainName: '荒坠的圣迹', reward: '0',
+    rewardName: '__mas_reward_needs_confirm__',
+  }
+  await runInNewContext(bridgeSource, {
+    AutoDomainParam: DomainParam,
+    dispatcher: { runAutoDomainTask: async param => { calls.push(param) } },
+    genshin: { returnMainUi: async () => {} },
+    log: { info: line => messages.push(line) },
+    settings: {
+      plan: JSON.stringify({ version: 1, steps: [{
+        uid: 'domain', name: '自动秘境', enabled: true,
+        settings: {
+          weeklyDomainEnabled: true, domainName: '荒坠的圣迹',
+          weeklyDomain,
+        },
+      }] }),
+    },
+  })
+  assert.equal(calls.length, 1, messages.join('\n'))
+  assert.deepEqual(
+    [calls[0].domainName, calls[0].sundaySelectedValue],
+    ['荒坠的圣迹', '0'],
+  )
+  assert.ok(messages.includes('MAS_STEP_DONE: domain 自动秘境'), messages.join('\n'))
+})
+
 test('累计领奖达上限时跳过首领步骤且不调用 BGI', async () => {
   class AutoBossParam {}
   const calls = []

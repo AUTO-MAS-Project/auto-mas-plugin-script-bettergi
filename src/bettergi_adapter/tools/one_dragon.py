@@ -49,6 +49,7 @@ from bettergi_adapter.constants import (
     _BGI_BUILTIN_ONE_DRAGON_GROUPS,
     ACCOUNT_SWITCH_GROUP,
 )
+from bettergi_adapter.tools import domain_rewards
 from bettergi_adapter.tools.one_dragon_plan import BUILTIN_COMBAT_STEP_NAMES
 from bettergi_adapter.tools.serenitea_pot import normalize_serenitea_purchase
 
@@ -849,8 +850,9 @@ def scan_domain_catalog(root: Path) -> tuple[str, list[dict[str, Any]]]:
     （AutoDomainCustomizable 等删除后不受影响）。
 
     返回项结构：``{name, region, category, rewards}``；
-    ``rewards`` 为该秘境奖励物品数组（顺序与 BGI 前端展示/领奖档位 1/2/3 一致，
-    即 rewards[0]=领奖序号 1、rewards[1]=2、rewards[2]=3；圣遗物本为两件套装）。
+    ``rewards`` 已按 BGI 的展示/领奖顺序排列，即 rewards[0] 对应领奖序号 1。
+    BGI 对天赋奖励按开放日重排（而非 tp.json 原始顺序），非天赋奖励保持原序；
+    圣遗物本为两件套装。排序口径集中在 ``domain_rewards.ordered_rewards``。
     """
 
     tp_candidates = [
@@ -866,12 +868,15 @@ def scan_domain_catalog(root: Path) -> tuple[str, list[dict[str, Any]]]:
     return "", []
 
 
-def _parse_tp_domain_names(tp_path: Path) -> list[dict[str, Any]]:
+def _parse_tp_domain_names(
+    tp_path: Path, *, raw_reward_order: bool = False
+) -> list[dict[str, Any]]:
     """从官方 tp.json 提取可刷的秘境（Bless/Forgery/Mastery 三类）及其奖励物品。
 
     tp.json 结构：``{data: [{points: [{type, name, country, rewards: [...], ...}]}]}``。
     仅收集目标类型且 name 非空、去重（同名多次出现时只列一次）；
-    ``rewards`` 为纯物品名数组（顺序即 BGI 前端展示顺序，圣遗物为两件套装）。
+    ``rewards`` 为纯物品名数组。默认按 BGI 展示/领奖顺序返回；``raw_reward_order``
+    仅供旧配置迁移读取 tp.json 原始顺序，不能直接把它当领奖序号。
     """
 
     raw = read_file(tp_path)
@@ -905,6 +910,8 @@ def _parse_tp_domain_names(tp_path: Path) -> list[dict[str, Any]]:
                     for r in rewards_raw
                     if isinstance(r, str) and str(r).strip()
                 ]
+            if not raw_reward_order:
+                rewards = domain_rewards.ordered_rewards(rewards)
             out.append(
                 {
                     "name": name,
@@ -914,6 +921,22 @@ def _parse_tp_domain_names(tp_path: Path) -> list[dict[str, Any]]:
                 }
             )
     return out
+
+
+def load_raw_domain_rewards(root: Path) -> dict[str, list[str]]:
+    """读取 tp.json 中各秘境的奖励原始顺序，供迁移/回显判断旧数字的来源。"""
+
+    tp_candidates = [
+        root / "GameTask" / "AutoTrackPath" / "Assets" / "tp.json",
+        root / "GameTask" / "AutoTrackPath" / "Assets" / "TP.json",
+    ]
+    for tp_path in tp_candidates:
+        if not tp_path.is_file():
+            continue
+        items = _parse_tp_domain_names(tp_path, raw_reward_order=True)
+        if items:
+            return {item["name"]: list(item["rewards"]) for item in items}
+    return {}
 
 
 # 自动首领讨伐的候选首领：新版 BetterGI 在

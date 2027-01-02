@@ -61,6 +61,8 @@ type Settings = Record<string, Value>
 
 /** 「根据提升指南选择秘境」哨兵：须与 BetterGI AutoDomainTask 常量逐字一致。 */
 const GUIDE = '根据提升指南选择秘境'
+/** 旧数字来源不明的占位；须与后端 REWARD_NEEDS_CONFIRM / main.js 同值。 */
+const REWARD_NEEDS_CONFIRM = '__mas_reward_needs_confirm__'
 
 const sections = computed<DragonSettingSection[]>(
   () => {
@@ -253,7 +255,7 @@ function clearWeeklyTable(section: DragonSettingSection) {
     write(weeklyField(row.partyKey, '', 'text'), '')
     write(weeklyField(row.strategyKey, '', 'strategy'), '')
     write(weeklyField(row.domainKey, '', 'select'), '')
-    write(weeklyField(row.rewardKey, '', 'select'), '0')
+    write(weeklyField(row.rewardKey, '', 'select'), '0', { [row.rewardNameKey]: '' })
   }
 }
 
@@ -389,8 +391,9 @@ function openDomainPicker(row: WeeklyDomainTableRow) {
   domainGuide.value = current === GUIDE
   domainRegion.value = hit?.region ?? domainRegions.value[0] ?? ''
   domainPick.value = hit?.name ?? ''
-  const stored = Number(data.value.dragon?.[row.rewardKey] ?? 0)
-  rewardPick.value = stored > 0 && stored <= pickerRewards.value.length ? stored - 1 : null
+  const stored = rewardChoice(row)
+  const index = stored === '0' ? -1 : pickerRewards.value.indexOf(stored)
+  rewardPick.value = index >= 0 ? index : null
   domainOpen.value = true
 }
 
@@ -413,17 +416,25 @@ function confirmDomain() {
   if (!row) return
   const field = weeklyField(row.domainKey, '', 'select')
   if (domainGuide.value) {
-    writeRelated(field, GUIDE, { [row.rewardKey]: '0' })
+    writeRelated(field, GUIDE, { [row.rewardKey]: '0', [row.rewardNameKey]: '' })
     return
   }
   if (!domainPick.value) return
   const reward =
-    !pickedArtifact.value && rewardPick.value != null ? String(rewardPick.value + 1) : '0'
-  writeRelated(field, domainPick.value, { [row.rewardKey]: reward })
+    !pickedArtifact.value && rewardPick.value != null
+      ? (pickerRewards.value[rewardPick.value] ?? '')
+      : ''
+  writeRelated(field, domainPick.value, {
+    [row.rewardKey]: reward ? String(pickerRewards.value.indexOf(reward) + 1) : '0',
+    [row.rewardNameKey]: reward,
+  })
 }
 
 function clearDomainValue(row: WeeklyDomainTableRow) {
-  writeRelated(weeklyField(row.domainKey, '', 'select'), '', { [row.rewardKey]: '0' })
+  writeRelated(weeklyField(row.domainKey, '', 'select'), '', {
+    [row.rewardKey]: '0',
+    [row.rewardNameKey]: '',
+  })
 }
 
 function clearDomain() {
@@ -438,15 +449,41 @@ const domainHit = (row: WeeklyDomainTableRow) =>
 const isArtifactDomain = (row: WeeklyDomainTableRow): boolean =>
   domainHit(row)?.category === 'BlessDomain'
 
+/** 当前规范奖励名称；旧版只有数字时由后端回显为名称或待确认占用值。 */
+function rewardChoice(row: WeeklyDomainTableRow): string {
+  const name = data.value.dragon?.[row.rewardNameKey]
+  return typeof name === 'string' && name ? name : '0'
+}
+
 function rewards(row: WeeklyDomainTableRow): Option[] {
   const items = domainHit(row)?.rewards
   return [
     { value: '0', label: t('defaultValue') },
-    ...(items?.length ? items : ['1', '2', '3']).map((label, index) => ({
-      value: String(index + 1),
+    ...(rewardChoice(row) === REWARD_NEEDS_CONFIRM
+      ? [{ value: REWARD_NEEDS_CONFIRM, label: t('bettergiDomainRewardNeedsConfirm') }]
+      : []),
+    ...(items ?? []).map(label => ({
+      value: label,
       label: domainRewardLabel(t, label),
     })),
   ]
+}
+
+/** 奖励下拉保存名称；BGI 序号由它在规范化目录中的位置派生。 */
+function changeReward(row: WeeklyDomainTableRow, value: unknown): void {
+  const reward = String(value ?? '')
+  if (!reward || reward === REWARD_NEEDS_CONFIRM) {
+    write(weeklyField(row.rewardKey, '', 'select'), '0', {
+      [row.rewardNameKey]: reward === REWARD_NEEDS_CONFIRM ? REWARD_NEEDS_CONFIRM : '',
+    })
+    return
+  }
+  const ordered = domainHit(row)?.rewards ?? []
+  const index = ordered.indexOf(reward)
+  if (index < 0) return
+  write(weeklyField(row.rewardKey, '', 'select'), String(index + 1), {
+    [row.rewardNameKey]: reward,
+  })
 }
 
 /** 奖励列可编辑：已选秘境、非提升指南、非圣遗物本。 */
@@ -590,10 +627,10 @@ async function refresh() {
                       ownDefault: true,
                     })
                   "
-                  :value="String(data.dragon?.[record.rewardKey] || '0')"
+                  :value="rewardChoice(record)"
                   :options="rewards(record)"
                   :disabled="disabled || !sectionEnabled(section) || !rewardEnabled(record)"
-                  @change="write(weeklyField(record.rewardKey, '', 'select'), $event)"
+                  @change="changeReward(record, $event)"
                 />
                 <a-switch
                   v-else-if="column.key === 'run' && record.runKey"

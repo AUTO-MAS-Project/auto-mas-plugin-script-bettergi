@@ -11,6 +11,7 @@
 
 const COMBAT_STEPS = ["自动秘境", "自动地脉花", "自动幽境危战", "自动首领讨伐"];
 const DAILY_STEPS = ["领取邮件", "合成树脂", "领取每日奖励", "领取尘歌壶奖励"];
+const REWARD_NEEDS_CONFIRM = "__mas_reward_needs_confirm__";
 // 原生 AutoDomainTask.TrainingGuideOption：秘境字段为该哨兵时进入提升指南路径。
 const TRAINING_GUIDE_DOMAIN = "根据提升指南选择秘境";
 // 原生 AutoDomainParam 的培养计划布尔设置（camelCase，与原生 Config 一致）。
@@ -248,9 +249,23 @@ async function dispatchCombat(step) {
       const domainName = domainNameOf(step);
       // 与 type/country 同口径：周表留空的单元格是 ""，用 != null 会把空串当成已选，
       // 默认行的奖励档永远兜不到。
-      const reward = useWeekly
-        ? firstFilled(todayRow.reward, defaultRow.reward, s.sundaySelectedValue)
-        : s.sundaySelectedValue;
+      // 数字与名称必须来自同一行：周表显式选“默认”是 "0"，不能跳过空名称去取默认行。
+      let reward = s.sundaySelectedValue;
+      let rewardName = s.sundaySelectedReward;
+      if (useWeekly) {
+        for (const row of [todayRow, defaultRow]) {
+          if (firstFilled(row.reward) !== undefined) {
+            reward = row.reward;
+            rewardName = row.rewardName;
+            break;
+          }
+        }
+      }
+      // 奖励名称是规范值。旧配置无法判断数字来自插件原始下标还是 BGI 序号时，
+      // Python 侧标为待确认并把数字清零；这里必须在启动任务前拒绝，不能当作默认奖励跑。
+      if (rewardName === REWARD_NEEDS_CONFIRM) {
+        throw new Error("秘境奖励选择需要重新确认，请在 AUTO-MAS 面板重新选择奖励后再运行");
+      }
       // 战斗策略：优先当天行，其次每周默认行，最后才是步骤级 combatStrategyPath（全局兜底）。
       // 留空则完全不设置，由 BGI 沿用 autoFightConfig 的全局策略。
       const strategyName =

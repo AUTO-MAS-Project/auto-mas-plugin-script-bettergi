@@ -71,6 +71,7 @@ from .tools import (
     autofight,
     boss_claim,
     config_source,
+    domain_rewards,
     flow_runner,
     flow_runtime,
     game_info,
@@ -729,6 +730,12 @@ class AutoProxyTask(AutoProxyWorker):
             if self.use_mas_config or getattr(self, "writes_native_config", False)
             else []
         )
+        # 奖励名称是 Plan 的规范值；运行前按当前 BGI 顺序重新计算数字。旧 Plan 只有
+        # 数字时只在两种含义一致时转换，否则标待确认，由主循环拒绝该步。
+        if _plan_steps:
+            domain_rewards.normalize_plan_domain_rewards(
+                _plan_steps, one_dragon.load_raw_domain_rewards(self.script_root_path)
+            )
         if self._flow_v2:
             # v2 唯一真相：daily.staminaOrder（顺序/启停）+ 同 uid 的 Plan 实例设置。
             # 不从旧 queue/groups 推断任何一步；引用缺失/类型不符直接 fail-closed。

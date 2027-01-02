@@ -122,7 +122,7 @@ def _read_combat_from_plan(
     data: dict,
 ) -> dict:
     """把战斗组 Plan 里的设置反查回右栏键，合并进读取结果（回显）。"""
-    from bettergi_adapter.tools import one_dragon_plan
+    from bettergi_adapter.tools import domain_rewards, one_dragon, one_dragon_plan
 
     target_group = _combat_target_group(source, group)
     mapping = one_dragon_plan.RIGHTBAR_TO_PLAN.get(
@@ -131,18 +131,28 @@ def _read_combat_from_plan(
     if not mapping:
         return data
     plan_json = _task_group(script_config, user_id).plan or ""
-    data.update(
+    plan_fields = dict(
         one_dragon_plan.extract_rightbar_from_plan(plan_json, target_group) or {}
     )
     # 还原 weekly 嵌套结构为平铺右栏键（供前端周表回显）
     steps = one_dragon_plan.parse_one_dragon_plan(plan_json) if plan_json else []
     target = next((s for s in steps if s.get("name") == target_group), None)
     if target:
-        data.update(
+        plan_fields.update(
             one_dragon_plan.flatten_weekly_struct(
                 target_group, target.get("settings") or {}
             )
         )
+    # 自动秘境：Plan 里的奖励名是规范值，数字按当前 BGI 映射重新推导；旧 Plan
+    # 只有数字且无法确定来源时返回待确认。原生副本只负责补名称（它的数字本来就是
+    # BetterGI 序号），Plan 上的规范结果最后覆盖它。
+    if one_dragon_plan.resolve_base_name(target_group) == "自动秘境":
+        raw_rewards = one_dragon.load_raw_domain_rewards(_bettergi_root(script_config))
+        data = domain_rewards.complete_native_domain_reward_names(data, raw_rewards)
+        plan_fields = domain_rewards.normalize_flat_domain_rewards(
+            plan_fields, raw_rewards, legacy_numeric=True
+        )
+    data.update(plan_fields)
     # 「开启每日地脉花」未配置（Plan 无该键，如新账号）时默认开启：与种子模板的
     # 「每日耗尽模式」标准状态一致；用户选过每周模式则 Plan 已有显式 false，不受影响。
     if target_group == "自动地脉花":
@@ -194,6 +204,16 @@ async def _commit_combat_settings(
     source: str,
 ) -> dict:
     """三类设置共用 Plan 映射与提交，完成后再由所属入口写原生副本。"""
+    from bettergi_adapter.tools import domain_rewards, one_dragon, one_dragon_plan
+
+    if one_dragon_plan.resolve_base_name(group) == "自动秘境":
+        raw_rewards = one_dragon.load_raw_domain_rewards(_bettergi_root(script_config))
+        if raw_rewards:
+            # 名称是规范输入：由它重新推导数字，旧数字不能覆盖名称。原生副本随后只
+            # 保留白名单里的数字，Plan 另存名称供下次按最新 BGI 顺序换算。
+            settings = domain_rewards.normalize_flat_domain_rewards(
+                settings, raw_rewards, legacy_numeric=False
+            )
     native_settings, new_plan = _route_combat_to_plan(
         script_config,
         user_id,
