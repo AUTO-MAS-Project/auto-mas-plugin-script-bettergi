@@ -149,6 +149,8 @@ def _flow_report_lines(report: dict, *, include_step_warnings: bool) -> list[str
                 # 隐藏路线只去掉路线名/详情，流程级警告原因仍必须保留。
                 continue
             lines.append(f"   ⚠ {text}")
+        for issue in flow.get("operational_issues") or []:
+            lines.append(f"   · 运行提示：{issue}")
         if include_step_warnings and visible_steps is not None:
             for step in visible_steps:
                 if step.get("flow_id") != flow.get("flow_id"):
@@ -278,6 +280,8 @@ def _run_report_html(
         ]
         for warning in warnings:
             body.append(f'<p class="warn">⚠ {esc(warning)}</p>')
+        for issue in flow.get("operational_issues") or []:
+            body.append(f'<p class="note">运行提示：{esc(str(issue))}</p>')
         if flow_steps:
             body.append(
                 "<table><thead><tr><th>步骤</th><th>任务</th><th>结果</th><th>经过</th></tr></thead><tbody>"
@@ -334,7 +338,7 @@ def _run_report_html(
         ".wrap{max-width:880px;margin:20px auto}.flow{border:1px solid #ddd;border-radius:8px;"
         "padding:12px 16px;margin:12px 0}h2,h3{margin:.35em 0}"
         "table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-top:1px solid #eee;"
-        "padding:6px 8px;text-align:left;vertical-align:top}.warn{color:#ad6800}"
+        "padding:6px 8px;text-align:left;vertical-align:top}.warn{color:#ad6800}.note{color:#666}"
         "pre{white-space:pre-wrap;margin:0;font-family:inherit}"
         "</style></head><body><div class='wrap'>"
         f"<h2>{esc(str(message.get('user_result') or ''))}</h2>"

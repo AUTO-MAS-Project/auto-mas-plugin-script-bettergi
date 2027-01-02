@@ -331,7 +331,7 @@ def missing_flow_results(results: Sequence[Mapping[str, Any]]) -> list[dict[str,
                     flow,
                     "blocked",
                     reasons=["runner_result_invalid"],
-                    warnings=["运行器没有报告此流程结果"],
+                    operational_issues=["运行器没有报告此流程结果"],
                 )
             )
     return complete

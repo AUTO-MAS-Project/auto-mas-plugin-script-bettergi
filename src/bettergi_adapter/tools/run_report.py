@@ -90,6 +90,13 @@ def canonicalize_steps(
         step["attempt_id"] = attempt_id
         step["step_key"] = f"{attempt_id}:{ordinal}:{identity}"
         step["outcome"] = _step_outcome(step)
+        attention = step_attention_reasons(step)
+        if attention:
+            step["attention_reasons"] = attention
+            step["warning_text"] = "；".join(attention)
+        hints = step_process_hints(step)
+        if hints:
+            step["process_hints"] = hints
         step.setdefault("instance_uid", uid)
         step.setdefault("start", "")
         step.setdefault("end", "")
@@ -100,14 +107,65 @@ def canonicalize_steps(
 
 
 def step_warning_messages(steps: Iterable[Mapping[str, Any]]) -> list[str]:
-    """步骤级需关注原因（去重、保序）。"""
+    """步骤级需关注原因（去重、保序）；过程提示不属于此列。"""
 
     out: list[str] = []
     for step in steps:
-        text = str(step.get("warning_text") or "").strip()
-        if text and text not in out:
-            out.append(text)
+        for text in step_attention_reasons(step):
+            if text not in out:
+                out.append(text)
     return out
+
+
+def step_attention_reasons(step: Mapping[str, Any]) -> list[str]:
+    """读取不计失败、但需要用户关注的步骤原因；兼容只有 warning_text 的旧数据。"""
+
+    raw = step.get("attention_reasons")
+    if isinstance(raw, list):
+        reasons = [str(item).strip() for item in raw if str(item).strip()]
+        if reasons:
+            return list(dict.fromkeys(reasons))
+    text = str(step.get("warning_text") or "").strip()
+    return [text] if text else []
+
+
+def step_process_hints(step: Mapping[str, Any]) -> list[str]:
+    """读取仅用于诊断的普通 WRN 过程提示。"""
+
+    raw = step.get("process_hints")
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(str(item).strip() for item in raw if str(item).strip()))
+
+
+def build_attention_summary(
+    steps: Iterable[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """构造每条历史记录可独立展开的轻量提示摘要，不依赖完整日志二次解析。"""
+
+    attention: list[dict[str, Any]] = []
+    hints: list[dict[str, Any]] = []
+    hint_count = 0
+    for step in steps:
+        identity = {
+            "index": step.get("index"),
+            "task": str(step.get("task") or "未知任务"),
+            "flow_id": str(step.get("flow_id") or ""),
+        }
+        reasons = step_attention_reasons(step)
+        if reasons:
+            attention.append({**identity, "reasons": reasons})
+        process_hints = step_process_hints(step)
+        if process_hints:
+            hints.append({**identity, "hints": process_hints})
+            hint_count += len(process_hints)
+    return {
+        "version": 1,
+        "attention_steps": attention,
+        "attention_steps_count": len(attention),
+        "process_hint_steps": hints,
+        "process_hint_count": hint_count,
+    }
 
 
 def _flow_report(
@@ -145,6 +203,9 @@ def _flow_report(
             }
         )
     warnings = list(dict.fromkeys(str(x) for x in result.get("warnings") or []))
+    operational_issues = list(
+        dict.fromkeys(str(x) for x in result.get("operational_issues") or [])
+    )
     # 取消/超时可能由状态机合成没有 warnings 的 FlowResult；真正的步骤警告
     # 已经随日志证据保存，投影时并入流程级原因，展示层隐藏路线也仍有原因可读。
     for attempt in attempts:
@@ -162,6 +223,7 @@ def _flow_report(
         "resource_possible": bool(result.get("resource_possible", False)),
         "reasons": list(dict.fromkeys(str(x) for x in result.get("reasons") or [])),
         "warnings": warnings,
+        "operational_issues": operational_issues,
         "attempts": attempts,
     }
 
@@ -258,6 +320,10 @@ def build_run_report(
         for warning in flow["warnings"]
         if warning not in step_warning_texts
     )
+    process_hints = sum(len(step_process_hints(step)) for step in all_steps)
+    operational_issues = sum(
+        len(flow.get("operational_issues") or []) for flow in flows
+    )
     return {
         "version": REPORT_VERSION,
         "account": account,
@@ -266,9 +332,13 @@ def build_run_report(
         "status": status,
         "flows": flows,
         "terminal": terminal_state,
-        "warnings_count": failed_steps + warning_steps + flow_warnings,
+        # 仅统计非失败层面的告警；失败步骤、过程提示、运行操作问题各有独立计数。
+        "warnings_count": warning_steps + flow_warnings,
         "failed_steps_count": failed_steps,
         "warning_steps_count": warning_steps,
+        "attention_steps_count": warning_steps,
+        "process_hint_count": process_hints,
+        "operational_issue_count": operational_issues,
         "drop_summary": drops,
     }
 

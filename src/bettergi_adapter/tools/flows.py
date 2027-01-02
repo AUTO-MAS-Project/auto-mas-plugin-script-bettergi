@@ -1124,6 +1124,7 @@ def make_flow_result(
     steps: list[dict[str, Any]] | None = None,
     reasons: list[str] | None = None,
     warnings: list[str] | None = None,
+    operational_issues: list[str] | None = None,
     resource_possible: bool = False,
 ) -> dict[str, Any]:
     """构造一个流程结果；运行器只通过这个结构向历史和报告汇报。"""
@@ -1143,6 +1144,7 @@ def make_flow_result(
         "steps": deepcopy(steps or []),
         "reasons": list(dict.fromkeys(reasons or [])),
         "warnings": list(dict.fromkeys(warnings or [])),
+        "operational_issues": list(dict.fromkeys(operational_issues or [])),
         "resource_possible": bool(resource_possible),
     }
 
@@ -1238,7 +1240,7 @@ async def execute_flow_plan(
                     flow,
                     "blocked",
                     reasons=["no_flow_runner"],
-                    warnings=["此流程未注册执行器，已停止且未启动 BGI"],
+                    operational_issues=["此流程未注册执行器，已停止且未启动 BGI"],
                 )
             )
             stopped = "no_flow_runner"
@@ -1260,7 +1262,7 @@ async def execute_flow_plan(
                     flow,
                     "failed",
                     reasons=["runner_exception"],
-                    warnings=[f"{type(exc).__name__}: {exc}"],
+                    operational_issues=[f"{type(exc).__name__}: {exc}"],
                     resource_possible=True,
                 )
             )
@@ -1284,6 +1286,7 @@ async def execute_flow_plan(
             steps=list(result.get("steps") or []),
             reasons=list(result.get("reasons") or []),
             warnings=list(result.get("warnings") or []),
+            operational_issues=list(result.get("operational_issues") or []),
             resource_possible=bool(result.get("resource_possible", False)),
         )
         results.append(normalized)
