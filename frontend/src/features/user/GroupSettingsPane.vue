@@ -386,7 +386,7 @@ function domainDisplay(row: WeeklyDomainTableRow): string {
 
 function openDomainPicker(row: WeeklyDomainTableRow) {
   domainRow.value = row
-  const current = String(domainValue(row) ?? '').trim()
+  const current = effectiveDomainValue(row)
   const hit = props.domains.find(item => item.name === current)
   domainGuide.value = current === GUIDE
   domainRegion.value = hit?.region ?? domainRegions.value[0] ?? ''
@@ -424,6 +424,10 @@ function confirmDomain() {
     return
   }
   if (!domainPick.value) return
+  const inheritedDomain =
+    row.rewardInheritable === true && !String(domainValue(row) ?? '').trim()
+  const inheritedDomainUnchanged =
+    inheritedDomain && domainPick.value === effectiveDomainValue(row)
   let reward = ''
   let ordinal = '0'
   const pick = rewardPick.value
@@ -433,10 +437,17 @@ function confirmDomain() {
     reward = pickerRewards.value[pick] ?? ''
     ordinal = reward ? String(pickerRewards.value.indexOf(reward) + 1) : '0'
   }
-  writeRelated(field, domainPick.value, {
-    [row.rewardKey]: ordinal,
-    [row.rewardNameKey]: reward,
-  })
+  if (inheritedDomainUnchanged) {
+    // 只改继承来的奖励，不把当天的 DomainName 从空写成显式值。
+    writeRelated(weeklyField(row.rewardKey, '', 'select'), ordinal, {
+      [row.rewardNameKey]: reward,
+    })
+  } else {
+    writeRelated(field, domainPick.value, {
+      [row.rewardKey]: ordinal,
+      [row.rewardNameKey]: reward,
+    })
+  }
 }
 
 function clearDomainValue(row: WeeklyDomainTableRow) {
@@ -453,8 +464,16 @@ function clearDomain() {
 
 const domainValue = (row: WeeklyDomainTableRow): Value | undefined =>
   data.value.dragon?.[row.domainKey]
+/** 当天的实际生效秘境：周表日行留空时继承默认行（步骤级 DomainName）。 */
+const effectiveDomainValue = (row: WeeklyDomainTableRow): string => {
+  const direct = String(domainValue(row) ?? '').trim()
+  if (direct) return direct
+  return row.rewardInheritable
+    ? String(data.value.dragon?.DomainName ?? '').trim()
+    : ''
+}
 const domainHit = (row: WeeklyDomainTableRow) =>
-  props.domains.find(item => item.name === domainValue(row))
+  props.domains.find(item => item.name === effectiveDomainValue(row))
 const isArtifactDomain = (row: WeeklyDomainTableRow): boolean =>
   domainHit(row)?.category === 'BlessDomain'
 
@@ -501,7 +520,7 @@ function changeReward(row: WeeklyDomainTableRow, value: unknown): void {
 
 /** 奖励列可编辑：已选秘境、非提升指南、非圣遗物本。 */
 function rewardEnabled(row: WeeklyDomainTableRow): boolean {
-  const name = String(domainValue(row) ?? '').trim()
+  const name = effectiveDomainValue(row)
   if (!name || name === GUIDE) return false
   return !isArtifactDomain(row)
 }

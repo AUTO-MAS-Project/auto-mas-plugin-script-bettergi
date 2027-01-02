@@ -45,7 +45,7 @@ async function until(read, description) {
   return value
 }
 
-test('真实周表下拉：继承默认行→明确默认0→恢复继承，保存重开回显一致', async () => {
+test('真实周表下拉：继承秘境下旧奖励可重选，继承与0可往返且不写死当天秘境', async () => {
   const window = new Window({
     url: 'http://localhost/',
     settings: { enableJavaScriptEvaluation: true },
@@ -77,10 +77,7 @@ test('真实周表下拉：继承默认行→明确默认0→恢复继承，保�
     const rows = () => qa('.bettergi-weekly-table')
       .map(table => [...table.querySelectorAll('tbody tr')].filter(row => row.querySelector('select')))
       .find(list => list.length >= 8) ?? []
-    await until(
-      () => rows().some(row => row.querySelector('select')?.value === ''),
-      'weekly reward selects'
-    )
+    await until(() => rows().length >= 8, 'weekly reward selects')
     const defaultSelect = await until(() => rows()[0]?.querySelector('select'), 'default row reward')
     const mondaySelect = await until(() => rows()[1]?.querySelector('select'), 'Monday row reward')
 
@@ -93,37 +90,65 @@ test('真实周表下拉：继承默认行→明确默认0→恢复继承，保�
       ['「荣光」的哲学', 'Philosophies of Glory'],
     ])
     assert.equal(defaultSelect.value, '「荣光」的哲学')
-    // 周一行留空回显为继承，和明确“不指定奖励”的 0 是两个选项。
-    assert.equal(mondaySelect.value, '')
-    assert.deepEqual(options(mondaySelect).slice(0, 2), [
+    // 周一行秘境留空但继承默认行的荒坠；奖励控件必须启用并按实际生效秘境给出候选。
+    assert.equal(window.domainState().MondayDomainName, '')
+    assert.equal(mondaySelect.disabled, false)
+    assert.equal(mondaySelect.value, '__mas_reward_needs_confirm__')
+    assert.deepEqual(options(mondaySelect), [
       ['', 'Inherit from default row'],
       ['0', 'Default (no specific reward)'],
+      ['__mas_reward_needs_confirm__', 'Please select the reward again'],
+      ['「慈爱」的哲学', 'Philosophies of Charity'],
+      ['「坚忍」的哲学', 'Philosophies of Fortitude'],
+      ['「荣光」的哲学', 'Philosophies of Glory'],
     ])
-    assert.deepEqual(window.domainState().MondaySelectedValue, '')
-    assert.deepEqual(window.domainState().MondaySelectedReward, '')
+    assert.equal(window.domainState().MondaySelectedValue, '0')
+    assert.equal(window.domainState().MondaySelectedReward, '__mas_reward_needs_confirm__')
 
-    mondaySelect.value = '0'
+    // 重新选择具体奖励：只写当天的奖励字段，不把继承的 MondayDomainName 改成显式值。
+    mondaySelect.value = '「坚忍」的哲学'
     mondaySelect.dispatchEvent(new window.Event('change', { bubbles: true }))
-    await until(() => window.writes.length === 1, 'explicit default save')
+    await until(() => window.writes.length === 1, 'reselect reward save')
     assert.deepEqual(JSON.parse(JSON.stringify(window.writes[0])), {
+      key: 'MondaySelectedValue',
+      value: '2',
+      related: { MondaySelectedReward: '「坚忍」的哲学' },
+    })
+    assert.equal(window.domainState().MondaySelectedValue, '2')
+    assert.equal(window.domainState().MondaySelectedReward, '「坚忍」的哲学')
+    assert.equal(window.domainState().MondayDomainName, '')
+    window.reopenDomain()
+    await until(() => rows()[1]?.querySelector('select')?.value === '「坚忍」的哲学', 'reselect reopen')
+    assert.equal(rows()[1].querySelector('select').selectedOptions[0].textContent.trim(), 'Philosophies of Fortitude')
+    assert.equal(window.domainState().MondayDomainName, '')
+
+    // 明确选择“不指定奖励”保存为 0，而不是空串。
+    const explicit = rows()[1].querySelector('select')
+    explicit.value = '0'
+    explicit.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => window.writes.length === 2, 'explicit default save')
+    assert.deepEqual(JSON.parse(JSON.stringify(window.writes[1])), {
       key: 'MondaySelectedValue',
       value: '0',
       related: { MondaySelectedReward: '' },
     })
-    assert.equal(window.domainState().MondaySelectedValue, '0')
+    assert.equal(window.domainState().MondayDomainName, '')
     window.reopenDomain()
     await until(() => rows()[1]?.querySelector('select')?.value === '0', 'explicit default reopen')
+    assert.equal(rows()[1].querySelector('select').selectedOptions[0].textContent.trim(), 'Default (no specific reward)')
 
-    const reopened = rows()[1].querySelector('select')
-    reopened.value = ''
-    reopened.dispatchEvent(new window.Event('change', { bubbles: true }))
-    await until(() => window.writes.length === 2, 'inherit save')
-    assert.deepEqual(JSON.parse(JSON.stringify(window.writes[1])), {
+    // 恢复“继承默认行”保存为空串，重开后回显仍是继承，且当天秘境始终没有被写死。
+    const inherit = rows()[1].querySelector('select')
+    inherit.value = ''
+    inherit.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => window.writes.length === 3, 'inherit save')
+    assert.deepEqual(JSON.parse(JSON.stringify(window.writes[2])), {
       key: 'MondaySelectedValue',
       value: '',
       related: { MondaySelectedReward: '' },
     })
     assert.equal(window.domainState().MondaySelectedValue, '')
+    assert.equal(window.domainState().MondayDomainName, '')
     window.reopenDomain()
     await until(() => rows()[1]?.querySelector('select')?.value === '', 'inherit reopen')
     assert.equal(rows()[1].querySelector('select').selectedOptions[0].textContent.trim(), 'Inherit from default row')

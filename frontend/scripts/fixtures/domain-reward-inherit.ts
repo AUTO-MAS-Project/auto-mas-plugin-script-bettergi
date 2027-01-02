@@ -7,6 +7,7 @@ import messages from '../../../src/bettergi_adapter/i18n/en-US.json'
 
 const SERE = '荒坠的圣迹'
 const REWARDS = ['「慈爱」的哲学', '「坚忍」的哲学', '「荣光」的哲学']
+const NEEDS_CONFIRM = '__mas_reward_needs_confirm__'
 const catalog = messages as Record<string, string>
 const initial = {
   WeeklyDomainEnabled: true,
@@ -15,10 +16,10 @@ const initial = {
   SundayEverySelectedReward: '',
   SundayWeeklySelectedValue: '3',
   SundayWeeklySelectedReward: REWARDS[2],
-  MondayDomainName: SERE,
-  // 旧周表：当天留空，运行时继承默认行的「荣光」。
-  MondaySelectedValue: '',
-  MondaySelectedReward: '',
+  // 旧周表：当天秘境留空并继承默认行；旧奖励有歧义，等待重新确认。
+  MondayDomainName: '',
+  MondaySelectedValue: '0',
+  MondaySelectedReward: NEEDS_CONFIRM,
 }
 const store = ref<{ dragon: Record<string, unknown> }>({ dragon: { ...initial } })
 const saved: Record<string, unknown> = { ...initial }
